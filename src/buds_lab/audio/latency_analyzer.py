@@ -1,15 +1,10 @@
 """
-Phase 5: Acoustic Audio Latency Analyzer for Redmi Buds 4 Lite.
+HORUS V3 True Acoustic Audio Latency Analyzer.
 
-Why external microphone capture?
-Software loopback alone misses Bluetooth encoding, wireless transport, and earbud
-internal buffer/DAC latency. This module generates an impulse/click reference WAV,
-correlates external microphone recordings against the reference signal, and reports
-Median, P95, Minimum, Maximum, and Variance across repeated trials for:
-  1. low_latency_off
-  2. low_latency_on
-  3. windows_optimized
-  4. fedora_pipewire_optimized
+- Never returns 0 ms for failed measurements (`latency_ms` is None unless status == SUCCESS).
+- Explicit statuses: SUCCESS, NO_SIGNAL, LOW_CONFIDENCE, CLIPPED,
+  UNSYNCHRONIZED, INVALID_SAMPLE_RATE, MEASUREMENT_FAILED.
+- Computes normalized cross-correlation with silence, clipping, and confidence checks.
 """
 
 from __future__ import annotations
@@ -21,6 +16,7 @@ import statistics
 import struct
 import wave
 from dataclasses import asdict, dataclass
+from enum import Enum
 from pathlib import Path
 
 TEST_CONDITIONS = (
@@ -28,7 +24,27 @@ TEST_CONDITIONS = (
     "low_latency_on",
     "windows_optimized",
     "fedora_pipewire_optimized",
+    "android_device",
 )
+
+
+class LatencyStatus(str, Enum):
+    SUCCESS = "SUCCESS"
+    NO_SIGNAL = "NO_SIGNAL"
+    LOW_CONFIDENCE = "LOW_CONFIDENCE"
+    CLIPPED = "CLIPPED"
+    UNSYNCHRONIZED = "UNSYNCHRONIZED"
+    INVALID_SAMPLE_RATE = "INVALID_SAMPLE_RATE"
+    MEASUREMENT_FAILED = "MEASUREMENT_FAILED"
+
+
+@dataclass
+class LatencyMeasurement:
+    status: LatencyStatus
+    latency_ms: float | None
+    confidence: float
+    peak_level: float
+    message: str
 
 
 @dataclass
@@ -39,6 +55,7 @@ class LatencyStats:
     median_ms: float
     p95_ms: float
     max_ms: float
+    std_dev_ms: float
     variance_ms2: float
 
 
@@ -49,7 +66,6 @@ def generate_impulse_signal(
     click_ms: float = 3.0,
     freq_hz: float = 2000.0,
 ) -> list[float]:
-    """Generate a windowed sine-burst click impulse for acoustic cross-correlation."""
     total = int(sample_rate * duration_sec)
     samples = [0.0] * total
     start_idx = int(sample_rate * click_offset_sec)
@@ -69,11 +85,7 @@ def save_wav_mono(path: Path, samples: list[float], sample_rate: int = 48000) ->
         wf.setnchannels(1)
         wf.setsampwidth(2)
         wf.setframerate(sample_rate)
-        pcm = bytearray()
-        for s in samples:
-            clamped = max(-1.0, min(1.0, s))
-            pcm.extend(struct.pack("<h", int(clamped * 32767)))
-        wf.writeframes(bytes(pcm))
+        wf.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, s)) * 32767)) for s in samples))
     return path
 
 
@@ -85,54 +97,84 @@ def load_wav_mono(path: Path) -> tuple[int, list[float]]:
         raw = wf.readframes(wf.getnframes())
     if width != 2:
         raise ValueError(f"Only 16-bit PCM WAV supported (got {width * 8}-bit).")
-    total_ints = len(raw) // 2
-    ints = struct.unpack(f"<{total_ints}h", raw)
+    ints = struct.unpack(f"<{len(raw) // 2}h", raw)
     if channels == 1:
         return sr, [v / 32768.0 for v in ints]
-    # Downmix multi-channel to mono
-    mono = []
-    for i in range(0, len(ints), channels):
-        mono.append(sum(ints[i : i + channels]) / (channels * 32768.0))
-    return sr, mono
+    return sr, [sum(ints[i : i + channels]) / (channels * 32768.0) for i in range(0, len(ints), channels)]
 
 
-def measure_offset_ms(
+def measure_acoustic_latency(
     ref_samples: list[float],
     cap_samples: list[float],
-    sample_rate: int = 48000,
+    ref_sample_rate: int = 48000,
+    cap_sample_rate: int = 48000,
     max_lag_ms: float = 600.0,
-) -> float:
-    """
-    Find acoustic lag (in milliseconds) where `cap_samples` best correlates with `ref_samples`.
-    Uses active-template cross-correlation over the non-zero impulse window for speed.
-    """
-    # Extract active impulse window from ref_samples
+    min_signal_peak: float = 0.01,
+    min_confidence: float = 0.50,
+) -> LatencyMeasurement:
+    """Measure end-to-end acoustic lag with explicit failure statuses (never returns 0 ms on failure)."""
+    if ref_sample_rate != cap_sample_rate or ref_sample_rate <= 0:
+        return LatencyMeasurement(
+            LatencyStatus.INVALID_SAMPLE_RATE, None, 0.0, 0.0,
+            f"Sample rate mismatch: ref={ref_sample_rate}, cap={cap_sample_rate}",
+        )
+    if not ref_samples or not cap_samples:
+        return LatencyMeasurement(LatencyStatus.NO_SIGNAL, None, 0.0, 0.0, "Empty audio buffer.")
+
+    cap_peak = max(abs(s) for s in cap_samples)
+    if cap_peak < min_signal_peak:
+        return LatencyMeasurement(
+            LatencyStatus.NO_SIGNAL, None, 0.0, round(cap_peak, 4),
+            f"Captured peak {cap_peak:.4f} below silence threshold {min_signal_peak}.",
+        )
+    if cap_peak >= 0.995:
+        return LatencyMeasurement(
+            LatencyStatus.CLIPPED, None, 0.0, round(cap_peak, 4),
+            f"Captured signal clipped (peak={cap_peak:.4f}). Reduce mic gain.",
+        )
+
     nz = [i for i, v in enumerate(ref_samples) if abs(v) > 1e-4]
     if not nz:
-        raise ValueError("Reference signal contains no impulse.")
+        return LatencyMeasurement(LatencyStatus.MEASUREMENT_FAILED, None, 0.0, round(cap_peak, 4), "Empty reference impulse.")
+
     t_start, t_end = nz[0], nz[-1] + 1
     template = ref_samples[t_start:t_end]
     t_len = len(template)
+    ref_norm = math.sqrt(sum(v * v for v in template))
 
-    max_lag_samples = min(len(cap_samples) - t_end, int(sample_rate * max_lag_ms / 1000.0))
+    max_lag_samples = min(len(cap_samples) - t_end, int(ref_sample_rate * max_lag_ms / 1000.0))
+    if max_lag_samples <= 0:
+        return LatencyMeasurement(LatencyStatus.UNSYNCHRONIZED, None, 0.0, round(cap_peak, 4), "Capture buffer too short for lag search.")
+
     best_lag = 0
-    best_corr = -1e18
-
-    for lag in range(0, max(1, max_lag_samples)):
+    best_corr = -1.0
+    for lag in range(0, max_lag_samples):
         c_start = t_start + lag
-        if c_start + t_len > len(cap_samples):
-            break
-        corr = sum(template[j] * cap_samples[c_start + j] for j in range(t_len))
+        seg = cap_samples[c_start : c_start + t_len]
+        seg_norm = math.sqrt(sum(v * v for v in seg))
+        if seg_norm < 1e-9:
+            continue
+        corr = sum(template[j] * seg[j] for j in range(t_len)) / (ref_norm * seg_norm)
         if corr > best_corr:
             best_corr = corr
             best_lag = lag
 
-    return round((best_lag / sample_rate) * 1000.0, 2)
+    if best_corr < min_confidence:
+        return LatencyMeasurement(
+            LatencyStatus.LOW_CONFIDENCE, None, round(max(0.0, best_corr), 3), round(cap_peak, 4),
+            f"Normalized correlation {best_corr:.3f} below threshold {min_confidence}.",
+        )
+
+    latency_ms = round((best_lag / ref_sample_rate) * 1000.0, 2)
+    return LatencyMeasurement(
+        LatencyStatus.SUCCESS, latency_ms, round(best_corr, 3), round(cap_peak, 4),
+        "Acoustic impulse detected with high confidence.",
+    )
 
 
 def compute_latency_stats(condition: str, samples_ms: list[float]) -> LatencyStats:
     if not samples_ms:
-        raise ValueError("At least one latency measurement is required.")
+        raise ValueError("At least one successful latency measurement is required.")
     ordered = sorted(samples_ms)
     n = len(ordered)
     p95_idx = min(n - 1, math.ceil(0.95 * n) - 1)
@@ -144,37 +186,33 @@ def compute_latency_stats(condition: str, samples_ms: list[float]) -> LatencySta
         median_ms=round(statistics.median(ordered), 2),
         p95_ms=round(ordered[p95_idx], 2),
         max_ms=round(ordered[-1], 2),
+        std_dev_ms=round(math.sqrt(var), 3),
         variance_ms2=round(var, 3),
     )
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Acoustic Audio Latency Analyzer (External Mic Correlation).")
+    parser = argparse.ArgumentParser(description="HORUS V3 True Acoustic Audio Latency Analyzer.")
     sub = parser.add_subparsers(dest="cmd", required=True)
-
-    p_gen = sub.add_parser("generate-ref", help="Generate reference click WAV for playback.")
+    p_gen = sub.add_parser("generate-ref", help="Generate reference impulse WAV.")
     p_gen.add_argument("--out", type=Path, default=Path("logs/reference_click.wav"))
 
-    p_ana = sub.add_parser("analyze", help="Measure latency between reference WAV and captured mic WAV.")
+    p_ana = sub.add_parser("analyze", help="Analyze external mic capture WAV against reference WAV.")
     p_ana.add_argument("--ref", type=Path, required=True)
     p_ana.add_argument("--cap", type=Path, required=True)
     p_ana.add_argument("--condition", choices=TEST_CONDITIONS, default="low_latency_off")
 
     args = parser.parse_args()
     if args.cmd == "generate-ref":
-        sig = generate_impulse_signal()
-        out = save_wav_mono(args.out, sig)
+        out = save_wav_mono(args.out, generate_impulse_signal())
         print(f"Generated reference impulse WAV: {out}")
         return 0
 
     sr_ref, ref = load_wav_mono(args.ref)
     sr_cap, cap = load_wav_mono(args.cap)
-    if sr_ref != sr_cap:
-        raise ValueError(f"Sample rate mismatch: ref={sr_ref}, cap={sr_cap}")
-    lag_ms = measure_offset_ms(ref, cap, sample_rate=sr_ref)
-    stats = compute_latency_stats(args.condition, [lag_ms])
-    print(json.dumps(asdict(stats), indent=2))
-    return 0
+    res = measure_acoustic_latency(ref, cap, sr_ref, sr_cap)
+    print(json.dumps({**asdict(res), "status": res.status.value, "condition": args.condition}, indent=2))
+    return 0 if res.status == LatencyStatus.SUCCESS else 1
 
 
 if __name__ == "__main__":

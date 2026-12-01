@@ -1,4 +1,5 @@
 import io
+import random
 import struct
 import sys
 import unittest
@@ -8,9 +9,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from buds_lab.audio.latency_analyzer import (
+    LatencyStatus,
     compute_latency_stats,
     generate_impulse_signal,
-    measure_offset_ms,
+    measure_acoustic_latency,
 )
 
 
@@ -35,9 +37,34 @@ class TestLatencyAnalyzer(unittest.TestCase):
             raw = wf.readframes(wf.getnframes())
         cap_loaded = [v / 32768.0 for v in struct.unpack(f"<{len(raw) // 2}h", raw)]
 
-        self.assertEqual(sr_loaded, sr)
-        measured = measure_offset_ms(ref, cap_loaded, sample_rate=sr)
-        self.assertAlmostEqual(measured, delay_ms, delta=0.5)
+        res = measure_acoustic_latency(ref, cap_loaded, sr, sr_loaded)
+        self.assertEqual(res.status, LatencyStatus.SUCCESS)
+        self.assertAlmostEqual(res.latency_ms, delay_ms, delta=0.5)
+        self.assertGreater(res.confidence, 0.95)
+
+    def test_failed_measurements_never_return_zero_ms(self) -> None:
+        sr = 48000
+        ref = generate_impulse_signal(sample_rate=sr, duration_sec=1.0)
+
+        silence = [0.0] * sr
+        res_sil = measure_acoustic_latency(ref, silence, sr, sr)
+        self.assertEqual(res_sil.status, LatencyStatus.NO_SIGNAL)
+        self.assertIsNone(res_sil.latency_ms)
+
+        clipped = [1.0] * sr
+        res_clip = measure_acoustic_latency(ref, clipped, sr, sr)
+        self.assertEqual(res_clip.status, LatencyStatus.CLIPPED)
+        self.assertIsNone(res_clip.latency_ms)
+
+        res_sr = measure_acoustic_latency(ref, silence, 48000, 44100)
+        self.assertEqual(res_sr.status, LatencyStatus.INVALID_SAMPLE_RATE)
+        self.assertIsNone(res_sr.latency_ms)
+
+        rng = random.Random(42)
+        noise = [rng.uniform(-0.2, 0.2) for _ in range(sr)]
+        res_noise = measure_acoustic_latency(ref, noise, sr, sr)
+        self.assertEqual(res_noise.status, LatencyStatus.LOW_CONFIDENCE)
+        self.assertIsNone(res_noise.latency_ms)
 
     def test_latency_stats_summary(self) -> None:
         stats = compute_latency_stats("low_latency_on", [62.0, 65.0, 64.0, 70.0, 63.0])
@@ -45,7 +72,7 @@ class TestLatencyAnalyzer(unittest.TestCase):
         self.assertEqual(stats.min_ms, 62.0)
         self.assertEqual(stats.median_ms, 64.0)
         self.assertEqual(stats.max_ms, 70.0)
-        self.assertGreater(stats.variance_ms2, 0.0)
+        self.assertGreater(stats.std_dev_ms, 0.0)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from buds_lab.core.bluetooth_scanner import SAFETY_MODE as SCAN_SAFETY
 from buds_lab.core.device_detector import is_target_device
+from buds_lab.core.device_registry import DeviceRegistry
 from buds_lab.core.gatt_reader import SAFETY_MODE as GATT_SAFETY
 from buds_lab.monitoring.battery_monitor import SlotTracker, decode_battery_byte, decode_fast_pair
 from buds_lab.platforms.linux.pipewire_audit import extract_negotiated_codec, parse_wireplumber_version
@@ -56,6 +57,19 @@ class TestBluetoothAndMonitoring(unittest.TestCase):
         conf = render_wp05_conf(True)
         self.assertIn("monitor.bluez.properties", conf)
         self.assertIn("bluez5.enable-sbc-xq = true", conf)
+
+    def test_device_registry_isolates_multiple_devices(self) -> None:
+        reg = DeviceRegistry()
+        d1 = reg.resolve_or_create("11:22:33:44:55:66", "Redmi Buds 4 Lite")
+        d2 = reg.resolve_or_create("AA:BB:CC:DD:EE:FF", "Other Headset")
+        d1.left_tracker.update(decode_battery_byte(70), 100.0)
+        d2.left_tracker.update(decode_battery_byte(20), 100.0)
+        self.assertEqual(d1.left_tracker.last_level, 70)
+        self.assertEqual(d2.left_tracker.last_level, 20)
+        # RPA rotation for d1
+        d1_rotated = reg.resolve_or_create("77:88:99:AA:BB:CC", "Redmi Buds 4 Lite")
+        self.assertIs(d1, d1_rotated)
+        self.assertEqual(d1.reconnection_count, 1)
 
 
 if __name__ == "__main__":

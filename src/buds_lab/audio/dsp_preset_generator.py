@@ -18,7 +18,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from buds_lab.audio.dsp_engine import PeakingFilter, compute_safe_preamp
+from buds_lab.audio.dsp_engine import BiquadFilter, compute_safe_preamp
 
 if sys.platform == "win32":
     try:
@@ -34,17 +34,76 @@ PROFILES_DIR = PROJECT_ROOT / "dsp_profiles" / "redmi_buds4_lite"
 WINDOWS_OUT = PROJECT_ROOT / "dsp_profiles" / "windows" / "redmi_buds4_lite_eq.txt"
 LINUX_OUT = PROJECT_ROOT / "dsp_profiles" / "linux" / "redmi_buds4_lite.easyeffects"
 
+BUILTIN_V3_PROFILES: dict[str, dict] = {
+    "REFERENCE": {
+        "name": "REFERENCE",
+        "status": "neutral_reference",
+        "verified_by_measurement": False,
+        "filters": [{"freq_hz": 1000, "gain_db": 0.0, "q": 1.41, "type": "PK"}],
+    },
+    "BALANCED": {
+        "name": "BALANCED",
+        "status": "subjective_preference",
+        "verified_by_measurement": False,
+        "filters": [
+            {"freq_hz": 80, "gain_db": 2.0, "q": 0.9, "type": "LS"},
+            {"freq_hz": 2400, "gain_db": -1.0, "q": 1.41, "type": "PK"},
+            {"freq_hz": 9000, "gain_db": 1.0, "q": 0.9, "type": "HS"},
+        ],
+    },
+    "BASS_EXPERIMENTAL": {
+        "name": "BASS_EXPERIMENTAL",
+        "status": "experimental",
+        "verified_by_measurement": False,
+        "filters": [
+            {"freq_hz": 75, "gain_db": 5.0, "q": 1.2, "type": "PK"},
+            {"freq_hz": 150, "gain_db": 4.5, "q": 1.41, "type": "PK"},
+            {"freq_hz": 2400, "gain_db": -1.5, "q": 1.41, "type": "PK"},
+        ],
+    },
+    "VOCAL_CLARITY": {
+        "name": "VOCAL_CLARITY",
+        "status": "subjective_preference",
+        "verified_by_measurement": False,
+        "filters": [
+            {"freq_hz": 120, "gain_db": -1.0, "q": 1.0, "type": "LS"},
+            {"freq_hz": 2000, "gain_db": 2.0, "q": 1.41, "type": "PK"},
+            {"freq_hz": 4000, "gain_db": 1.5, "q": 1.41, "type": "PK"},
+        ],
+    },
+    "LOW_VOLUME_LISTENING": {
+        "name": "LOW_VOLUME_LISTENING",
+        "status": "subjective_preference",
+        "verified_by_measurement": False,
+        "filters": [
+            {"freq_hz": 85, "gain_db": 3.0, "q": 0.8, "type": "LS"},
+            {"freq_hz": 8500, "gain_db": 2.0, "q": 0.8, "type": "HS"},
+        ],
+    },
+    "HIGH_HEADROOM": {
+        "name": "HIGH_HEADROOM",
+        "status": "clean_loudness",
+        "verified_by_measurement": False,
+        "filters": [
+            {"freq_hz": 35, "gain_db": 0.0, "q": 0.71, "type": "HP"},
+            {"freq_hz": 2400, "gain_db": -1.5, "q": 1.41, "type": "PK"},
+        ],
+    },
+}
+
 
 def load_profile(profile_name: str) -> dict:
+    if profile_name in BUILTIN_V3_PROFILES:
+        return BUILTIN_V3_PROFILES[profile_name]
     path = PROFILES_DIR / f"{profile_name}.json"
     if not path.exists():
         raise FileNotFoundError(f"Profile not found: {path}")
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def export_equalizer_apo(profile: dict, filters: list[PeakingFilter], preamp_db: float, max_peak_db: float) -> str:
+def export_equalizer_apo(profile: dict, filters: list[BiquadFilter], preamp_db: float, max_peak_db: float) -> str:
     """
-    Generate valid Equalizer APO config using `Preamp:` and `Filter: ON PK ...`.
+    Generate valid Equalizer APO config using `Preamp:` and `Filter: ON PK/LS/HS/HP/LP ...`.
     Does NOT emit unsupported `Limiter:` commands.
     """
     lines = [
@@ -55,12 +114,17 @@ def export_equalizer_apo(profile: dict, filters: list[PeakingFilter], preamp_db:
         f"Preamp: {preamp_db:.2f} dB",
     ]
     for idx, flt in enumerate(filters, start=1):
-        lines.append(f"Filter {idx}: ON PK Fc {flt.freq_hz:.0f} Hz Gain {flt.gain_db:+.2f} dB Q {flt.q:.2f}")
+        if flt.filter_type in ("HP", "LP"):
+            lines.append(f"Filter {idx}: ON {flt.filter_type} Fc {flt.freq_hz:.0f} Hz Q {flt.q:.2f}")
+        else:
+            lines.append(
+                f"Filter {idx}: ON {flt.filter_type} Fc {flt.freq_hz:.0f} Hz Gain {flt.gain_db:+.2f} dB Q {flt.q:.2f}"
+            )
     lines.append("")
     return "\n".join(lines)
 
 
-def export_easyeffects(profile: dict, filters: list[PeakingFilter], preamp_db: float) -> dict:
+def export_easyeffects(profile: dict, filters: list[BiquadFilter], preamp_db: float) -> dict:
     """Generate EasyEffects (PipeWire) output equalizer JSON."""
     bands = {}
     for idx, flt in enumerate(filters):
@@ -103,7 +167,12 @@ def export_easyeffects(profile: dict, filters: list[PeakingFilter], preamp_db: f
 def generate_from_profile(profile_name: str = "default", headroom_db: float = 1.0) -> tuple[Path, Path, float, float]:
     profile = load_profile(profile_name)
     filters = [
-        PeakingFilter(freq_hz=float(b["freq_hz"]), gain_db=float(b["gain_db"]), q=float(b.get("q", 1.41)))
+        BiquadFilter(
+            freq_hz=float(b["freq_hz"]),
+            gain_db=float(b.get("gain_db", 0.0)),
+            q=float(b.get("q", 1.41)),
+            filter_type=b.get("type", "PK"),
+        )
         for b in profile.get("filters", [])
     ]
     peak_freq, max_peak_db, preamp_db = compute_safe_preamp(filters, headroom_db=headroom_db)
@@ -120,9 +189,19 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Generate Equalizer APO & EasyEffects presets with summed-peak Preamp.")
     parser.add_argument(
         "--profile",
-        choices=["default", "experimental_bass", "ear_tips_converter"],
+        choices=[
+            "default",
+            "experimental_bass",
+            "ear_tips_converter",
+            "REFERENCE",
+            "BALANCED",
+            "BASS_EXPERIMENTAL",
+            "VOCAL_CLARITY",
+            "LOW_VOLUME_LISTENING",
+            "HIGH_HEADROOM",
+        ],
         default="default",
-        help="Profile JSON in dsp_profiles/redmi_buds4_lite/ (default: default).",
+        help="Profile name (default: default).",
     )
     parser.add_argument("--headroom", type=float, default=1.0, help="Extra safety headroom in dB (default: 1.0).")
     args = parser.parse_args()
