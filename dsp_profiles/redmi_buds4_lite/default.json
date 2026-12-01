@@ -1,0 +1,16 @@
+{
+  "name": "default",
+  "status": "baseline",
+  "verified_by_measurement": false,
+  "notes": "Mild neutral baseline with conservative +1 dB low-end shelf/peak.",
+  "filters": [
+    { "freq_hz": 75, "gain_db": 1.0, "q": 1.20 },
+    { "freq_hz": 150, "gain_db": 0.5, "q": 1.41 },
+    { "freq_hz": 300, "gain_db": 0.0, "q": 1.41 },
+    { "freq_hz": 600, "gain_db": 0.0, "q": 1.41 },
+    { "freq_hz": 1200, "gain_db": 0.0, "q": 1.41 },
+    { "freq_hz": 2400, "gain_db": 0.0, "q": 1.41 },
+    { "freq_hz": 4800, "gain_db": 0.0, "q": 1.41 },
+    { "freq_hz": 9600, "gain_db": 0.5, "q": 1.41 }
+  ]
+}

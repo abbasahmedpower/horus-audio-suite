@@ -1,0 +1,12 @@
+{
+  "name": "ear_tips_converter",
+  "status": "unverified_until_measured",
+  "verified_by_measurement": false,
+  "notes": "Do NOT treat as a calibrated profile until acoustic Frequency Response is measured with the silicone adapter fitted.",
+  "filters": [
+    { "freq_hz": 75, "gain_db": 1.5, "q": 1.41 },
+    { "freq_hz": 150, "gain_db": 1.0, "q": 1.41 },
+    { "freq_hz": 2400, "gain_db": -1.0, "q": 1.41 },
+    { "freq_hz": 9600, "gain_db": 2.0, "q": 1.41 }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "experimental_bass",
+  "status": "experimental",
+  "verified_by_measurement": false,
+  "notes": "Experimental open-fit bass boost (+5.0/+4.5 dB). Not a verified compensation curve; requires FR measurement.",
+  "filters": [
+    { "freq_hz": 75, "gain_db": 5.0, "q": 1.20 },
+    { "freq_hz": 150, "gain_db": 4.5, "q": 1.41 },
+    { "freq_hz": 300, "gain_db": 1.0, "q": 1.41 },
+    { "freq_hz": 600, "gain_db": 0.0, "q": 1.41 },
+    { "freq_hz": 1200, "gain_db": 0.5, "q": 1.41 },
+    { "freq_hz": 2400, "gain_db": -1.5, "q": 1.41 },
+    { "freq_hz": 4800, "gain_db": -1.0, "q": 1.41 },
+    { "freq_hz": 9600, "gain_db": 1.5, "q": 1.41 },
+    { "freq_hz": 19200, "gain_db": 2.0, "q": 1.41 }
+  ]
+}

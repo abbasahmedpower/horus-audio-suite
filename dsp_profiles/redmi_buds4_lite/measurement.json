@@ -1,0 +1,16 @@
+{
+  "device": "Redmi Buds 4 Lite",
+  "measurement_rig": "pending_external_coupler_or_mic",
+  "verified": false,
+  "notes": "Populate measured_db after running sweep with external measurement microphone.",
+  "points": [
+    { "freq_hz": 75, "measured_db": 0.0, "target_db": 0.0 },
+    { "freq_hz": 150, "measured_db": 0.0, "target_db": 0.0 },
+    { "freq_hz": 300, "measured_db": 0.0, "target_db": 0.0 },
+    { "freq_hz": 600, "measured_db": 0.0, "target_db": 0.0 },
+    { "freq_hz": 1200, "measured_db": 0.0, "target_db": 0.0 },
+    { "freq_hz": 2400, "measured_db": 0.0, "target_db": 0.0 },
+    { "freq_hz": 4800, "measured_db": 0.0, "target_db": 0.0 },
+    { "freq_hz": 9600, "measured_db": 0.0, "target_db": 0.0 }
+  ]
+}

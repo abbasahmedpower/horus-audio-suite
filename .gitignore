@@ -1,0 +1,23 @@
+# Python cache & bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Runtime logs & local backups
+logs/
+backups/
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
