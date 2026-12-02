@@ -1,5 +1,10 @@
 package com.horus.audiocompanion.multipoint
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
 enum class CapabilityStatus {
     VERIFIED_SUPPORTED,
     VERIFIED_UNSUPPORTED,
@@ -47,3 +52,78 @@ data class MultipointUiState(
     val notificationsEnabled: Boolean = true,
     val selectedProfile: ConnectionProfileType = ConnectionProfileType.ANDROID_WINDOWS,
 )
+
+/**
+ * Single authoritative state holder for Multipoint Control Center.
+ * Never fabricates active audio routes or verified hardware multipoint status.
+ */
+class MultipointStatusManager(
+    private val coordinator: AudioSourceCoordinator = AudioSourceCoordinator(),
+) {
+    private val _state = MutableStateFlow(MultipointUiState())
+    val state: StateFlow<MultipointUiState> = _state.asStateFlow()
+
+    fun toggleCallPriority(enabled: Boolean) {
+        _state.update {
+            it.copy(
+                callPriorityEnabled = enabled,
+                lastTransition = "Call Priority ${if (enabled) "Enabled" else "Disabled"}",
+            )
+        }
+    }
+
+    fun selectProfile(profile: ConnectionProfileType) {
+        _state.update {
+            it.copy(
+                selectedProfile = profile,
+                lastTransition = "Profile -> ${profile.name}",
+            )
+        }
+    }
+
+    fun setPauseOnCall(enabled: Boolean) {
+        _state.update { it.copy(pauseOnCall = enabled) }
+    }
+
+    fun setResumeAfterCall(enabled: Boolean) {
+        _state.update { it.copy(resumeAfterCall = enabled) }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        _state.update { it.copy(notificationsEnabled = enabled) }
+    }
+
+    fun updateObservedLink(
+        earbudsName: String?,
+        pairedList: List<String>,
+        activeRoute: String?,
+        a2dpConnected: Boolean,
+        hfpConnected: Boolean,
+        callActive: Boolean,
+        nativeMultipointVerified: CapabilityStatus = CapabilityStatus.NOT_TESTED,
+    ) {
+        val activeProfiles = buildList {
+            if (a2dpConnected) add("A2DP")
+            if (hfpConnected) add("HFP")
+        }
+        val effectiveMode = if (nativeMultipointVerified == CapabilityStatus.VERIFIED_SUPPORTED) {
+            OrchestrationMode.MODE_A_NATIVE_MULTIPOINT
+        } else {
+            OrchestrationMode.MODE_B_CALL_PRIORITY_RESUMPTION
+        }
+        _state.update {
+            it.copy(
+                connectedEarbuds = earbudsName ?: "Not Available",
+                pairedDevices = pairedList,
+                activeHost = if (a2dpConnected || hfpConnected) "This Android Device" else "Not Available",
+                activeProfiles = activeProfiles,
+                currentAudioRoute = activeRoute ?: "Not Available",
+                currentMediaSource = if (a2dpConnected && !callActive) "Local / A2DP" else "Not Available",
+                currentCallSource = if (callActive && hfpConnected) "Cellular / HFP" else "None",
+                mode = effectiveMode,
+                nativeMultipointStatus = nativeMultipointVerified,
+                lastTransition = "Link state updated (${activeProfiles.joinToString("+").ifEmpty { "Idle" }})",
+            )
+        }
+    }
+}

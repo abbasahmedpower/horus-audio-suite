@@ -1,0 +1,8 @@
+[package]
+name = "horus-ui"
+version = "3.0.0"
+edition = "2021"
+description = "Cross-platform Desktop CLI/Dashboard for HORUS Audio Suite (Windows & Fedora Linux)"
+
+[dependencies]
+horus-core = { path = "../horus-core" }

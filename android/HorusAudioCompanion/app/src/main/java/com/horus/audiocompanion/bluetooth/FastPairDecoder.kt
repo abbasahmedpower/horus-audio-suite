@@ -1,5 +1,13 @@
 package com.horus.audiocompanion.bluetooth
 
+enum class FastPairParseStatus {
+    SUCCESS,
+    DISCOVERABLE_NO_BATTERY,
+    NO_BATTERY_TLV,
+    TRUNCATED_PACKET,
+    EMPTY,
+}
+
 data class BatterySlot(
     val rawByte: Int,
     val levelPercent: Int?, // null when 0x7F (unavailable/unknown)
@@ -11,6 +19,8 @@ data class BatterySlot(
 data class FastPairPayload(
     val rawHex: String,
     val mode: String,
+    val status: FastPairParseStatus,
+    val errorReason: String? = null,
     val left: BatterySlot? = null,
     val right: BatterySlot? = null,
     val caseSlot: BatterySlot? = null,
@@ -23,18 +33,24 @@ object FastPairDecoder {
         val unsigned = byteVal and 0xFF
         val charging = (unsigned and 0x80) != 0
         val rawLevel = unsigned and 0x7F
-        val level = if (rawLevel == 0x7F) null else rawLevel.coerceIn(0, 100)
+        // Reject invalid >100 values (except 0x7F = 127 which means unknown/unavailable)
+        val level = if (rawLevel == 0x7F || rawLevel > 100) null else rawLevel
         return BatterySlot(rawByte = unsigned, levelPercent = level, charging = charging)
     }
 
     fun decode(data: ByteArray): FastPairPayload {
         val hex = data.joinToString(" ") { "%02x".format(it) }
-        if (data.isEmpty()) return FastPairPayload(rawHex = hex, mode = "Empty")
-        if (data.size == 3) return FastPairPayload(rawHex = hex, mode = "Discoverable")
+        if (data.isEmpty()) {
+            return FastPairPayload(rawHex = hex, mode = "Empty", status = FastPairParseStatus.EMPTY, errorReason = "Zero-length payload")
+        }
+        if (data.size == 3) {
+            return FastPairPayload(rawHex = hex, mode = "Discoverable", status = FastPairParseStatus.DISCOVERABLE_NO_BATTERY)
+        }
 
         var left: BatterySlot? = null
         var right: BatterySlot? = null
         var caseSlot: BatterySlot? = null
+        var foundBatteryTlv = false
 
         var idx = 1
         while (idx < data.size) {
@@ -43,16 +59,33 @@ object FastPairDecoder {
             val ftype = header and 0x0F
             idx += 1
             if (length == 0) continue
-            val end = (idx + length).coerceAtMost(data.size)
-            val slice = data.copyOfRange(idx, end)
-            idx = end
+            if (idx + length > data.size) {
+                return FastPairPayload(
+                    rawHex = hex,
+                    mode = "Not-Discoverable (LTV)",
+                    status = FastPairParseStatus.TRUNCATED_PACKET,
+                    errorReason = "LTV field type 0x${ftype.toString(16)} length $length exceeds payload bounds",
+                )
+            }
+            val slice = data.copyOfRange(idx, idx + length)
+            idx += length
 
             if (ftype == 0x3 || ftype == 0x4) {
+                foundBatteryTlv = true
                 if (slice.isNotEmpty()) left = decodeBatteryByte(slice[0].toInt())
                 if (slice.size >= 2) right = decodeBatteryByte(slice[1].toInt())
                 if (slice.size >= 3) caseSlot = decodeBatteryByte(slice[2].toInt())
             }
         }
-        return FastPairPayload(rawHex = hex, mode = "Not-Discoverable (LTV)", left = left, right = right, caseSlot = caseSlot)
+
+        val status = if (foundBatteryTlv) FastPairParseStatus.SUCCESS else FastPairParseStatus.NO_BATTERY_TLV
+        return FastPairPayload(
+            rawHex = hex,
+            mode = "Not-Discoverable (LTV)",
+            status = status,
+            left = left,
+            right = right,
+            caseSlot = caseSlot,
+        )
     }
 }

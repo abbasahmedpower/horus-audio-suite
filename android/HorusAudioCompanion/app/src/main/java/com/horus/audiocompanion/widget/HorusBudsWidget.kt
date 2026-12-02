@@ -1,0 +1,84 @@
+package com.horus.audiocompanion.widget
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.action.actionStartActivity
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.provideContent
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Column
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import com.horus.audiocompanion.MainActivity
+
+/**
+ * Read-only widget snapshot store updated ONLY by real verified telemetry & active DSP engine state.
+ */
+object WidgetStateStore {
+    private const val PREFS = "horus_widget_prefs"
+
+    fun updateTelemetry(context: Context, left: Int?, right: Int?, rssiDbm: Int?, dspStatus: String) {
+        val lr = "L: ${left?.let { "$it%" } ?: "N/A"} | R: ${right?.let { "$it%" } ?: "N/A"}"
+        val rssi = rssiDbm?.let { "BLE RSSI: $it dBm" } ?: "BLE RSSI: Not Available"
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("lr_battery", lr)
+            .putString("ble_rssi", rssi)
+            .putString("dsp_status", dspStatus)
+            .apply()
+    }
+
+    fun getSnapshot(context: Context): Triple<String, String, String> {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val lr = p.getString("lr_battery", "L: N/A | R: N/A") ?: "L: N/A | R: N/A"
+        val rssi = p.getString("ble_rssi", "BLE RSSI: Not Available") ?: "BLE RSSI: Not Available"
+        val dsp = p.getString("dsp_status", "DSP: Inactive (Open App)") ?: "DSP: Inactive (Open App)"
+        return Triple(lr, rssi, dsp)
+    }
+}
+
+class HorusBudsWidget : GlanceAppWidget() {
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val (lr, rssi, dspStatus) = WidgetStateStore.getSnapshot(context)
+        provideContent { WidgetContent(lr, rssi, dspStatus) }
+    }
+
+    @Composable
+    private fun WidgetContent(lr: String, rssi: String, dspStatus: String) {
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(ColorProvider(Color(0xFF0F141B)))
+                .padding(12.dp)
+                .clickable(actionStartActivity<MainActivity>()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "HORUS Audio Suite",
+                style = TextStyle(color = ColorProvider(Color(0xFFFFD166)), fontWeight = FontWeight.Bold, fontSize = 14.sp),
+            )
+            Spacer(modifier = GlanceModifier.height(4.dp))
+            Text(text = lr, style = TextStyle(color = ColorProvider(Color(0xFFDEE2EC)), fontSize = 13.sp))
+            Text(text = rssi, style = TextStyle(color = ColorProvider(Color(0xFF908F9E)), fontSize = 11.sp))
+            Spacer(modifier = GlanceModifier.height(6.dp))
+            Text(text = dspStatus, style = TextStyle(color = ColorProvider(Color(0xFF24FFCD)), fontSize = 11.sp))
+        }
+    }
+}
+
+class HorusBudsWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = HorusBudsWidget()
+}

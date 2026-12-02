@@ -5,32 +5,34 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.horus.audiocompanion.audio.AndroidAudioInspector
+import com.horus.audiocompanion.audio.HorusDspEngine
+import com.horus.audiocompanion.audio.HorusPcmPlayer
 import com.horus.audiocompanion.bluetooth.BleScannerManager
-import com.horus.audiocompanion.multipoint.AudioRouteMonitor
-import com.horus.audiocompanion.multipoint.AudioSourceCoordinator
-import com.horus.audiocompanion.multipoint.BluetoothConnectionObserver
-import com.horus.audiocompanion.multipoint.CallStateObserver
+import com.horus.audiocompanion.multipoint.MultipointStatusManager
+import com.horus.audiocompanion.service.HorusAudioService
 import com.horus.audiocompanion.ui.HorusApp
+import com.horus.audiocompanion.ui.theme.HorusAudioTheme
 
 class MainActivity : ComponentActivity() {
     private lateinit var scanner: BleScannerManager
-    private val coordinator = AudioSourceCoordinator()
+    private lateinit var pcmPlayer: HorusPcmPlayer
+    private lateinit var dspEngine: HorusDspEngine
+    private lateinit var multipointManager: MultipointStatusManager
     private var hasPermissions by mutableStateOf(false)
 
     private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
+        ActivityResultContracts.RequestMultiplePermissions(),
     ) { results ->
         hasPermissions = results.values.all { it }
+        if (hasPermissions) startProtectionService()
     }
 
     private fun requiredPermissions(): Array<String> = buildList {
@@ -49,37 +51,43 @@ class MainActivity : ComponentActivity() {
         ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
     }
 
+    private fun startProtectionService() {
+        val intent = Intent(this, HorusAudioService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         scanner = BleScannerManager(this)
-        hasPermissions = checkAllGranted()
-
+        pcmPlayer = HorusPcmPlayer()
+        dspEngine = HorusDspEngine(audioSessionId = 0)
+        multipointManager = MultipointStatusManager()
         val audioSnapshot = AndroidAudioInspector(this).inspect()
-        val btSnapshot = BluetoothConnectionObserver(this).inspect(hasPermissions)
-        val audioRouteLabel = AudioRouteMonitor(this).currentRouteLabel()
-        val callModeLabel = CallStateObserver(this).modeLabel()
+        hasPermissions = checkAllGranted()
+        if (hasPermissions) startProtectionService()
 
         setContent {
-            MaterialTheme {
+            HorusAudioTheme {
                 HorusApp(
                     scanner = scanner,
+                    pcmPlayer = pcmPlayer,
+                    dspEngine = dspEngine,
                     audioSnapshot = audioSnapshot,
-                    btProfileSnapshot = btSnapshot,
-                    audioRouteLabel = audioRouteLabel,
-                    callModeLabel = callModeLabel,
-                    coordinator = coordinator,
+                    multipointManager = multipointManager,
                     hasPermissions = hasPermissions,
                     onRequestPermissions = { permissionLauncher.launch(requiredPermissions()) },
-                    onOpenBluetoothSettings = {
-                        startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                    },
                 )
             }
         }
     }
 
-    override fun onStop() {
-        super.onStop()
-        scanner.stopScan()
+    override fun onDestroy() {
+        super.onDestroy()
+        pcmPlayer.stop()
+        dspEngine.release()
     }
 }

@@ -1,0 +1,6 @@
+[workspace]
+members = [
+    "crates/horus-core",
+    "crates/horus-ui",
+]
+resolver = "2"
