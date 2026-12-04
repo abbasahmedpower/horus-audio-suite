@@ -21,3 +21,11 @@ backups/
 Thumbs.db
 .vscode/
 .idea/
+
+.idea/
+*.iml
+.gradle/
+build/
+target/
+local.properties
+
