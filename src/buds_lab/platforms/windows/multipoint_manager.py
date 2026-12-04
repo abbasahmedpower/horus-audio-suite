@@ -42,20 +42,22 @@ def _run_ps_json(ps: str) -> list[dict[str, Any]]:
 
 def inspect_windows_host_link(target_name: str = "Redmi Buds 4 Lite") -> HostLinkState:
     """Inspect paired/connected status and A2DP/HFP profiles for target earbuds on Windows."""
-    escaped = target_name.replace("'", "''")
-    ps = f"""
-    Get-PnpDevice | Where-Object {{ $_.FriendlyName -like '*{escaped}*' }} | ForEach-Object {{
+    # Static PowerShell query only — filter by target_name safely in Python.
+    ps = """
+    Get-PnpDevice | Where-Object { $_.Class -in @('Bluetooth', 'AudioEndpoint', 'MEDIA') } | ForEach-Object {
         $c = Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_IsConnected' -ErrorAction SilentlyContinue
-        [PSCustomObject]@{{
+        [PSCustomObject]@{
             Status = $_.Status
             Class = $_.Class
             FriendlyName = $_.FriendlyName
             InstanceId = $_.InstanceId
-            IsConnected = if ($c) {{ [bool]$c.Data }} else {{ $false }}
-        }}
-    }} | ConvertTo-Json -Depth 2
+            IsConnected = if ($c) { [bool]$c.Data } else { $false }
+        }
+    } | ConvertTo-Json -Depth 2
     """
-    devs = _run_ps_json(ps)
+    all_devs = _run_ps_json(ps)
+    needle = target_name.lower()
+    devs = [d for d in all_devs if needle in (d.get("FriendlyName") or "").lower()]
     paired = len(devs) > 0
     active_acl = any(d.get("Class") == "Bluetooth" and d.get("IsConnected") is True for d in devs)
     active_a2dp = any(

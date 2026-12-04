@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from buds_lab.core.modes import OperatingMode
 from buds_lab.platforms.linux.wireplumber import install_experimental_conf, rollback_experimental_conf
-from buds_lab.platforms.windows.windows_audio import restore_from_backup, transactional_apply, validate_backup
+from buds_lab.platforms.windows.windows_audio import _compute_integrity, restore_from_backup, transactional_apply, validate_backup
 
 
 class TestSafetyAndRollback(unittest.TestCase):
@@ -70,6 +70,39 @@ class TestSafetyAndRollback(unittest.TestCase):
 
     def test_default_mode_enum(self) -> None:
         self.assertEqual(OperatingMode.AUDIT.value, "AUDIT")
+
+    def test_valid_hash_on_non_allowlisted_registry_key_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bkp = Path(tmp) / "evil_backup.json"
+            payload = {
+                "schema_version": 3,
+                "app_version": "3.0.0",
+                "backup_timestamp": "2026-12-04T00:00:00Z",
+                "power_plan": {"active_scheme_guid": None, "usb_suspend_ac": 1, "usb_suspend_dc": 1},
+                "entries": [
+                    {
+                        "hive": "HKLM",
+                        "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run",
+                        "value_name": "EvilPersistence",
+                        "value_type": "REG_SZ",
+                        "existed": False,
+                        "original_value": "calc.exe",
+                    }
+                ],
+            }
+            payload["integrity_sha256"] = _compute_integrity(payload)
+            bkp.write_text(json.dumps(payload), encoding="utf-8")
+            ok, msg, _ = validate_backup(bkp)
+            self.assertFalse(ok)
+            self.assertIn("allowlist", msg.lower())
+
+    def test_probe_buds_is_quarantined_and_never_imported(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        self.assertTrue((root / "research_archive" / "probe_buds.py.disabled").exists())
+        self.assertFalse((root / "research_archive" / "probe_buds.py").exists())
+        for py_file in (root / "src").rglob("*.py"):
+            content = py_file.read_text(encoding="utf-8", errors="ignore")
+            self.assertNotIn("probe_buds", content)
 
 
 if __name__ == "__main__":

@@ -82,22 +82,24 @@ def read_reg_dword(hive: int, subkey: str, value_name: str) -> int | None:
 
 
 def audit_pnp_devices(device_name: str, report: AuditReport) -> None:
-    escaped = device_name.replace("'", "''")
-    ps_script = f"""
-    $devs = Get-PnpDevice | Where-Object {{ $_.FriendlyName -like '*{escaped}*' }}
-    $result = foreach ($d in $devs) {{
+    # Static PowerShell query only — never interpolate external BLE/device names into PowerShell.
+    ps_script = """
+    $devs = Get-PnpDevice | Where-Object { $_.Class -in @('Bluetooth', 'AudioEndpoint', 'MEDIA') }
+    $result = foreach ($d in $devs) {
         $connProp = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName 'DEVPKEY_Device_IsConnected' -ErrorAction SilentlyContinue
-        [PSCustomObject]@{{
+        [PSCustomObject]@{
             Status = $d.Status
             Class = $d.Class
             FriendlyName = $d.FriendlyName
             InstanceId = $d.InstanceId
-            IsConnected = if ($connProp) {{ [bool]$connProp.Data }} else {{ $null }}
-        }}
-    }}
+            IsConnected = if ($connProp) { [bool]$connProp.Data } else { $null }
+        }
+    }
     $result | ConvertTo-Json -Depth 3
     """
-    devices = run_powershell_json(ps_script)
+    all_devices = run_powershell_json(ps_script)
+    needle = device_name.lower()
+    devices = [d for d in all_devices if needle in (d.get("FriendlyName") or "").lower()]
     if not devices:
         report.add(
             "Bluetooth Device",

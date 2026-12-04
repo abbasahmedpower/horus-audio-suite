@@ -57,6 +57,19 @@ HIVE_NAMES = {
 }
 NAME_TO_HIVE = {v: k for k, v in HIVE_NAMES.items()}
 
+# Explicit allowlist: a valid SHA-256 hash alone is NOT authorization for arbitrary Registry keys.
+ALLOWED_REGISTRY_TARGETS = frozenset({
+    ("HKLM", AVRCP_CT_KEY, "DisableAbsoluteVolume", "REG_DWORD"),
+    ("HKCU", MULTIMEDIA_AUDIO_KEY, "AccessibilityMonoMixState", "REG_DWORD"),
+    ("HKLM", MMCSS_BASE, "SystemResponsiveness", "REG_DWORD"),
+    ("HKLM", f"{MMCSS_BASE}\\Tasks\\Audio", "Priority", "REG_DWORD"),
+    ("HKLM", f"{MMCSS_BASE}\\Tasks\\Audio", "Scheduling Category", "REG_SZ"),
+    ("HKLM", f"{MMCSS_BASE}\\Tasks\\Audio", "SFIO Priority", "REG_SZ"),
+    ("HKLM", f"{MMCSS_BASE}\\Tasks\\Games", "Priority", "REG_DWORD"),
+    ("HKLM", f"{MMCSS_BASE}\\Tasks\\Games", "Scheduling Category", "REG_SZ"),
+    ("HKLM", f"{MMCSS_BASE}\\Tasks\\Games", "SFIO Priority", "REG_SZ"),
+})
+
 
 def is_admin() -> bool:
     try:
@@ -200,6 +213,9 @@ def validate_backup(backup_path: Path = BACKUP_FILE) -> tuple[bool, str, dict[st
     for entry in data["entries"]:
         if not all(k in entry for k in ("hive", "key", "value_name", "value_type", "existed", "original_value")):
             return False, f"Malformed registry entry in backup: {entry}", None
+        target = (entry["hive"], entry["key"], entry["value_name"], entry["value_type"])
+        if target not in ALLOWED_REGISTRY_TARGETS:
+            return False, f"Registry target not in allowlist: {target}", None
 
     return True, "Backup validated successfully.", data
 
