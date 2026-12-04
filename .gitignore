@@ -32,3 +32,6 @@ build/
 target/
 local.properties
 
+
+.vs/
+logs/telemetry_log.jsonl

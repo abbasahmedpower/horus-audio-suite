@@ -13,7 +13,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 VERSION_FILE = PROJECT_ROOT / "VERSION"
-EXCLUDE_DIRS = {".git", "backups", "logs", "__pycache__", "build", ".gradle", ".idea", ".venv"}
+EXCLUDE_DIRS = {".git", "backups", "logs", "__pycache__", "build", ".gradle", ".idea", ".venv", ".vs"}
 EXCLUDE_EXTS = {".pyc", ".pyo", ".iml"}
 EXCLUDE_FILES = {"local.properties"}
 
@@ -39,6 +39,7 @@ def build_clean_release(out_zip: Path, version: str | None = None) -> tuple[Path
 
 
 if __name__ == "__main__":
-    zip_path, digest = build_clean_release(PROJECT_ROOT.parent / "buds-ble-lab-v3-release.zip")
+    ver = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.exists() else "4.0.0"
+    zip_path, digest = build_clean_release(PROJECT_ROOT.parent / f"buds-ble-lab-v{ver}-release.zip", version=ver)
     print(f"Release ZIP: {zip_path}")
     print(f"SHA-256:     {digest}")
