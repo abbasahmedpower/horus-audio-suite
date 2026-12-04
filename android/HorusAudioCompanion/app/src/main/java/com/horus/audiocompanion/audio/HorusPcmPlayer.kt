@@ -201,11 +201,14 @@ class HorusPcmPlayer(private val sampleRate: Int = 48000) {
             val pcm = FloatArray(framesPerBlock * 2)
             var phase = 0.0
             val phaseInc = 2.0 * PI * freqHz / sampleRate
+            var fadeGain = 0.30 // Smooth fade-in from 30% to 100%
+            val fadeStep = 0.70 / (sampleRate * 0.15)
 
             try {
                 while (running) {
                     for (f in 0 until framesPerBlock) {
-                        val s = (0.35 * sin(phase)).toFloat()
+                        val s = (0.35 * fadeGain * sin(phase)).toFloat()
+                        if (fadeGain < 1.0) fadeGain = (fadeGain + fadeStep).coerceAtMost(1.0)
                         pcm[f * 2] = s
                         pcm[f * 2 + 1] = s
                         phase += phaseInc

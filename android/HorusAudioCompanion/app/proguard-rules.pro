@@ -1,0 +1,5 @@
+-keepattributes *Annotation*
+-keep class com.horus.audiocompanion.audio.** { *; }
+-keep class com.horus.audiocompanion.bluetooth.** { *; }
+-keep class com.horus.audiocompanion.multipoint.** { *; }
+-dontwarn java.lang.invoke.**

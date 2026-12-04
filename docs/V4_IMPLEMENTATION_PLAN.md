@@ -15,7 +15,12 @@
 - Flat/neutral default profile, biquad peak/headroom verification, and explicit output-path / scope labelling on Windows, Fedora, and Android.
 
 ## Phase 4 — Android Toolchain & UI/UX Contract
-- Align JDK 17 + compatible AGP/Gradle pair, verify `:app:testDebugUnitTest` and `:app:assembleDebug` once SDK licenses are accepted, and implement all required UI/UX states (`Live`, `Recorded`, `Simulated`, `Estimated`).
+- Align JDK 17 + compatible AGP/Gradle pair (`AGP 8.7.2`, `Kotlin 2.1.20`, `Gradle 8.12.1`), verify `:app:testDebugUnitTest` and `:app:assembleDebug` once SDK licenses are accepted, and implement all required UI/UX states (`Live`, `Recorded`, `Simulated`, `Estimated`).
+- **Approved Android Dependencies (V5 Justification):**
+  - `com.google.dagger:hilt-android` + `androidx.hilt:hilt-navigation-compose`: Scoped DI for repositories/managers outside `MainActivity`.
+  - `androidx.lifecycle:lifecycle-viewmodel-compose`: `SavedStateHandle` + `StateFlow` survival across rotation/process death.
+  - `androidx.datastore:datastore-preferences`: Async type-safe persistence for opt-in crash reporting and user preferences.
+  - `androidx.work:work-runtime-ktx`: Reliable 15-minute `PeriodicWorkRequest` updates for Glance Widget v2.
 
 ## Phase 5 — Rust Core & Fedora Validation
 - Verify `cargo test` and `cargo clippy` on a complete Rust toolchain; validate PipeWire/WirePlumber/EasyEffects on Fedora.

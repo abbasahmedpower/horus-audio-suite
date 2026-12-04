@@ -7,5 +7,40 @@
     <string name="developer_signature">Eng/Abbas AboAlatta • CyberHorus Tech</string>
     <string name="info_tagline">Host-Side Virtual Firmware • Safe MaxBoost DSP • Passive BLE Telemetry</string>
     <string name="error_no_browser">No browser available to open link</string>
-    <string name="widget_description">Live Redmi Buds 4 Lite L/R Battery, RSSI &amp; MaxBoost</string>
+    <string name="widget_description">Live Redmi Buds 4 Lite L/R Battery, RSSI &amp; DSP</string>
+
+    <string name="tab_dashboard">Dashboard</string>
+    <string name="tab_eq_studio">EQ Studio</string>
+    <string name="tab_multipoint">Multipoint</string>
+    <string name="tab_ble_scan">BLE Scan</string>
+    <string name="tab_about">About</string>
+
+    <string name="perm_title">Bluetooth Permissions Required</string>
+    <string name="perm_desc">Read-only BLE &amp; Connection observation. Never writes to earbud firmware.</string>
+    <string name="perm_grant">Grant Permissions</string>
+
+    <string name="selected_device_none">None — Select in BLE Scan</string>
+    <string name="bg_monitoring_title">Background BLE Monitoring</string>
+    <string name="bg_monitoring_desc">Starts ForegroundService only when enabled by user.</string>
+    <string name="crash_opt_in_title">Opt-In Anonymous Crash Diagnostics</string>
+    <string name="crash_opt_in_desc">Disabled by default; stores no personal identifiers.</string>
+    <string name="rssi_chart_title">BLE Adv RSSI Variability (0xFE2C Beacon Only)</string>
+    <string name="rssi_chart_empty">No BLE RSSI samples yet. Select a device in BLE Scan.</string>
+
+    <string name="eq_studio_title">10-Band Parametric EQ &amp; PCM Studio</string>
+    <string name="eq_scope_note">Scope: App-local AudioTrack only (does not process third-party apps).</string>
+    <string name="eq_play_btn">Play Verified 440Hz PCM</string>
+    <string name="eq_stop_btn">Stop PCM Audio</string>
+    <string name="eq_export_btn">Export Benchmark JSON (SAF)</string>
+    <string name="high_gain_warn_title">High Digital Gain (&gt; +6 dB)</string>
+    <string name="high_gain_warn_body">Digital gain is above +6 dB. Playback fades in from 30% with sample-peak limiting, but physical SPL is not calibrated. Continue?</string>
+    <string name="confirm_play">Play Safely</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="mp_title">Multipoint Control Center</string>
+    <string name="mp_refresh">Refresh Observed Link</string>
+    <string name="mp_os_bt">OS Bluetooth</string>
+    <string name="ble_start_scan">Start Passive BLE Scan</string>
+    <string name="ble_stop_scan">Stop Passive BLE Scan</string>
+    <string name="qs_tile_label">HORUS Audio</string>
 </resources>

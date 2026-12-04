@@ -2,7 +2,16 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.dagger.hilt.android")
+    id("com.google.devtools.ksp")
 }
+
+val rootVersionFile = rootProject.file("../../VERSION")
+val appVerName = if (rootVersionFile.exists()) rootVersionFile.readText().trim() else "4.0.0"
+val verParts = appVerName.split(".").mapNotNull { it.toIntOrNull() }
+val appVerCode = (verParts.getOrElse(0) { 4 } * 10000) +
+    (verParts.getOrElse(1) { 0 } * 100) +
+    verParts.getOrElse(2) { 0 }
 
 android {
     namespace = "com.horus.audiocompanion"
@@ -12,14 +21,19 @@ android {
         applicationId = "com.horus.audiocompanion"
         minSdk = 28
         targetSdk = 35
-        versionCode = 400
-        versionName = "4.0.0"
+        versionCode = appVerCode
+        versionName = appVerName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 
@@ -40,11 +54,21 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // Hilt DI
+    implementation("com.google.dagger:hilt-android:2.54")
+    ksp("com.google.dagger:hilt-compiler:2.54")
+
+    // DataStore & WorkManager
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     // Jetpack Glance Home Widget
     implementation("androidx.glance:glance-appwidget:1.1.1")

@@ -1,0 +1,162 @@
+package com.horus.audiocompanion.viewmodel
+
+import android.os.SystemClock
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
+import com.horus.audiocompanion.bluetooth.BleDeviceTelemetry
+import com.horus.audiocompanion.bluetooth.BleScannerManager
+import com.horus.audiocompanion.data.HorusPreferencesRepository
+import com.horus.audiocompanion.engine.BatteryEtaEstimate
+import com.horus.audiocompanion.engine.BatteryPredictor
+import com.horus.audiocompanion.engine.ConnectionRiskPrediction
+import com.horus.audiocompanion.engine.FuzzyConnectionPredictor
+import com.horus.audiocompanion.engine.RssiSample
+import com.horus.audiocompanion.engine.RssiTrendAnalysis
+import com.horus.audiocompanion.engine.TrendPredictor
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class HorusDashboardUiState(
+    val selectedTab: Int = 0,
+    val selectedAddress: String? = null,
+    val selectedDevice: BleDeviceTelemetry? = null,
+    val allDevices: List<BleDeviceTelemetry> = emptyList(),
+    val isScanning: Boolean = false,
+    val scanError: String? = null,
+    val backgroundMonitoringActive: Boolean = false,
+    val optInCrashReporting: Boolean = false,
+    val leftEta: BatteryEtaEstimate = BatteryEtaEstimate("Not Available", "NONE"),
+    val rightEta: BatteryEtaEstimate = BatteryEtaEstimate("Not Available", "NONE"),
+    val rssiTrend: RssiTrendAnalysis = TrendPredictor.analyzeRssiTrend(emptyList()),
+    val connectionRisk: ConnectionRiskPrediction = ConnectionRiskPrediction(null, "INSUFFICIENT_DATA", ""),
+    val signalHistory: FloatArray = floatArrayOf(),
+)
+
+@HiltViewModel
+class HorusViewModel @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
+    private val scanner: BleScannerManager,
+    private val prefs: HorusPreferencesRepository,
+) : ViewModel() {
+    companion object {
+        private const val KEY_TAB = "selected_tab"
+        private const val KEY_ADDR = "selected_address"
+        private const val KEY_BG_MON = "background_monitoring"
+    }
+
+    private val _selectedTab = savedStateHandle.getStateFlow(KEY_TAB, 0)
+    private val _selectedAddress = savedStateHandle.getStateFlow<String?>(KEY_ADDR, null)
+    private val _bgMonitoring = savedStateHandle.getStateFlow(KEY_BG_MON, false)
+    private val _rssiHistory = MutableStateFlow<List<RssiSample>>(emptyList())
+
+    private val leftPredictor = BatteryPredictor()
+    private val rightPredictor = BatteryPredictor()
+
+    val uiState: StateFlow<HorusDashboardUiState> = combine(
+        _selectedTab,
+        _selectedAddress,
+        _bgMonitoring,
+        scanner.devices,
+        scanner.isScanning,
+        scanner.scanError,
+        prefs.optInCrashReporting,
+        _rssiHistory,
+    ) { arr ->
+        val tab = arr[0] as Int
+        val addr = arr[1] as String?
+        val bgMon = arr[2] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val devs = arr[3] as Map<String, BleDeviceTelemetry>
+        val scanning = arr[4] as Boolean
+        val scanErr = arr[5] as String?
+        val crashOptIn = arr[6] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val rssiHist = arr[7] as List<RssiSample>
+
+        val selectedDev = addr?.let { devs[it] }
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val trend = TrendPredictor.analyzeRssiTrend(rssiHist)
+        val risk = FuzzyConnectionPredictor.evaluate(trend)
+        val normalized = rssiHist.map { ((it.rssiDbm + 100).coerceIn(0, 60) / 60f) * 100f }.toFloatArray()
+
+        HorusDashboardUiState(
+            selectedTab = tab,
+            selectedAddress = addr,
+            selectedDevice = selectedDev,
+            allDevices = devs.values.toList(),
+            isScanning = scanning,
+            scanError = scanErr,
+            backgroundMonitoringActive = bgMon,
+            optInCrashReporting = crashOptIn,
+            leftEta = leftPredictor.estimate(nowElapsed),
+            rightEta = rightPredictor.estimate(nowElapsed),
+            rssiTrend = trend,
+            connectionRisk = risk,
+            signalHistory = normalized,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HorusDashboardUiState())
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                delay(5_000L)
+                scanner.refreshFreshness(SystemClock.elapsedRealtime())
+            }
+        }
+        viewModelScope.launch {
+            scanner.devices.collect { devs ->
+                val addr = _selectedAddress.value ?: return@collect
+                val dev = devs[addr] ?: return@collect
+                val hist = _rssiHistory.value.toMutableList()
+                if (hist.lastOrNull()?.timestampMs != dev.lastRssiUpdateElapsedMs) {
+                    hist.add(RssiSample(dev.lastRssiUpdateElapsedMs, dev.bleRssiDbm))
+                    if (hist.size > 40) hist.removeAt(0)
+                    _rssiHistory.value = hist
+                }
+                val isStale = dev.batteryStatus == BatteryFreshnessStatus.STALE
+                val batTs = dev.lastBatteryUpdateElapsedMs ?: dev.lastRssiUpdateElapsedMs
+                leftPredictor.observe(dev.fastPair?.left?.levelPercent, dev.fastPair?.left?.charging ?: false, batTs, isStale)
+                rightPredictor.observe(dev.fastPair?.right?.levelPercent, dev.fastPair?.right?.charging ?: false, batTs, isStale)
+            }
+        }
+    }
+
+    fun selectTab(index: Int) {
+        savedStateHandle[KEY_TAB] = index
+    }
+
+    fun selectDevice(address: String) {
+        savedStateHandle[KEY_ADDR] = address
+        _rssiHistory.value = emptyList()
+        viewModelScope.launch { prefs.setSelectedDeviceAddress(address) }
+    }
+
+    fun setBackgroundMonitoring(enabled: Boolean) {
+        savedStateHandle[KEY_BG_MON] = enabled
+    }
+
+    fun setOptInCrashReporting(enabled: Boolean) {
+        viewModelScope.launch { prefs.setOptInCrashReporting(enabled) }
+    }
+
+    fun onLifecycleStart(hasScanPerm: Boolean) {
+        if (hasScanPerm) scanner.startScan()
+    }
+
+    fun onLifecycleStop() {
+        scanner.stopScan()
+    }
+
+    fun toggleScan() {
+        if (scanner.isScanning.value) scanner.stopScan() else scanner.startScan()
+    }
+}

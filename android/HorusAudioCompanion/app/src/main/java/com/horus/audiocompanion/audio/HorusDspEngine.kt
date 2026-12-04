@@ -10,11 +10,10 @@ import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 enum class HorusDspPreset(
     val displayName: String,
-    val bandsDb: FloatArray, // 10-band: 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz
+    val bandsDb: FloatArray, // 10-band centers: 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz
     val defaultBoostDb: Float,
 ) {
     OPEN_FIT_BALANCED(
@@ -67,30 +66,32 @@ data class DspAppliedConfig(
     val digitalGainDb: Float,
     val summedEqPeakDb: Float,
     val effectivePreampDb: Float,
+    val appliedInputGainDb: Float,
     val headroomMarginDb: Float,
     val limiterThresholdDb: Float?,
     val limiterActive: Boolean,
     val eqActive: Boolean,
     val backendType: DspBackendType,
     val engineBackendLabel: String,
+    val lastError: String? = null,
     val acousticSplStatus: String = "Not Measured (No calibrated coupler)",
 )
 
-/**
- * Pure-logic DSP mathematics:
- * - Validates frequencies, gains, Q, NaN/Infinity.
- * - Sums cascaded RBJ biquad transfer functions across log-spaced frequencies + local refinement.
- * - Computes true negative Preamp accounting for summed EQ peak + requested digital gain + headroom.
- */
 object HorusDspMath {
     val BAND_FREQUENCIES_HZ = floatArrayOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
+
+    // Geometric upper cutoff edges for Android DynamicsProcessing.EqBand (sqrt(f_i * f_{i+1}), last = 20 kHz)
+    val PLATFORM_EQ_CUTOFF_HZ = floatArrayOf(44f, 88f, 177f, 354f, 707f, 1414f, 2828f, 5657f, 11314f, 20000f)
+
     const val PLATFORM_LIMITER_THRESHOLD_DB = -1.0f
     const val LIMITER_ATTACK_MS = 5.0f
     const val LIMITER_RELEASE_MS = 120.0f
     const val MAX_CONFIGURABLE_GAIN_DB = 12.0f
+    const val MIN_EQ_BAND_DB = -24.0f
+    const val MAX_EQ_BAND_DB = 24.0f
 
     fun clampDigitalGainDb(gainDb: Float): Float {
-        require(!gainDb.isNaN() && !gainDb.isInfinite()) { "Digital gain must be finite" }
+        require(gainDb.isFinite()) { "Digital gain must be finite" }
         return gainDb.coerceIn(0.0f, MAX_CONFIGURABLE_GAIN_DB)
     }
 
@@ -149,7 +150,6 @@ object HorusDspMath {
                 peakFreq = f
             }
         }
-        // Local refinement around peakFreq
         for (k in -20..20) {
             val f = (peakFreq * (1.0 + k * 0.005)).coerceIn(20.0, sampleRate * 0.48)
             val db = filters.sumOf { evalMagnitudeDb(it, f, sampleRate) }
@@ -166,6 +166,7 @@ object HorusDspMath {
         contentType: AudioContentType,
         measuredRmsNormalized: Float,
     ): FloatArray {
+        require(baseBandsDb.size == BAND_FREQUENCIES_HZ.size) { "Expected 10 EQ bands" }
         val out = baseBandsDb.copyOf()
         val rms = measuredRmsNormalized.coerceIn(0f, 1f)
         if (rms > 0.75f) {
@@ -184,9 +185,26 @@ object HorusDspMath {
             }
             else -> Unit
         }
+        for (i in out.indices) {
+            out[i] = out[i].coerceIn(MIN_EQ_BAND_DB, MAX_EQ_BAND_DB)
+        }
         return out
     }
 
+    /**
+     * Computes EQ-only negative preamp so EQ peaks never exceed -headroomDb before applying
+     * intentional digital boost into the limiter.
+     */
+    fun computeEqSafePreampDb(bandsDb: FloatArray, headroomDb: Float = 1.0f): Pair<Float, Float> {
+        require(headroomDb.isFinite() && headroomDb >= 0f) { "Headroom must be non-negative finite" }
+        val summedPeak = computeSummedEqPeakDb(bandsDb)
+        val eqPreamp = if (summedPeak > 0f) -(summedPeak + headroomDb) else 0.0f
+        return summedPeak to eqPreamp
+    }
+
+    /**
+     * Kept for strict zero-boost unity-ceiling calculations (e.g., Equalizer APO without limiter).
+     */
     fun computeSafePreampDb(bandsDb: FloatArray, requestedDigitalGainDb: Float, headroomDb: Float = 1.0f): Pair<Float, Float> {
         val summedPeak = computeSummedEqPeakDb(bandsDb)
         val totalPositive = max(0.0f, summedPeak + requestedDigitalGainDb)
@@ -195,16 +213,16 @@ object HorusDspMath {
     }
 }
 
-/**
- * Capability-aware platform AudioEffect controller bound to a real AudioSession ID.
- * Never fabricates active EQ or Limiter when falling back to LoudnessEnhancer or Unavailable.
- */
 class HorusDspEngine(private var audioSessionId: Int = 0) {
     private var dynamicsProcessing: DynamicsProcessing? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var activeSessionId: Int = 0
 
     fun setAudioSessionId(sessionId: Int) {
-        audioSessionId = sessionId
+        if (audioSessionId != sessionId) {
+            release()
+            audioSessionId = sessionId
+        }
     }
 
     fun applyConfig(
@@ -221,33 +239,45 @@ class HorusDspEngine(private var audioSessionId: Int = 0) {
         } else {
             preset.bandsDb.copyOf()
         }
-        val (summedPeakDb, preampDb) = HorusDspMath.computeSafePreampDb(bands, gain, headroomMarginDb)
+        val (summedPeakDb, eqPreampDb) = HorusDspMath.computeEqSafePreampDb(bands, headroomMarginDb)
+        val appliedInputGainDb = eqPreampDb + gain
+        var lastError: String? = null
 
         if (audioSessionId > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
-                release()
-                val config = DynamicsProcessing.Config.Builder(
-                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                    1,
-                    true,
-                    10,
-                    false,
-                    0,
-                    false,
-                    0,
-                    true,
-                ).build()
+                // Reuse existing DynamicsProcessing instance on the same session to avoid audible pops
+                val dp = if (dynamicsProcessing != null && activeSessionId == audioSessionId) {
+                    dynamicsProcessing!!
+                } else {
+                    release()
+                    val config = DynamicsProcessing.Config.Builder(
+                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                        2, // Stereo (A2DP earbuds)
+                        true,
+                        10,
+                        false,
+                        0,
+                        false,
+                        0,
+                        true,
+                    ).build()
+                    DynamicsProcessing(0, audioSessionId, config).also {
+                        dynamicsProcessing = it
+                        activeSessionId = audioSessionId
+                    }
+                }
 
-                val dp = DynamicsProcessing(0, audioSessionId, config)
-                dp.setInputGainAllChannelsTo(preampDb + gain)
+                dp.setInputGainAllChannelsTo(appliedInputGainDb)
 
                 val eq = DynamicsProcessing.Eq(true, true, 10)
                 for (i in 0 until 10) {
-                    eq.setBand(i, DynamicsProcessing.EqBand(true, HorusDspMath.BAND_FREQUENCIES_HZ[i], bands[i]))
+                    eq.setBand(
+                        i,
+                        DynamicsProcessing.EqBand(true, HorusDspMath.PLATFORM_EQ_CUTOFF_HZ[i], bands[i]),
+                    )
                 }
                 dp.setPreEqAllChannelsTo(eq)
 
-                // Platform DynamicsProcessing Limiter (not guaranteed hardware brickwall on all OEMs)
                 val limiter = DynamicsProcessing.Limiter(
                     true,
                     true,
@@ -260,46 +290,59 @@ class HorusDspEngine(private var audioSessionId: Int = 0) {
                 )
                 dp.setLimiterAllChannelsTo(limiter)
                 dp.enabled = true
-                dynamicsProcessing = dp
 
                 return DspAppliedConfig(
                     presetName = preset.displayName,
                     adaptiveRulesEnabled = adaptiveRules,
                     digitalGainDb = gain,
                     summedEqPeakDb = summedPeakDb,
-                    effectivePreampDb = preampDb,
+                    effectivePreampDb = eqPreampDb,
+                    appliedInputGainDb = appliedInputGainDb,
                     headroomMarginDb = headroomMarginDb,
                     limiterThresholdDb = HorusDspMath.PLATFORM_LIMITER_THRESHOLD_DB,
                     limiterActive = true,
                     eqActive = true,
                     backendType = DspBackendType.PLATFORM_DYNAMICS,
-                    engineBackendLabel = "Platform DynamicsProcessing (Session $audioSessionId)",
+                    engineBackendLabel = "Platform DynamicsProcessing Stereo (Session $audioSessionId)",
                 )
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                lastError = "DynamicsProcessing failed: ${e.javaClass.simpleName}: ${e.message}"
+                release()
             }
         }
 
         if (audioSessionId > 0) {
             try {
-                release()
-                val le = LoudnessEnhancer(audioSessionId)
+                val le = if (loudnessEnhancer != null && activeSessionId == audioSessionId) {
+                    loudnessEnhancer!!
+                } else {
+                    release()
+                    LoudnessEnhancer(audioSessionId).also {
+                        loudnessEnhancer = it
+                        activeSessionId = audioSessionId
+                    }
+                }
                 le.setTargetGain((gain * 100f).toInt())
                 le.enabled = gain > 0f
-                loudnessEnhancer = le
                 return DspAppliedConfig(
                     presetName = preset.displayName,
                     adaptiveRulesEnabled = adaptiveRules,
                     digitalGainDb = gain,
                     summedEqPeakDb = summedPeakDb,
                     effectivePreampDb = 0.0f,
+                    appliedInputGainDb = gain,
                     headroomMarginDb = 0.0f,
                     limiterThresholdDb = null,
                     limiterActive = false,
                     eqActive = false,
                     backendType = DspBackendType.LOUDNESS_ONLY,
                     engineBackendLabel = "LoudnessEnhancer Only (No EQ / No Limiter)",
+                    lastError = lastError,
                 )
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                lastError = listOfNotNull(lastError, "LoudnessEnhancer failed: ${e.javaClass.simpleName}: ${e.message}")
+                    .joinToString(" | ")
+                release()
             }
         }
 
@@ -308,26 +351,29 @@ class HorusDspEngine(private var audioSessionId: Int = 0) {
             adaptiveRulesEnabled = adaptiveRules,
             digitalGainDb = gain,
             summedEqPeakDb = summedPeakDb,
-            effectivePreampDb = preampDb,
+            effectivePreampDb = eqPreampDb,
+            appliedInputGainDb = 0.0f,
             headroomMarginDb = headroomMarginDb,
             limiterThresholdDb = null,
             limiterActive = false,
             eqActive = false,
             backendType = DspBackendType.UNAVAILABLE,
             engineBackendLabel = "Unavailable (Start PCM Playback for real AudioSession)",
+            lastError = lastError,
         )
     }
 
     fun release() {
         try {
             dynamicsProcessing?.release()
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
         }
         dynamicsProcessing = null
         try {
             loudnessEnhancer?.release()
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
         }
         loudnessEnhancer = null
+        activeSessionId = 0
     }
 }

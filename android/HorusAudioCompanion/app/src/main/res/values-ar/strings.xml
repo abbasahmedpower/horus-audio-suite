@@ -7,5 +7,41 @@
     <string name="developer_signature">تطوير وتصميم: Eng/Abbas AboAlatta — المهندس عباس أبو العطا | سيبرحورس تك (CyberHorus Tech)</string>
     <string name="info_tagline">فيرموير افتراضي آمن • معالج MaxBoost • مراقبة بلوتوث سلبية</string>
     <string name="error_no_browser">لا يوجد متصفح متاح لفتح الرابط</string>
-    <string name="widget_description">بطارية الفردتين L/R وقوة الإشارة ومفتاح MaxBoost</string>
+    <string name="widget_description">بطارية الفردتين L/R وقوة الإشارة ومعالج الصوت</string>
+
+    <string name="tab_dashboard">الرئيسية</string>
+    <string name="tab_eq_studio">استوديو EQ</string>
+    <string name="tab_multipoint">تعدد الأجهزة</string>
+    <string name="tab_ble_scan">فحص BLE</string>
+    <string name="tab_about">حول</string>
+
+    <string name="perm_title">مطلوب صلاحيات البلوتوث</string>
+    <string name="perm_desc">مراقبة سلبية للقراءة فقط. لا يكتب التطبيق أبداً على ذاكرة السماعة.</string>
+    <string name="perm_grant">منح الصلاحيات</string>
+
+    <string name="selected_device_none">لا يوجد — اختر السماعة من فحص BLE</string>
+    <string name="bg_monitoring_title">المراقبة في الخلفية</string>
+    <string name="bg_monitoring_desc">تشغّل خدمة النظام فقط عند تفعيلها يدوياً.</string>
+    <string name="crash_opt_in_title">تقارير الأعطال الاختيارية</string>
+    <string name="crash_opt_in_desc">معطّلة افتراضياً ولا تجمع أي بيانات شخصية.</string>
+    <string name="rssi_chart_title">تذبذب إشارة BLE (حزم 0xFE2C فقط)</string>
+    <string name="rssi_chart_empty">لا توجد عينات إشارة بعد. اختر السماعة من فحص BLE.</string>
+
+    <string name="eq_studio_title">استوديو المعادل 10 نطاقات وPCM</string>
+    <string name="eq_scope_note">النطاق: يعالج صوت مشغل حورس فقط (لا يشمل التطبيقات الخارجية).</string>
+    <string name="eq_play_btn">تشغيل نغمة فحص 440Hz</string>
+    <string name="eq_stop_btn">إيقاف الصوت</string>
+    <string name="eq_export_btn">تصدير تقرير Benchmark (SAF)</string>
+    <string name="high_gain_warn_title">تنبيه كسب رقمي مرتفع (&gt; +6 dB)</string>
+    <string name="high_gain_warn_body">الكسب الرقمي يتجاوز +6 dB. يبدأ التشغيل تدريجياً من 30% مع محدد ذروة، لكن ضغط الصوت الفيزيائي غير معاير. هل تود المتابعة؟</string>
+    <string name="confirm_play">تشغيل</string>
+    <string name="cancel">إلغاء</string>
+
+    <string name="mp_title">مركز التحكم بتعدد الأجهزة</string>
+    <string name="mp_refresh">تحديث الحالة المرصودة</string>
+    <string name="mp_os_bt">إعدادات البلوتوث</string>
+    <string name="ble_start_scan">بدء فحص BLE السلبي</string>
+    <string name="ble_stop_btn">إيقاف فحص BLE</string>
+    <string name="ble_stop_scan">إيقاف فحص BLE</string>
+    <string name="qs_tile_label">حورس للصوتيات</string>
 </resources>
