@@ -14,8 +14,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 VERSION_FILE = PROJECT_ROOT / "VERSION"
 EXCLUDE_DIRS = {".git", "backups", "logs", "__pycache__", "build", ".gradle", ".idea", ".venv", ".vs", "research_archive"}
-EXCLUDE_EXTS = {".pyc", ".pyo", ".iml"}
-EXCLUDE_FILES = {"local.properties"}
+EXCLUDE_EXTS = {".pyc", ".pyo", ".iml", ".wav", ".jsonl", ".pem", ".key"}
+EXCLUDE_FILES = {"local.properties", "secrets.properties", "google-services.json"}
 
 
 def build_clean_release(out_zip: Path, version: str | None = None) -> tuple[Path, str]:
@@ -28,7 +28,7 @@ def build_clean_release(out_zip: Path, version: str | None = None) -> tuple[Path
             rel = path.relative_to(PROJECT_ROOT)
             if any(part in EXCLUDE_DIRS for part in rel.parts):
                 continue
-            if path.name in EXCLUDE_FILES or path.suffix.lower() in EXCLUDE_EXTS:
+            if path.name in EXCLUDE_FILES or path.name.startswith("secrets") or path.suffix.lower() in EXCLUDE_EXTS:
                 continue
             zf.write(path, arcname=f"buds-ble-lab-v{ver}/{rel.as_posix()}")
 

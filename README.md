@@ -59,8 +59,8 @@ python -m buds_lab.platforms.windows.windows_audio restore
 # 4. Generate DSP Presets (adaptive peak refinement + safe negative Preamp)
 python -m buds_lab.audio.dsp_preset_generator --profile BALANCED
 
-# 5. Passive BLE Monitor (replay or live)
-python -m buds_lab.monitoring.buds_monitor --replay-log research_archive/traffic_log.txt --no-sound
+# 5. Passive BLE Monitor (replay sanitized fixture or live)
+python -m buds_lab.monitoring.buds_monitor --replay-log tests/fixtures/sanitized_traffic_log.txt --no-sound
 
 # 6. Acoustic Latency Measurement (External Microphone)
 python -m buds_lab.audio.latency_analyzer generate-ref --out logs\reference_click.wav

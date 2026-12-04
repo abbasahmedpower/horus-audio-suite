@@ -1,0 +1,3 @@
+=== Sanitized BLE Traffic Fixture (MAC masked) ===
+[11:15:00.100] ADV_SVC(0000fe2c) -> 00 50 21 a8 02 82 04 11 4a 34 50 50 7f
+[11:15:00.714] ADV_SVC(0000fe2c) -> 00 50 21 a8 02 82 04 11 4a 34 46 50 7f
