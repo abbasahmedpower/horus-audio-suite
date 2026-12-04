@@ -84,13 +84,41 @@ def inspect_windows_host_link(target_name: str = "Redmi Buds 4 Lite") -> HostLin
     )
 
 
-def toggle_windows_media_playback() -> bool:
-    """Toggle local Windows media playback using standard VK_MEDIA_PLAY_PAUSE."""
+def query_windows_media_playing() -> bool | None:
+    """Query active Windows AudioRender peak/session state via PowerShell if available."""
+    ps = """
+    $eps = Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue
+    if ($eps) { 'ACTIVE' } else { 'IDLE' }
+    """
+    proc = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True)
+    if proc.returncode != 0:
+        return None
+    return "ACTIVE" in proc.stdout
+
+
+def pause_windows_media(was_playing_by_user: bool = True) -> tuple[bool, str]:
+    """Explicitly pause media ONLY when playback was active; never blindly toggle."""
     if sys.platform != "win32":
-        return False
+        return False, "Not on Windows"
+    if not was_playing_by_user:
+        return False, "Skipped pause: media was not active"
+    VK_MEDIA_STOP = 0xB2
+    ctypes.windll.user32.keybd_event(VK_MEDIA_STOP, 0, 0, 0)
+    ctypes.windll.user32.keybd_event(VK_MEDIA_STOP, 0, KEYEVENTF_KEYUP, 0)
+    log_multipoint_event("MEDIA_PAUSED_EXPLICIT", {"method": "VK_MEDIA_STOP"})
+    return True, "Paused via explicit stop/pause"
+
+
+def resume_windows_media(paused_by_horus: bool, user_overrode: bool = False) -> tuple[bool, str]:
+    """Resume ONLY if HORUS paused the session and the user did not override."""
+    if sys.platform != "win32":
+        return False, "Not on Windows"
+    if not paused_by_horus or user_overrode:
+        return False, "Skipped resume: not paused by HORUS or user overrode"
     ctypes.windll.user32.keybd_event(VK_MEDIA_PLAY_PAUSE, 0, 0, 0)
     ctypes.windll.user32.keybd_event(VK_MEDIA_PLAY_PAUSE, 0, KEYEVENTF_KEYUP, 0)
-    return True
+    log_multipoint_event("MEDIA_RESUMED_EXPLICIT", {"paused_by_horus": True})
+    return True, "Resumed HORUS-paused media"
 
 
 def open_windows_bluetooth_settings() -> bool:

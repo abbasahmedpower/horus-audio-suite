@@ -25,18 +25,19 @@ class FastPairDecoderTest {
     }
 
     @Test
-    fun rejectsTruncatedPacketAndInvalidBatteryOver100() {
-        val truncated = byteArrayOf(0x00, 0x50) // declares length 5 but 0 bytes follow
-        val res = FastPairDecoder.decode(truncated)
-        assertEquals(FastPairParseStatus.TRUNCATED_PACKET, res.status)
+    fun rejectsTruncatedPacketEmptyAndInvalidBatteryOver100() {
+        assertEquals(FastPairParseStatus.INVALID_LENGTH, FastPairDecoder.decode(byteArrayOf()).status)
 
-        val invalid = FastPairDecoder.decodeBatteryByte(120) // >100 and != 0x7F
+        val truncated = byteArrayOf(0x00, 0x50)
+        assertEquals(FastPairParseStatus.TRUNCATED_PACKET, FastPairDecoder.decode(truncated).status)
+
+        val invalid = FastPairDecoder.decodeBatteryByte(120)
         assertNull(invalid.levelPercent)
     }
 
     @Test
     fun decodesChargingFlag() {
-        val slot = FastPairDecoder.decodeBatteryByte(0xE4) // 0x80 | 100
+        val slot = FastPairDecoder.decodeBatteryByte(0xE4)
         assertTrue(slot.charging)
         assertEquals(100, slot.levelPercent)
     }

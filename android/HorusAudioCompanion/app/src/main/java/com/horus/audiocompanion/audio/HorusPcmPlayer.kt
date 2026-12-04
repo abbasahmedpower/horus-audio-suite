@@ -15,46 +15,73 @@ import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
 
+enum class DspSelectionMode {
+    SOFTWARE_PCM,
+    PLATFORM_DYNAMICS,
+    BYPASS,
+}
+
 data class PcmMeteringSnapshot(
     val isPlaying: Boolean = false,
     val audioSessionId: Int = 0,
+    val dspMode: DspSelectionMode = DspSelectionMode.SOFTWARE_PCM,
     val inputPeakDbfs: Float = -120f,
     val outputPeakDbfs: Float = -120f,
     val gainReductionDb: Float = 0f,
     val clippingDetected: Boolean = false,
-    val processingLatencyMs: Double = 0.0,
+    val dspBlockProcessingMs: Double = 0.0,
 )
 
 /**
- * Pure-Kotlin software PCM DSP processor (Biquad EQ + Peak Limiter) used by AudioTrack
- * and directly unit-testable on JVM.
+ * Zero-allocation software PCM DSP processor (Pre-computed Biquad EQ + Sample-Peak Limiter).
+ * Note: Sample-Peak Limiter is NOT a lookahead true-peak brickwall limiter.
  */
 class SoftwarePcmProcessor(
     private val sampleRate: Int = 48000,
     private val limiterCeilingDb: Float = -1.0f,
 ) {
-    private var z1L = DoubleArray(10)
-    private var z2L = DoubleArray(10)
-    private var z1R = DoubleArray(10)
-    private var z2R = DoubleArray(10)
-    private var envelope = 0.0f
+    private val z1L = DoubleArray(10)
+    private val z2L = DoubleArray(10)
+    private val z1R = DoubleArray(10)
+    private val z2R = DoubleArray(10)
+    private val b0 = DoubleArray(10)
+    private val b1 = DoubleArray(10)
+    private val b2 = DoubleArray(10)
+    private val a1 = DoubleArray(10)
+    private val a2 = DoubleArray(10)
 
+    private var envelope = 0.0f
+    private var gainLinear = 1.0f
     private val attackCoeff = exp(-1.0 / (sampleRate * 0.002))
     private val releaseCoeff = exp(-1.0 / (sampleRate * 0.120))
     private val ceilingLinear = 10.0f.pow(limiterCeilingDb / 20.0f)
 
-    fun processStereoInterleaved(
-        buffer: FloatArray,
-        bandsDb: FloatArray,
-        preampDb: Float,
-        digitalGainDb: Float,
-    ): PcmMeteringSnapshot {
-        val t0 = System.nanoTime()
-        val coeffs = bandsDb.indices.map { i ->
-            HorusDspMath.peakingBiquad(HorusDspMath.BAND_FREQUENCIES_HZ[i].toDouble(), bandsDb[i].toDouble(), 1.41, sampleRate.toDouble())
-        }
-        val gainLin = 10.0f.pow((preampDb + digitalGainDb) / 20.0f)
+    init {
+        updateFilters(HorusDspPreset.OPEN_FIT_BALANCED.bandsDb, -2.5f, 0.0f)
+    }
 
+    /** Precompute biquad coefficients ONLY when preset/gain changes (zero hot-path allocations). */
+    @Synchronized
+    fun updateFilters(bandsDb: FloatArray, preampDb: Float, digitalGainDb: Float) {
+        for (i in 0 until 10) {
+            val c = HorusDspMath.peakingBiquad(
+                HorusDspMath.BAND_FREQUENCIES_HZ[i].toDouble(),
+                bandsDb[i].toDouble(),
+                1.41,
+                sampleRate.toDouble(),
+            )
+            b0[i] = c.b0
+            b1[i] = c.b1
+            b2[i] = c.b2
+            a1[i] = c.a1
+            a2[i] = c.a2
+        }
+        gainLinear = 10.0f.pow((preampDb + digitalGainDb) / 20.0f)
+    }
+
+    @Synchronized
+    fun processStereoInterleaved(buffer: FloatArray, bypass: Boolean = false): PcmMeteringSnapshot {
+        val t0 = System.nanoTime()
         var inPeak = 0f
         var outPeak = 0f
         var maxGrDb = 0f
@@ -66,18 +93,23 @@ class SoftwarePcmProcessor(
             val rawR = buffer[i + 1]
             inPeak = max(inPeak, max(abs(rawL), abs(rawR)))
 
-            var l = (rawL * gainLin).toDouble()
-            var r = (rawR * gainLin).toDouble()
-            for (b in coeffs.indices) {
-                val c = coeffs[b]
-                val yL = c.b0 * l + z1L[b]
-                z1L[b] = c.b1 * l - c.a1 * yL + z2L[b]
-                z2L[b] = c.b2 * l - c.a2 * yL
+            if (bypass) {
+                outPeak = max(outPeak, max(abs(rawL), abs(rawR)))
+                i += 2
+                continue
+            }
+
+            var l = (rawL * gainLinear).toDouble()
+            var r = (rawR * gainLinear).toDouble()
+            for (b in 0 until 10) {
+                val yL = b0[b] * l + z1L[b]
+                z1L[b] = b1[b] * l - a1[b] * yL + z2L[b]
+                z2L[b] = b2[b] * l - a2[b] * yL
                 l = yL
 
-                val yR = c.b0 * r + z1R[b]
-                z1R[b] = c.b1 * r - c.a1 * yR + z2R[b]
-                z2R[b] = c.b2 * r - c.a2 * yR
+                val yR = b0[b] * r + z1R[b]
+                z1R[b] = b1[b] * r - a1[b] * yR + z2R[b]
+                z2R[b] = b2[b] * r - a2[b] * yR
                 r = yR
             }
 
@@ -91,8 +123,8 @@ class SoftwarePcmProcessor(
                 maxGrDb = max(maxGrDb, gr)
             }
 
-            val outL = (l.toFloat() * limGain)
-            val outR = (r.toFloat() * limGain)
+            val outL = l.toFloat() * limGain
+            val outR = r.toFloat() * limGain
             if (abs(outL) > 1.0f || abs(outR) > 1.0f) clipped = true
 
             buffer[i] = outL.coerceIn(-1.0f, 1.0f)
@@ -105,32 +137,35 @@ class SoftwarePcmProcessor(
         return PcmMeteringSnapshot(
             isPlaying = true,
             audioSessionId = 0,
+            dspMode = if (bypass) DspSelectionMode.BYPASS else DspSelectionMode.SOFTWARE_PCM,
             inputPeakDbfs = if (inPeak > 1e-6f) 20f * log10(inPeak) else -120f,
             outputPeakDbfs = if (outPeak > 1e-6f) 20f * log10(outPeak) else -120f,
             gainReductionDb = maxGrDb,
             clippingDetected = clipped,
-            processingLatencyMs = elapsedMs,
+            dspBlockProcessingMs = elapsedMs,
         )
     }
 }
 
 /**
- * Real Android AudioTrack PCM playback pipeline with live DSP processing and real session ID.
+ * App-local AudioTrack PCM playback pipeline (does NOT process third-party apps like YouTube/Spotify).
  */
 class HorusPcmPlayer(private val sampleRate: Int = 48000) {
     private val _metering = MutableStateFlow(PcmMeteringSnapshot())
     val metering: StateFlow<PcmMeteringSnapshot> = _metering.asStateFlow()
+
+    private val processor = SoftwarePcmProcessor(sampleRate)
 
     @Volatile
     private var running = false
     private var worker: Thread? = null
 
     @Volatile
-    var currentBandsDb: FloatArray = HorusDspPreset.OPEN_FIT_BALANCED.bandsDb
-    @Volatile
-    var currentPreampDb: Float = -2.5f
-    @Volatile
-    var currentDigitalGainDb: Float = 0.0f
+    var selectionMode: DspSelectionMode = DspSelectionMode.SOFTWARE_PCM
+
+    fun updateParameters(bandsDb: FloatArray, preampDb: Float, digitalGainDb: Float) {
+        processor.updateFilters(bandsDb, preampDb, digitalGainDb)
+    }
 
     fun startTestTone(freqHz: Double = 440.0) {
         if (running) return
@@ -162,7 +197,6 @@ class HorusPcmPlayer(private val sampleRate: Int = 48000) {
         track.play()
 
         worker = thread(start = true, name = "HorusPcmAudioThread") {
-            val processor = SoftwarePcmProcessor(sampleRate)
             val framesPerBlock = 512
             val pcm = FloatArray(framesPerBlock * 2)
             var phase = 0.0
@@ -177,19 +211,15 @@ class HorusPcmPlayer(private val sampleRate: Int = 48000) {
                         phase += phaseInc
                         if (phase >= 2.0 * PI) phase -= 2.0 * PI
                     }
-                    val snap = processor.processStereoInterleaved(
-                        pcm,
-                        currentBandsDb,
-                        currentPreampDb,
-                        currentDigitalGainDb,
-                    )
-                    _metering.value = snap.copy(audioSessionId = sessionId)
+                    val bypassSoftware = selectionMode != DspSelectionMode.SOFTWARE_PCM
+                    val snap = processor.processStereoInterleaved(pcm, bypass = bypassSoftware)
+                    _metering.value = snap.copy(audioSessionId = sessionId, dspMode = selectionMode)
                     track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
                 }
             } finally {
                 track.stop()
                 track.release()
-                _metering.value = PcmMeteringSnapshot(isPlaying = false, audioSessionId = 0)
+                _metering.value = PcmMeteringSnapshot(isPlaying = false, audioSessionId = 0, dspMode = selectionMode)
             }
         }
     }

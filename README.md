@@ -1,5 +1,8 @@
-# HORUS Wireless Audio Lab V3
+![HORUS Audio Suite Banner](docs/assets/horus_banner.png)
 
+# HORUS Audio Suite (v4.0.0) — حورس للصوتيات
+
+> **Designed & Engineered by Eng/Abbas AboAlatta — المهندس عباس أبو العطا | سيبرحورس تك (CyberHorus Tech)**  
 > **Evidence-First, Read-Only-by-Default Cross-Platform Bluetooth, DSP, Multi-Host Orchestration, and Acoustic Latency Engineering Platform for Redmi Buds 4 Lite.**
 
 ## 1. Operating Modes & Safety Architecture

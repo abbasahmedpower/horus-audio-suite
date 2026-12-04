@@ -4,7 +4,7 @@
     <string name="app_title">HORUS Audio Suite</string>
     <string name="info_about_title">About HORUS Audio Suite</string>
     <string name="info_developer_label">Engineered By</string>
-    <string name="developer_signature">By Eng. Abbas Aboalatta</string>
+    <string name="developer_signature">Eng/Abbas AboAlatta • CyberHorus Tech</string>
     <string name="info_tagline">Host-Side Virtual Firmware • Safe MaxBoost DSP • Passive BLE Telemetry</string>
     <string name="error_no_browser">No browser available to open link</string>
     <string name="widget_description">Live Redmi Buds 4 Lite L/R Battery, RSSI &amp; MaxBoost</string>

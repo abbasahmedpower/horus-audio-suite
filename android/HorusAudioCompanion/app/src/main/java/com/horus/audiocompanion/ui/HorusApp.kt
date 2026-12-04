@@ -1,6 +1,7 @@
 package com.horus.audiocompanion.ui
 
 import android.content.Intent
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,7 +18,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -29,9 +32,11 @@ import com.horus.audiocompanion.engine.BatteryPredictor
 import com.horus.audiocompanion.engine.FuzzyConnectionPredictor
 import com.horus.audiocompanion.engine.RssiSample
 import com.horus.audiocompanion.engine.TrendPredictor
+import com.horus.audiocompanion.multipoint.AndroidMultipointRepository
 import com.horus.audiocompanion.multipoint.MultipointStatusManager
 import com.horus.audiocompanion.ui.components.LiveWaveformChart
 import com.horus.audiocompanion.widget.WidgetStateStore
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 enum class HorusSection(val label: String) {
@@ -50,10 +55,14 @@ fun HorusApp(
     dspEngine: HorusDspEngine,
     audioSnapshot: AudioEnvironmentSnapshot,
     multipointManager: MultipointStatusManager,
-    hasPermissions: Boolean,
+    multipointRepo: AndroidMultipointRepository,
+    hasBluetoothPermissions: Boolean,
+    backgroundMonitoringActive: Boolean,
+    onToggleBackgroundMonitoring: (Boolean) -> Unit,
     onRequestPermissions: () -> Unit,
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var selectedTab by remember { mutableIntStateOf(0) }
     val devices by scanner.devices.collectAsState()
     val scanning by scanner.isScanning.collectAsState()
@@ -61,9 +70,11 @@ fun HorusApp(
     val pcmMetering by pcmPlayer.metering.collectAsState()
     val mpState by multipointManager.state.collectAsState()
 
+    var selectedAddress by remember { mutableStateOf<String?>(null) }
     var selectedPreset by remember { mutableStateOf(HorusDspPreset.OPEN_FIT_BALANCED) }
     var digitalGainDb by remember { mutableFloatStateOf(selectedPreset.defaultBoostDb) }
     var adaptiveRules by remember { mutableStateOf(false) }
+    var dspSelectionMode by remember { mutableStateOf(DspSelectionMode.SOFTWARE_PCM) }
     var appliedConfig by remember {
         mutableStateOf(
             DspAppliedConfig(
@@ -76,8 +87,8 @@ fun HorusApp(
                 limiterThresholdDb = -1.0f,
                 limiterActive = false,
                 eqActive = false,
-                backendType = DspBackendType.UNAVAILABLE,
-                engineBackendLabel = "Not Running (Start PCM Playback)",
+                backendType = DspBackendType.SOFTWARE_PCM_CHAIN,
+                engineBackendLabel = "Software PCM (Precomputed Biquad + Sample-Peak Limiter)",
             ),
         )
     }
@@ -88,23 +99,34 @@ fun HorusApp(
     val leftPredictor = remember { BatteryPredictor() }
     val rightPredictor = remember { BatteryPredictor() }
 
-    val primary = devices.values.firstOrNull { it.name.contains("Redmi", ignoreCase = true) }
-    LaunchedEffect(primary?.lastRssiUpdateMs) {
-        primary?.let { dev ->
-            rssiHistory.add(RssiSample(dev.lastRssiUpdateMs, dev.bleRssiDbm))
+    // Periodic freshness check even when BLE advertisements stop
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000L)
+            scanner.refreshFreshness(SystemClock.elapsedRealtime())
+        }
+    }
+
+    val selectedDevice = selectedAddress?.let { devices[it] }
+    LaunchedEffect(selectedDevice?.lastRssiUpdateElapsedMs, selectedDevice?.lastBatteryUpdateElapsedMs) {
+        selectedDevice?.let { dev ->
+            rssiHistory.add(RssiSample(dev.lastRssiUpdateElapsedMs, dev.bleRssiDbm))
             if (rssiHistory.size > 40) rssiHistory.removeAt(0)
             signalHistoryState.value = rssiHistory.map { s -> ((s.rssiDbm + 100).coerceIn(0, 60) / 60f) * 100f }.toFloatArray()
+            val isStale = dev.batteryStatus == BatteryFreshnessStatus.STALE
+            leftPredictor.observe(dev.fastPair?.left?.levelPercent, dev.fastPair?.left?.charging ?: false, dev.lastBatteryUpdateElapsedMs ?: dev.lastRssiUpdateElapsedMs, isStale)
+            rightPredictor.observe(dev.fastPair?.right?.levelPercent, dev.fastPair?.right?.charging ?: false, dev.lastBatteryUpdateElapsedMs ?: dev.lastRssiUpdateElapsedMs, isStale)
             WidgetStateStore.updateTelemetry(
                 context,
                 dev.fastPair?.left?.levelPercent,
                 dev.fastPair?.right?.levelPercent,
                 dev.bleRssiDbm,
-                if (pcmMetering.isPlaying) "PCM DSP Active (+${digitalGainDb.roundToInt()} dB)" else "DSP: Idle",
+                if (pcmMetering.isPlaying) "${dspSelectionMode.name} (+${digitalGainDb.roundToInt()} dB)" else "DSP: Idle",
             )
         }
     }
 
-    val trend = remember(rssiHistory.size, primary?.lastRssiUpdateMs) { TrendPredictor.analyzeRssiTrend(rssiHistory) }
+    val trend = remember(rssiHistory.size, selectedDevice?.lastRssiUpdateElapsedMs) { TrendPredictor.analyzeRssiTrend(rssiHistory) }
     val risk = remember(trend) { FuzzyConnectionPredictor.evaluate(trend) }
     val tabs = HorusSection.entries
 
@@ -146,11 +168,11 @@ fun HorusApp(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!hasPermissions) {
+            if (!hasBluetoothPermissions) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Permissions Required", style = MaterialTheme.typography.titleMedium)
-                        Text("Read-only BLE & Notifications. Never writes to earbud firmware.")
+                        Text("Bluetooth Permissions Required", style = MaterialTheme.typography.titleMedium)
+                        Text("Read-only BLE & Connection observation. Never writes to earbud firmware.")
                         Button(onClick = onRequestPermissions) { Text("Grant Permissions") }
                     }
                 }
@@ -164,28 +186,43 @@ fun HorusApp(
 
             when (tabs[selectedTab]) {
                 HorusSection.DASHBOARD -> {
-                    val now = System.currentTimeMillis()
-                    val isStale = primary?.batteryStatus == BatteryFreshnessStatus.STALE
-                    val leftEta = leftPredictor.update(primary?.fastPair?.left?.levelPercent, primary?.fastPair?.left?.charging ?: false, now, isStale)
-                    val rightEta = rightPredictor.update(primary?.fastPair?.right?.levelPercent, primary?.fastPair?.right?.charging ?: false, now, isStale)
+                    val nowElapsed = SystemClock.elapsedRealtime()
+                    val leftEta = leftPredictor.estimate(nowElapsed)
+                    val rightEta = rightPredictor.estimate(nowElapsed)
 
                     Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Redmi Buds 4 Lite — Telemetry", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                                Text("Left: ${primary?.fastPair?.left?.levelPercent?.let { "$it%" } ?: "Not Available"} ($leftEta)")
-                                Text("Right: ${primary?.fastPair?.right?.levelPercent?.let { "$it%" } ?: "Not Available"} ($rightEta)")
-                                Text("Case: ${primary?.fastPair?.caseSlot?.levelPercent?.let { "$it%" } ?: "Not Available"}")
-                                Text("Freshness: ${primary?.batteryStatus?.name ?: "UNAVAILABLE"} | Source: ${primary?.batterySource ?: "None"}")
+                                Text("Selected Device: ${selectedDevice?.let { "${it.name} (${it.address})" } ?: "None — Select in BLE Scan"}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                                Text("Left: ${selectedDevice?.fastPair?.left?.levelPercent?.let { "$it%" } ?: "Not Available"} (${leftEta.text} | ${leftEta.confidence})")
+                                Text("Right: ${selectedDevice?.fastPair?.right?.levelPercent?.let { "$it%" } ?: "Not Available"} (${rightEta.text} | ${rightEta.confidence})")
+                                Text("Case: ${selectedDevice?.fastPair?.caseSlot?.levelPercent?.let { "$it%" } ?: "Not Available"}")
+                                Text("Freshness: ${selectedDevice?.batteryStatus?.name ?: "UNAVAILABLE"} | Source: ${selectedDevice?.batterySource ?: "None"}")
                                 Text("BLE Adv RSSI Mean: ${if (trend.sampleCount > 0) "${"%.1f".format(trend.bleRssiMeanDbm)} dBm" else "Not Available"} | Variability: ±${"%.1f".format(trend.bleRssiVariabilityDb)} dB")
                                 Text("BLE Beacon Status: ${risk.status} (${risk.stabilityScore?.let { "$it/100" } ?: "INSUFFICIENT_DATA"})")
+                                Text("Firmware Update: UPDATE_METHOD_NOT_AVAILABLE", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Background BLE Monitoring", fontWeight = FontWeight.Bold)
+                                    Text("Starts ForegroundService only when enabled by user.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(checked = backgroundMonitoringActive, onCheckedChange = onToggleBackgroundMonitoring)
                             }
                         }
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("BLE Adv RSSI Variability (0xFE2C Beacon Only)", style = MaterialTheme.typography.titleSmall)
                                 if (signalHistoryState.value.isEmpty()) {
-                                    Text("No BLE RSSI samples yet. Start Passive BLE Scan.", style = MaterialTheme.typography.bodySmall)
+                                    Text("No BLE RSSI samples yet. Select a device in BLE Scan.", style = MaterialTheme.typography.bodySmall)
                                 } else {
                                     LiveWaveformChart(signalHistory = signalHistoryState)
                                 }
@@ -199,63 +236,76 @@ fun HorusApp(
                     Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Real-Time AudioTrack PCM DSP Pipeline", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                                Text("App-Local PCM AudioTrack Pipeline", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                                Text("Scope: Processes audio played inside HORUS only (NOT third-party apps).", style = MaterialTheme.typography.bodySmall)
+                                Text("Exclusive DSP Mode:", fontWeight = FontWeight.Bold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    DspSelectionMode.entries.forEach { mode ->
+                                        FilterChip(
+                                            selected = dspSelectionMode == mode,
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                dspSelectionMode = mode
+                                                pcmPlayer.selectionMode = mode
+                                                if (mode != DspSelectionMode.PLATFORM_DYNAMICS) {
+                                                    dspEngine.release()
+                                                } else if (pcmMetering.audioSessionId > 0) {
+                                                    dspEngine.setAudioSessionId(pcmMetering.audioSessionId)
+                                                    appliedConfig = dspEngine.applyConfig(selectedPreset, digitalGainDb, adaptiveRules)
+                                                }
+                                            },
+                                            label = { Text(mode.name) },
+                                        )
+                                    }
+                                }
                                 Text("Configurable Digital Gain: +${(digitalGainDb * 10f).roundToInt() / 10f} dB (0..+12 dB)")
-                                Text("Note: Digital gain is NOT a physical SPL safety guarantee.", style = MaterialTheme.typography.bodySmall)
                                 Slider(value = digitalGainDb, onValueChange = {
                                     digitalGainDb = it
-                                    pcmPlayer.currentDigitalGainDb = it
+                                    val (_, preamp) = HorusDspMath.computeSafePreampDb(selectedPreset.bandsDb, digitalGainDb)
+                                    pcmPlayer.updateParameters(selectedPreset.bandsDb, preamp, digitalGainDb)
                                 }, valueRange = 0f..12f)
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                    Text("Adaptive DSP Rules (Rule-Based)")
+                                    Text("Adaptive DSP Rules (Non-AI)")
                                     Switch(checked = adaptiveRules, onCheckedChange = { adaptiveRules = it })
                                 }
                                 HorusDspPreset.entries.forEach { preset ->
                                     FilterChip(
                                         selected = selectedPreset == preset,
                                         onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             selectedPreset = preset
                                             digitalGainDb = preset.defaultBoostDb
                                             val (_, preamp) = HorusDspMath.computeSafePreampDb(preset.bandsDb, digitalGainDb)
-                                            pcmPlayer.currentBandsDb = preset.bandsDb
-                                            pcmPlayer.currentPreampDb = preamp
-                                            pcmPlayer.currentDigitalGainDb = digitalGainDb
+                                            pcmPlayer.updateParameters(preset.bandsDb, preamp, digitalGainDb)
                                         },
                                         label = { Text(preset.displayName) },
                                     )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = {
-                                        if (pcmMetering.isPlaying) {
-                                            pcmPlayer.stop()
-                                        } else {
-                                            val (_, preamp) = HorusDspMath.computeSafePreampDb(selectedPreset.bandsDb, digitalGainDb)
-                                            pcmPlayer.currentBandsDb = selectedPreset.bandsDb
-                                            pcmPlayer.currentPreampDb = preamp
-                                            pcmPlayer.currentDigitalGainDb = digitalGainDb
-                                            pcmPlayer.startTestTone(440.0)
-                                        }
-                                    }) { Text(if (pcmMetering.isPlaying) "Stop PCM Audio" else "Play Verified 440Hz PCM") }
-                                    OutlinedButton(onClick = {
-                                        dspEngine.setAudioSessionId(pcmMetering.audioSessionId)
-                                        appliedConfig = dspEngine.applyConfig(selectedPreset, digitalGainDb, adaptiveRules)
-                                    }) { Text("Attach Platform Effect") }
-                                }
+                                Button(onClick = {
+                                    if (pcmMetering.isPlaying) {
+                                        pcmPlayer.stop()
+                                        dspEngine.release()
+                                    } else {
+                                        val (_, preamp) = HorusDspMath.computeSafePreampDb(selectedPreset.bandsDb, digitalGainDb)
+                                        pcmPlayer.selectionMode = dspSelectionMode
+                                        pcmPlayer.updateParameters(selectedPreset.bandsDb, preamp, digitalGainDb)
+                                        pcmPlayer.startTestTone(440.0)
+                                    }
+                                }) { Text(if (pcmMetering.isPlaying) "Stop PCM Audio" else "Play Verified 440Hz PCM") }
                                 Text(
-                                    "PCM Session: ${pcmMetering.audioSessionId} | In Peak: ${"%.1f".format(pcmMetering.inputPeakDbfs)} dBFS | " +
-                                        "Out Peak: ${"%.1f".format(pcmMetering.outputPeakDbfs)} dBFS | GR: ${"%.2f".format(pcmMetering.gainReductionDb)} dB | " +
-                                        "Clip: ${pcmMetering.clippingDetected}",
+                                    "Session: ${pcmMetering.audioSessionId} | Mode: ${pcmMetering.dspMode.name} | " +
+                                        "In: ${"%.1f".format(pcmMetering.inputPeakDbfs)} dBFS | Out: ${"%.1f".format(pcmMetering.outputPeakDbfs)} dBFS | " +
+                                        "GR: ${"%.2f".format(pcmMetering.gainReductionDb)} dB | Block DSP: ${"%.3f".format(pcmMetering.dspBlockProcessingMs)} ms",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
-                                Text("Platform Backend: ${appliedConfig.engineBackendLabel} | Preamp: ${"%.2f".format(appliedConfig.effectivePreampDb)} dB", style = MaterialTheme.typography.bodySmall)
                                 OutlinedButton(onClick = {
                                     val report = PhoneBenchmarkReport.fromDevice(
                                         dspConfig = appliedConfig,
                                         avSyncMedianMs = null,
                                         avSyncP95Ms = null,
-                                        leftBattery = primary?.fastPair?.left?.levelPercent,
-                                        rightBattery = primary?.fastPair?.right?.levelPercent,
-                                        bleRssi = primary?.bleRssiDbm,
+                                        leftBattery = selectedDevice?.fastPair?.left?.levelPercent,
+                                        rightBattery = selectedDevice?.fastPair?.right?.levelPercent,
+                                        bleRssi = selectedDevice?.bleRssiDbm,
                                     )
                                     exportedJson = report.toJson()
                                 }) { Text("Export Benchmark JSON (Latency: NOT_MEASURED)") }
@@ -280,12 +330,10 @@ fun HorusApp(
                                 Text("Call Source: ${mpState.currentCallSource} | Media Source: ${mpState.currentMediaSource}")
                                 Text("Hardware Multipoint: ${mpState.nativeMultipointStatus.name}")
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = {
-                                        context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                                    }) { Text("Switch Host (OS Bluetooth)") }
+                                    Button(onClick = { multipointRepo.refreshObservedState() }) { Text("Refresh Observed Link") }
                                     OutlinedButton(onClick = {
-                                        multipointManager.toggleCallPriority(!mpState.callPriorityEnabled)
-                                    }) { Text(if (mpState.callPriorityEnabled) "Call Priority: ON" else "Call Priority: OFF") }
+                                        context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                                    }) { Text("OS Bluetooth") }
                                 }
                             }
                         }
@@ -293,14 +341,21 @@ fun HorusApp(
                 }
 
                 HorusSection.DISCOVERY -> {
-                    Button(onClick = { if (scanning) scanner.stopScan() else scanner.startScan() }, enabled = hasPermissions) {
+                    Button(onClick = { if (scanning) scanner.stopScan() else scanner.startScan() }, enabled = hasBluetoothPermissions) {
                         Text(if (scanning) "Stop Passive BLE Scan" else "Start Passive BLE Scan")
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(devices.values.toList(), key = { it.address }) { dev ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            val isSelected = dev.address == selectedAddress
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    selectedAddress = dev.address
+                                    rssiHistory.clear()
+                                },
+                            ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
-                                    Text("${dev.name} (${dev.address})", style = MaterialTheme.typography.titleSmall)
+                                    Text("${dev.name} (${dev.address}) ${if (isSelected) "[SELECTED]" else ""}", style = MaterialTheme.typography.titleSmall)
                                     Text("BLE RSSI: ${dev.bleRssiDbm} dBm | Freshness: ${dev.batteryStatus.name} | 0xFE2C: ${dev.fastPair?.rawHex ?: "Not Available"}")
                                 }
                             }

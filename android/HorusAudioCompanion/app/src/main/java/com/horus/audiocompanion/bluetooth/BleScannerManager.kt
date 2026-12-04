@@ -14,10 +14,12 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.UUID
 
 enum class BatteryFreshnessStatus {
@@ -30,9 +32,9 @@ data class BleDeviceTelemetry(
     val address: String,
     val name: String,
     val bleRssiDbm: Int,
-    val lastAdvertisementUpdateMs: Long,
-    val lastRssiUpdateMs: Long,
-    val lastBatteryUpdateMs: Long?,
+    val lastAdvertisementElapsedMs: Long,
+    val lastRssiUpdateElapsedMs: Long,
+    val lastBatteryUpdateElapsedMs: Long?,
     val batteryStatus: BatteryFreshnessStatus,
     val batterySource: String,
     val batteryConfidence: String,
@@ -68,12 +70,26 @@ class BleScannerManager(private val context: Context) {
 
     fun isBluetoothEnabled(): Boolean = adapter?.isEnabled == true
 
+    fun refreshFreshness(nowElapsedMs: Long = SystemClock.elapsedRealtime()) {
+        _devices.update { map ->
+            map.mapValues { (_, dev) ->
+                val batTs = dev.lastBatteryUpdateElapsedMs
+                val status = when {
+                    batTs == null -> BatteryFreshnessStatus.UNAVAILABLE
+                    (nowElapsedMs - batTs) > staleThresholdMs -> BatteryFreshnessStatus.STALE
+                    else -> BatteryFreshnessStatus.FRESH
+                }
+                dev.copy(batteryStatus = status)
+            }
+        }
+    }
+
     private val callback = object : ScanCallback() {
         @SuppressLint("MissingPermission")
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val dev = result.device ?: return
             val addr = dev.address ?: return
-            val nowMs = System.currentTimeMillis()
+            val nowElapsed = SystemClock.elapsedRealtime()
             val name = result.scanRecord?.deviceName ?: "Unknown ($addr)"
             val svcBytes = result.scanRecord?.getServiceData(fastPairParcelUuid)
             val decoded = svcBytes?.let { FastPairDecoder.decode(it) }
@@ -87,11 +103,10 @@ class BleScannerManager(private val context: Context) {
             val hasValidBattery = decoded?.status == FastPairParseStatus.SUCCESS &&
                 (decoded.left?.isAvailable == true || decoded.right?.isAvailable == true)
 
-            // Non-battery advertisements MUST NOT refresh lastBatteryUpdateMs
-            val batteryTs = if (hasValidBattery) nowMs else prev?.lastBatteryUpdateMs
+            val batteryTs = if (hasValidBattery) nowElapsed else prev?.lastBatteryUpdateElapsedMs
             val freshness = when {
                 batteryTs == null -> BatteryFreshnessStatus.UNAVAILABLE
-                (nowMs - batteryTs) > staleThresholdMs -> BatteryFreshnessStatus.STALE
+                (nowElapsed - batteryTs) > staleThresholdMs -> BatteryFreshnessStatus.STALE
                 else -> BatteryFreshnessStatus.FRESH
             }
 
@@ -99,9 +114,9 @@ class BleScannerManager(private val context: Context) {
                 address = addr,
                 name = name,
                 bleRssiDbm = result.rssi,
-                lastAdvertisementUpdateMs = nowMs,
-                lastRssiUpdateMs = nowMs,
-                lastBatteryUpdateMs = batteryTs,
+                lastAdvertisementElapsedMs = nowElapsed,
+                lastRssiUpdateElapsedMs = nowElapsed,
+                lastBatteryUpdateElapsedMs = batteryTs,
                 batteryStatus = freshness,
                 batterySource = if (hasValidBattery) "Fast Pair 0xFE2C" else prev?.batterySource ?: "None",
                 batteryConfidence = if (hasValidBattery) "Observed" else "Not Verified",

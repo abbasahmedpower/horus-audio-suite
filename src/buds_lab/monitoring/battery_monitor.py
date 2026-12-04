@@ -9,8 +9,17 @@ Rules:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 
 from buds_lab.monitoring.notification_manager import NotificationManager
+
+
+class FastPairParseStatus(str, Enum):
+    SUCCESS = "SUCCESS"
+    TRUNCATED_PACKET = "TRUNCATED_PACKET"
+    NO_BATTERY_TLV = "NO_BATTERY_TLV"
+    UNKNOWN_VALUE = "UNKNOWN_VALUE"
+    INVALID_LENGTH = "INVALID_LENGTH"
 
 
 @dataclass
@@ -28,6 +37,8 @@ class BatterySlot:
 class FastPairPacket:
     raw_hex: str
     mode: str
+    status: FastPairParseStatus = FastPairParseStatus.NO_BATTERY_TLV
+    error_reason: str | None = None
     version: int | None = None
     flags: int | None = None
     model_id: str | None = None
@@ -42,16 +53,27 @@ class FastPairPacket:
 def decode_battery_byte(byte_val: int) -> BatterySlot:
     charging = bool(byte_val & 0x80)
     raw_level = byte_val & 0x7F
-    level = None if raw_level == 0x7F else min(100, raw_level)
+    # 0x7F (127) is unknown/unavailable; >100 is invalid — never clamp to 100%
+    level = None if (raw_level == 0x7F or raw_level > 100) else raw_level
     return BatterySlot(raw_byte=byte_val, level=level, charging=charging)
 
 
 def decode_fast_pair(data: bytes) -> FastPairPacket:
     raw_hex = data.hex(" ")
     if not data:
-        return FastPairPacket(raw_hex=raw_hex, mode="Empty")
+        return FastPairPacket(
+            raw_hex=raw_hex,
+            mode="Empty",
+            status=FastPairParseStatus.INVALID_LENGTH,
+            error_reason="Zero-length payload",
+        )
     if len(data) == 3:
-        return FastPairPacket(raw_hex=raw_hex, mode="Discoverable (Pairing)", model_id=data.hex())
+        return FastPairPacket(
+            raw_hex=raw_hex,
+            mode="Discoverable (Pairing)",
+            status=FastPairParseStatus.NO_BATTERY_TLV,
+            model_id=data.hex(),
+        )
 
     pkt = FastPairPacket(
         raw_hex=raw_hex,
@@ -59,6 +81,8 @@ def decode_fast_pair(data: bytes) -> FastPairPacket:
         version=(data[0] >> 4) & 0x0F,
         flags=data[0] & 0x0F,
     )
+    found_battery = False
+    has_unknown_only = False
     idx = 1
     while idx < len(data):
         header = data[idx]
@@ -67,6 +91,11 @@ def decode_fast_pair(data: bytes) -> FastPairPacket:
         idx += 1
         if length == 0:
             continue
+        if idx + length > len(data):
+            pkt.status = FastPairParseStatus.TRUNCATED_PACKET
+            pkt.error_reason = f"LTV type 0x{ftype:x} length {length} exceeds payload bounds"
+            pkt.left = pkt.right = pkt.case = None
+            return pkt
         val = data[idx : idx + length]
         idx += length
         if ftype in (0x0, 0x2):
@@ -74,6 +103,7 @@ def decode_fast_pair(data: bytes) -> FastPairPacket:
         elif ftype == 0x1:
             pkt.salt = val.hex(" ")
         elif ftype in (0x3, 0x4):
+            found_battery = True
             pkt.show_battery_ui = ftype == 0x3
             if len(val) >= 1:
                 pkt.left = decode_battery_byte(val[0])
@@ -81,6 +111,15 @@ def decode_fast_pair(data: bytes) -> FastPairPacket:
                 pkt.right = decode_battery_byte(val[1])
             if len(val) >= 3:
                 pkt.case = decode_battery_byte(val[2])
+            if all(s is None or not s.is_available for s in (pkt.left, pkt.right, pkt.case)):
+                has_unknown_only = True
+
+    if not found_battery:
+        pkt.status = FastPairParseStatus.NO_BATTERY_TLV
+    elif has_unknown_only:
+        pkt.status = FastPairParseStatus.UNKNOWN_VALUE
+    else:
+        pkt.status = FastPairParseStatus.SUCCESS
     return pkt
 
 

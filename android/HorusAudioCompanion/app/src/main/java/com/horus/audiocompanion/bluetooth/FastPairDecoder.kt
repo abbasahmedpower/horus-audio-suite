@@ -2,10 +2,10 @@ package com.horus.audiocompanion.bluetooth
 
 enum class FastPairParseStatus {
     SUCCESS,
-    DISCOVERABLE_NO_BATTERY,
-    NO_BATTERY_TLV,
     TRUNCATED_PACKET,
-    EMPTY,
+    NO_BATTERY_TLV,
+    UNKNOWN_VALUE,
+    INVALID_LENGTH,
 }
 
 data class BatterySlot(
@@ -41,10 +41,10 @@ object FastPairDecoder {
     fun decode(data: ByteArray): FastPairPayload {
         val hex = data.joinToString(" ") { "%02x".format(it) }
         if (data.isEmpty()) {
-            return FastPairPayload(rawHex = hex, mode = "Empty", status = FastPairParseStatus.EMPTY, errorReason = "Zero-length payload")
+            return FastPairPayload(rawHex = hex, mode = "Empty", status = FastPairParseStatus.INVALID_LENGTH, errorReason = "Zero-length payload")
         }
         if (data.size == 3) {
-            return FastPairPayload(rawHex = hex, mode = "Discoverable", status = FastPairParseStatus.DISCOVERABLE_NO_BATTERY)
+            return FastPairPayload(rawHex = hex, mode = "Discoverable", status = FastPairParseStatus.NO_BATTERY_TLV)
         }
 
         var left: BatterySlot? = null
@@ -78,7 +78,12 @@ object FastPairDecoder {
             }
         }
 
-        val status = if (foundBatteryTlv) FastPairParseStatus.SUCCESS else FastPairParseStatus.NO_BATTERY_TLV
+        val anyKnown = listOfNotNull(left, right, caseSlot).any { it.isAvailable }
+        val status = when {
+            !foundBatteryTlv -> FastPairParseStatus.NO_BATTERY_TLV
+            !anyKnown -> FastPairParseStatus.UNKNOWN_VALUE
+            else -> FastPairParseStatus.SUCCESS
+        }
         return FastPairPayload(
             rawHex = hex,
             mode = "Not-Discoverable (LTV)",

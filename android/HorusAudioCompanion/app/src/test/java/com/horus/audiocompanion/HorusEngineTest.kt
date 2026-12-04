@@ -37,18 +37,14 @@ class HorusEngineTest {
     @Test
     fun softwarePcmProcessorLimitsPeaksWithoutClipping() {
         val processor = SoftwarePcmProcessor(sampleRate = 48000, limiterCeilingDb = -1.0f)
+        processor.updateFilters(HorusDspPreset.DIGITAL_GAIN_HIGH.bandsDb, preampDb = 0.0f, digitalGainDb = 8.0f)
         val pcm = FloatArray(1024)
         for (f in 0 until 512) {
             val s = (0.9 * sin(2.0 * PI * 1000.0 * f / 48000.0)).toFloat()
             pcm[f * 2] = s
             pcm[f * 2 + 1] = s
         }
-        val snap = processor.processStereoInterleaved(
-            pcm,
-            HorusDspPreset.DIGITAL_GAIN_HIGH.bandsDb,
-            preampDb = 0.0f,
-            digitalGainDb = 8.0f,
-        )
+        val snap = processor.processStereoInterleaved(pcm, bypass = false)
         assertFalse(snap.clippingDetected)
         assertTrue(snap.gainReductionDb > 0.5f)
         assertTrue(snap.outputPeakDbfs <= 0.01f)
@@ -87,7 +83,7 @@ class HorusEngineTest {
     }
 
     @Test
-    fun ringBufferAndProfilersValidateBoundaries() {
+    fun ringBufferProfilersAndBatteryPredictorValidateBoundaries() {
         val rb = LockFreeAudioRingBuffer(capacity = 4, frameSizeBytes = 16)
         assertFalse(rb.write(ByteArray(16), 0))
         assertFalse(rb.write(ByteArray(16), -1))
@@ -109,8 +105,15 @@ class HorusEngineTest {
         assertEquals(12, LatencyHistogram.calculatePercentiles().p50Ms)
 
         val bp = BatteryPredictor()
-        assertEquals("Insufficient data", bp.update(80, false, 0L))
-        assertEquals("Stale data", bp.update(80, false, 70_000L, isStale = true))
-        assertEquals("Est. 3h 30m", bp.update(70, false, 30 * 60_000L, isStale = false))
+        // Requires >= 5 samples and >= 10 minutes span
+        bp.observe(80, false, 0L)
+        bp.observe(78, false, 3 * 60_000L)
+        assertEquals("NONE", bp.estimate(3 * 60_000L).confidence)
+        bp.observe(76, false, 6 * 60_000L)
+        bp.observe(74, false, 9 * 60_000L)
+        bp.observe(72, false, 12 * 60_000L)
+        val est = bp.estimate(12 * 60_000L)
+        assertEquals("MEDIUM", est.confidence)
+        assertTrue(est.text.startsWith("Est."))
     }
 }

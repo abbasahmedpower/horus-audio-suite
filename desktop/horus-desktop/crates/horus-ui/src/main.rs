@@ -4,8 +4,8 @@ use horus_core::{
 
 fn main() {
     println!("==========================================================");
-    println!("  HORUS Audio Suite Desktop CLI (Rust) — v3.0.0");
-    println!("  By Eng. Abbas Aboalatta | Host-Side Demonstration");
+    println!("  HORUS Audio Suite Desktop CLI (Rust) — v4.0.0");
+    println!("  CyberHorus Tech | Eng/Abbas AboAlatta");
     println!("==========================================================");
 
     let sample_fe2c = [0x00, 0x50, 0xca, 0x1c, 0x83, 0x44, 0x02, 0x11, 0xad, 0x34, 0x46, 0x50, 0x7f];

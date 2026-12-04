@@ -16,6 +16,7 @@ import com.horus.audiocompanion.audio.AndroidAudioInspector
 import com.horus.audiocompanion.audio.HorusDspEngine
 import com.horus.audiocompanion.audio.HorusPcmPlayer
 import com.horus.audiocompanion.bluetooth.BleScannerManager
+import com.horus.audiocompanion.multipoint.AndroidMultipointRepository
 import com.horus.audiocompanion.multipoint.MultipointStatusManager
 import com.horus.audiocompanion.service.HorusAudioService
 import com.horus.audiocompanion.ui.HorusApp
@@ -26,13 +27,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var pcmPlayer: HorusPcmPlayer
     private lateinit var dspEngine: HorusDspEngine
     private lateinit var multipointManager: MultipointStatusManager
-    private var hasPermissions by mutableStateOf(false)
+    private lateinit var multipointRepo: AndroidMultipointRepository
+    private var hasBluetoothPermissions by mutableStateOf(false)
+    private var backgroundMonitoringActive by mutableStateOf(false)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { results ->
-        hasPermissions = results.values.all { it }
-        if (hasPermissions) startProtectionService()
+    ) {
+        hasBluetoothPermissions = checkBluetoothPermissionsGranted()
+        if (hasBluetoothPermissions) multipointRepo.refreshObservedState()
     }
 
     private fun requiredPermissions(): Array<String> = buildList {
@@ -47,17 +50,27 @@ class MainActivity : ComponentActivity() {
         }
     }.toTypedArray()
 
-    private fun checkAllGranted(): Boolean = requiredPermissions().all {
-        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    private fun checkBluetoothPermissionsGranted(): Boolean {
+        val btPerms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        return btPerms.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
     }
 
-    private fun startProtectionService() {
+    private fun setBackgroundMonitoring(enabled: Boolean) {
         val intent = Intent(this, HorusAudioService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
+        if (enabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
         } else {
-            startService(intent)
+            stopService(intent)
         }
+        backgroundMonitoringActive = enabled
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,9 +79,11 @@ class MainActivity : ComponentActivity() {
         pcmPlayer = HorusPcmPlayer()
         dspEngine = HorusDspEngine(audioSessionId = 0)
         multipointManager = MultipointStatusManager()
+        multipointRepo = AndroidMultipointRepository(this, multipointManager)
+
         val audioSnapshot = AndroidAudioInspector(this).inspect()
-        hasPermissions = checkAllGranted()
-        if (hasPermissions) startProtectionService()
+        hasBluetoothPermissions = checkBluetoothPermissionsGranted()
+        if (hasBluetoothPermissions) multipointRepo.refreshObservedState()
 
         setContent {
             HorusAudioTheme {
@@ -78,7 +93,10 @@ class MainActivity : ComponentActivity() {
                     dspEngine = dspEngine,
                     audioSnapshot = audioSnapshot,
                     multipointManager = multipointManager,
-                    hasPermissions = hasPermissions,
+                    multipointRepo = multipointRepo,
+                    hasBluetoothPermissions = hasBluetoothPermissions,
+                    backgroundMonitoringActive = backgroundMonitoringActive,
+                    onToggleBackgroundMonitoring = { setBackgroundMonitoring(it) },
                     onRequestPermissions = { permissionLauncher.launch(requiredPermissions()) },
                 )
             }

@@ -12,8 +12,18 @@ pub struct BatterySlot {
     pub charging: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FastPairParseStatus {
+    Success,
+    TruncatedPacket,
+    NoBatteryTlv,
+    UnknownValue,
+    InvalidLength,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FastPairTelemetry {
+    pub status: FastPairParseStatus,
     pub left: Option<BatterySlot>,
     pub right: Option<BatterySlot>,
     pub case_slot: Option<BatterySlot>,
@@ -33,14 +43,14 @@ pub struct HfpHijackStatus {
     pub reason: String,
 }
 
-/// Decode a single Google Fast Pair battery byte (MSB = charging, bits 6..0 = level or 0x7F).
+/// Decode a single Google Fast Pair battery byte (MSB = charging, bits 6..0 = level or 0x7F; >100 is invalid).
 pub fn decode_battery_byte(byte_val: u8) -> BatterySlot {
     let charging = (byte_val & 0x80) != 0;
     let raw_level = byte_val & 0x7F;
-    let level_percent = if raw_level == 0x7F {
+    let level_percent = if raw_level == 0x7F || raw_level > 100 {
         None
     } else {
-        Some(raw_level.min(100))
+        Some(raw_level)
     };
     BatterySlot {
         raw_byte: byte_val,
@@ -49,16 +59,32 @@ pub fn decode_battery_byte(byte_val: u8) -> BatterySlot {
     }
 }
 
-/// Decode Google Fast Pair 0xFE2C Service Data LTV payload.
+/// Decode Google Fast Pair 0xFE2C Service Data LTV payload with strict bounds checking.
 pub fn decode_fast_pair_fe2c(data: &[u8]) -> FastPairTelemetry {
+    if data.is_empty() {
+        return FastPairTelemetry {
+            status: FastPairParseStatus::InvalidLength,
+            left: None,
+            right: None,
+            case_slot: None,
+        };
+    }
+    if data.len() == 3 {
+        return FastPairTelemetry {
+            status: FastPairParseStatus::NoBatteryTlv,
+            left: None,
+            right: None,
+            case_slot: None,
+        };
+    }
+
     let mut tel = FastPairTelemetry {
+        status: FastPairParseStatus::NoBatteryTlv,
         left: None,
         right: None,
         case_slot: None,
     };
-    if data.len() <= 3 {
-        return tel;
-    }
+    let mut found_battery = false;
 
     let mut idx = 1usize;
     while idx < data.len() {
@@ -69,11 +95,19 @@ pub fn decode_fast_pair_fe2c(data: &[u8]) -> FastPairTelemetry {
         if len == 0 {
             continue;
         }
-        let end = (idx + len).min(data.len());
-        let slice = &data[idx..end];
-        idx = end;
+        if idx + len > data.len() {
+            return FastPairTelemetry {
+                status: FastPairParseStatus::TruncatedPacket,
+                left: None,
+                right: None,
+                case_slot: None,
+            };
+        }
+        let slice = &data[idx..idx + len];
+        idx += len;
 
         if ftype == 0x3 || ftype == 0x4 {
+            found_battery = true;
             if !slice.is_empty() {
                 tel.left = Some(decode_battery_byte(slice[0]));
             }
@@ -84,6 +118,18 @@ pub fn decode_fast_pair_fe2c(data: &[u8]) -> FastPairTelemetry {
                 tel.case_slot = Some(decode_battery_byte(slice[2]));
             }
         }
+    }
+
+    if found_battery {
+        let any_known = [tel.left, tel.right, tel.case_slot]
+            .into_iter()
+            .flatten()
+            .any(|s| s.level_percent.is_some());
+        tel.status = if any_known {
+            FastPairParseStatus::Success
+        } else {
+            FastPairParseStatus::UnknownValue
+        };
     }
     tel
 }
