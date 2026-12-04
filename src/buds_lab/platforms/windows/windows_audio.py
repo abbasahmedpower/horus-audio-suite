@@ -19,10 +19,10 @@ import hashlib
 import json
 import platform
 import re
+import secrets
 import subprocess
 import sys
 import winreg
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -39,10 +39,12 @@ if sys.platform == "win32":
 
 console = Console()
 
-APP_VERSION = "3.0.0"
-BACKUP_SCHEMA_VERSION = 3
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
-BACKUP_FILE = PROJECT_ROOT / "backups" / "windows_v3_backup.json"
+VERSION_FILE = PROJECT_ROOT / "VERSION"
+APP_VERSION = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.exists() else "4.0.0"
+BACKUP_SCHEMA_VERSION = 4
+BACKUPS_DIR = PROJECT_ROOT / "backups"
+BACKUP_FILE = BACKUPS_DIR / "windows_v4_backup.json"
 AUDIT_LOG_FILE = PROJECT_ROOT / "logs" / "audit_trail.jsonl"
 
 AVRCP_CT_KEY = r"SYSTEM\CurrentControlSet\Control\Bluetooth\Audio\AVRCP\CT"
@@ -162,12 +164,55 @@ def query_power_plan_state() -> dict[str, Any]:
     }
 
 
-def create_backup(backup_path: Path = BACKUP_FILE) -> dict[str, Any]:
-    """Capture a complete, integrity-hashed backup of all target Windows settings."""
+def generate_unique_backup_path(backups_dir: Path = BACKUPS_DIR) -> Path:
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    rand_id = secrets.token_hex(4)
+    return backups_dir / f"windows_v4_backup_{ts}_{rand_id}.json"
+
+
+def validate_apply_targets(targets: list[tuple[int, str, str, str, Any]]) -> tuple[bool, str]:
+    """Enforce allowlist, no duplicates, exact types, and safe value bounds BEFORE backup/apply."""
+    if not targets:
+        return False, "No targets provided for transactional_apply."
+    seen: set[tuple[str, str, str]] = set()
+    for hive, key, name, vtype, val in targets:
+        hive_name = HIVE_NAMES.get(hive)
+        if not hive_name:
+            return False, f"Unsupported Registry hive: {hive}"
+        if (hive_name, key, name, vtype) not in ALLOWED_REGISTRY_TARGETS:
+            return False, f"Target not in ALLOWED_REGISTRY_TARGETS: {(hive_name, key, name, vtype)}"
+        dedup_key = (hive_name, key, name)
+        if dedup_key in seen:
+            return False, f"Duplicate target in transaction: {dedup_key}"
+        seen.add(dedup_key)
+
+        if vtype == "REG_DWORD":
+            if isinstance(val, bool) or not isinstance(val, int):
+                return False, f"Expected integer REG_DWORD for {name}, got {type(val).__name__}"
+            if name in ("DisableAbsoluteVolume", "AccessibilityMonoMixState") and val not in (0, 1):
+                return False, f"{name} out of bounds (allowed: 0 or 1), got {val}"
+            if name == "SystemResponsiveness" and not (10 <= val <= 100):
+                return False, f"SystemResponsiveness out of bounds (10..100), got {val}"
+            if name == "Priority" and not (1 <= val <= 8):
+                return False, f"Priority out of bounds (1..8), got {val}"
+        elif vtype == "REG_SZ":
+            if not isinstance(val, str):
+                return False, f"Expected string REG_SZ for {name}, got {type(val).__name__}"
+            if name == "Scheduling Category" and val not in ("High", "Medium", "Low"):
+                return False, f"Invalid Scheduling Category: {val}"
+            if name == "SFIO Priority" and val not in ("High", "Normal", "Low"):
+                return False, f"Invalid SFIO Priority: {val}"
+    return True, "Targets validated."
+
+
+def create_backup(backup_path: Path | None = None) -> tuple[Path, dict[str, Any]]:
+    """Capture a complete, exclusively-created, integrity-hashed backup of all target Windows settings."""
+    target_path = backup_path if backup_path is not None else generate_unique_backup_path()
     entries = [
         read_reg_entry(winreg.HKEY_LOCAL_MACHINE, AVRCP_CT_KEY, "DisableAbsoluteVolume", "REG_DWORD"),
         read_reg_entry(winreg.HKEY_CURRENT_USER, MULTIMEDIA_AUDIO_KEY, "AccessibilityMonoMixState", "REG_DWORD"),
         read_reg_entry(winreg.HKEY_LOCAL_MACHINE, MMCSS_BASE, "SystemResponsiveness", "REG_DWORD"),
+        read_reg_entry(winreg.HKEY_LOCAL_MACHINE, f"{MMCSS_BASE}\\Tasks\\Audio", "Priority", "REG_DWORD"),
         read_reg_entry(winreg.HKEY_LOCAL_MACHINE, f"{MMCSS_BASE}\\Tasks\\Audio", "Scheduling Category", "REG_SZ"),
         read_reg_entry(winreg.HKEY_LOCAL_MACHINE, f"{MMCSS_BASE}\\Tasks\\Audio", "SFIO Priority", "REG_SZ"),
         read_reg_entry(winreg.HKEY_LOCAL_MACHINE, f"{MMCSS_BASE}\\Tasks\\Games", "Priority", "REG_DWORD"),
@@ -183,10 +228,15 @@ def create_backup(backup_path: Path = BACKUP_FILE) -> dict[str, Any]:
         "entries": entries,
     }
     payload["integrity_sha256"] = _compute_integrity(payload)
-    backup_path.parent.mkdir(parents=True, exist_ok=True)
-    backup_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    log_audit_event("BACKUP_CREATE", "SUCCESS", {"path": str(backup_path)})
-    return payload
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    # Exclusive creation ("x") prevents overwriting an existing backup file
+    with open(target_path, "x", encoding="utf-8") as f:
+        f.write(json.dumps(payload, indent=2, ensure_ascii=False))
+    ok, msg, _ = validate_backup(target_path)
+    if not ok:
+        raise RuntimeError(f"Post-write backup verification failed: {msg}")
+    log_audit_event("BACKUP_CREATE", "SUCCESS", {"path": str(target_path)})
+    return target_path, payload
 
 
 def validate_backup(backup_path: Path = BACKUP_FILE) -> tuple[bool, str, dict[str, Any] | None]:
@@ -254,9 +304,26 @@ def restore_from_backup(
     pp = data["power_plan"]
     if pp.get("active_scheme_guid") and pp.get("usb_suspend_ac") is not None and pp.get("usb_suspend_dc") is not None:
         scheme = pp["active_scheme_guid"]
-        subprocess.run(["powercfg", "/setacvalueindex", scheme, USB_SUBGROUP, USB_SUSPEND_SETTING, str(pp["usb_suspend_ac"])], check=False)
-        subprocess.run(["powercfg", "/setdcvalueindex", scheme, USB_SUBGROUP, USB_SUSPEND_SETTING, str(pp["usb_suspend_dc"])], check=False)
-        subprocess.run(["powercfg", "/setactive", scheme], check=False)
+        for cmd in (
+            ["powercfg", "/setacvalueindex", scheme, USB_SUBGROUP, USB_SUSPEND_SETTING, str(pp["usb_suspend_ac"])],
+            ["powercfg", "/setdcvalueindex", scheme, USB_SUBGROUP, USB_SUSPEND_SETTING, str(pp["usb_suspend_dc"])],
+            ["powercfg", "/setactive", scheme],
+        ):
+            proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+            if proc.returncode != 0:
+                err = f"powercfg failed ({proc.returncode}): {proc.stderr.strip()}"
+                log_audit_event("RESTORE", "FAILED", {"reason": err})
+                return False, err
+
+        cur_pp = query_power_plan_state()
+        if (
+            cur_pp.get("active_scheme_guid") != scheme
+            or cur_pp.get("usb_suspend_ac") != pp["usb_suspend_ac"]
+            or cur_pp.get("usb_suspend_dc") != pp["usb_suspend_dc"]
+        ):
+            err = "Post-restore Power Plan verification failed."
+            log_audit_event("RESTORE", "FAILED", {"reason": err})
+            return False, err
 
     # Post-restore verification
     for e in data["entries"]:
@@ -274,22 +341,27 @@ def restore_from_backup(
 def transactional_apply(
     targets: list[tuple[int, str, str, str, Any]],
     confirm: bool = False,
-    backup_path: Path = BACKUP_FILE,
+    backup_path: Path | None = None,
 ) -> tuple[bool, str]:
     """
     Execute a transactional Registry update:
-    1. Require explicit confirmation & Admin privileges.
-    2. Create & validate backup.
-    3. Apply target changes.
-    4. Verify postconditions; automatically rollback on any mismatch or exception.
+    1. Validate targets against ALLOWED_REGISTRY_TARGETS, types, duplicates, and bounds BEFORE backup.
+    2. Require explicit confirmation & Admin privileges.
+    3. Create exclusive & validated backup.
+    4. Apply target changes.
+    5. Verify postconditions; automatically rollback and verify rollback on failure.
     """
+    valid, v_msg = validate_apply_targets(targets)
+    if not valid:
+        log_audit_event("APPLY", "REJECTED", {"reason": v_msg})
+        return False, v_msg
     if not confirm:
         return False, "APPLY mode requires explicit --confirm."
     if not is_admin():
         return False, "Administrator privileges required for APPLY."
 
-    create_backup(backup_path)
-    ok, msg, _ = validate_backup(backup_path)
+    created_backup_path, _ = create_backup(backup_path)
+    ok, msg, _ = validate_backup(created_backup_path)
     if not ok:
         return False, f"Backup validation failed before apply: {msg}"
 
@@ -303,41 +375,52 @@ def transactional_apply(
             if not cur["existed"] or cur["original_value"] != val:
                 raise RuntimeError(f"Post-change verification mismatch on {key}\\{name}")
 
-        log_audit_event("APPLY", "SUCCESS", {"modified_count": len(targets)})
+        log_audit_event("APPLY", "SUCCESS", {"modified_count": len(targets), "backup": str(created_backup_path)})
         return True, "Changes applied and verified."
     except Exception as exc:
         log_audit_event("APPLY", "FAILED_ROLLING_BACK", {"error": str(exc)})
-        restore_from_backup(backup_path, dry_run=False, confirm=True)
-        return False, f"Apply failed ({exc}); automatic rollback executed."
+        rb_ok, rb_msg = restore_from_backup(created_backup_path, dry_run=False, confirm=True)
+        if rb_ok:
+            log_audit_event("ROLLBACK_VERIFIED", "SUCCESS", {"backup": str(created_backup_path)})
+            return False, f"Apply failed ({exc}); ROLLBACK_VERIFIED."
+        log_audit_event("ROLLBACK_FAILED", "CRITICAL", {"error": rb_msg, "backup": str(created_backup_path)})
+        return False, f"Apply failed ({exc}); ROLLBACK_FAILED ({rb_msg})."
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="HORUS V3 Transaction-Safe Windows Audio/Bluetooth Module.")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_bkp = sub.add_parser("backup", help="Create and validate a Windows backup.")
-    p_bkp.add_argument("--path", type=Path, default=BACKUP_FILE)
+    p_bkp = sub.add_parser("backup", help="Create and validate a unique Windows backup.")
+    p_bkp.add_argument("--path", type=Path, default=None)
 
     p_val = sub.add_parser("validate-backup", help="Validate an existing backup file.")
-    p_val.add_argument("--path", type=Path, default=BACKUP_FILE)
+    p_val.add_argument("--path", type=Path, required=True)
 
     p_res = sub.add_parser("restore", help="Dry-run or execute restore from validated backup.")
-    p_res.add_argument("--path", type=Path, default=BACKUP_FILE)
+    p_res.add_argument("--path", type=Path, default=None)
     p_res.add_argument("--execute", action="store_true", help="Actually execute restore (default is dry-run).")
     p_res.add_argument("--confirm", action="store_true", help="Explicit confirmation for restore execution.")
 
     args = parser.parse_args()
     if args.cmd == "backup":
-        create_backup(args.path)
-        ok, msg, _ = validate_backup(args.path)
-        console.print(f"[green]✓ {msg}[/green] ({args.path})" if ok else f"[red]{msg}[/red]")
+        bkp_path, _ = create_backup(args.path)
+        ok, msg, _ = validate_backup(bkp_path)
+        console.print(f"[green]✓ {msg}[/green] ({bkp_path})" if ok else f"[red]{msg}[/red]")
         return 0 if ok else 1
     if args.cmd == "validate-backup":
         ok, msg, _ = validate_backup(args.path)
         console.print(f"[green]✓ {msg}[/green]" if ok else f"[red]✗ {msg}[/red]")
         return 0 if ok else 1
     if args.cmd == "restore":
-        ok, msg = restore_from_backup(args.path, dry_run=not args.execute, confirm=args.confirm)
+        target = args.path
+        if target is None:
+            candidates = sorted(BACKUPS_DIR.glob("windows_v4_backup_*.json"), reverse=True)
+            if not candidates:
+                console.print("[red]✗ No backup files found in backups/.[/red]")
+                return 1
+            target = candidates[0]
+        ok, msg = restore_from_backup(target, dry_run=not args.execute, confirm=args.confirm)
         console.print(f"[green]✓ {msg}[/green]" if ok else f"[red]✗ {msg}[/red]")
         return 0 if ok else 1
     return 0

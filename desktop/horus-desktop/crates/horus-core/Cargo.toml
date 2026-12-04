@@ -1,6 +1,6 @@
 [package]
 name = "horus-core"
-version = "3.0.0"
+version = "4.0.0"
 edition = "2021"
 description = "Core Host-Side Virtual Firmware, Fast Pair 0xFE2C Decoder, Codec/HFP Monitor, and AI Denoise Interface for HORUS Audio Suite"
 

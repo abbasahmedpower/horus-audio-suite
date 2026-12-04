@@ -25,6 +25,9 @@ Thumbs.db
 .idea/
 *.iml
 .gradle/
+local.properties
+build/
+.gradle/
 build/
 target/
 local.properties

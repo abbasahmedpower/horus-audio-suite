@@ -8,7 +8,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from buds_lab.core.modes import OperatingMode
 from buds_lab.platforms.linux.wireplumber import install_experimental_conf, rollback_experimental_conf
-from buds_lab.platforms.windows.windows_audio import _compute_integrity, restore_from_backup, transactional_apply, validate_backup
+from buds_lab.platforms.windows.windows_audio import (
+    AVRCP_CT_KEY,
+    BACKUP_SCHEMA_VERSION,
+    MMCSS_BASE,
+    _compute_integrity,
+    restore_from_backup,
+    transactional_apply,
+    validate_apply_targets,
+    validate_backup,
+)
 
 
 class TestSafetyAndRollback(unittest.TestCase):
@@ -21,8 +30,8 @@ class TestSafetyAndRollback(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             bkp = Path(tmp) / "bad_backup.json"
             payload = {
-                "schema_version": 3,
-                "app_version": "3.0.0",
+                "schema_version": BACKUP_SCHEMA_VERSION,
+                "app_version": "4.0.0",
                 "backup_timestamp": "2026-12-01T00:00:00Z",
                 "power_plan": {"active_scheme_guid": None, "usb_suspend_ac": 1, "usb_suspend_dc": 1},
                 "entries": [
@@ -43,7 +52,9 @@ class TestSafetyAndRollback(unittest.TestCase):
             self.assertIn("checksum", msg.lower())
 
     def test_apply_requires_confirm(self) -> None:
-        ok, msg = transactional_apply([], confirm=False)
+        import winreg
+
+        ok, msg = transactional_apply([(winreg.HKEY_LOCAL_MACHINE, AVRCP_CT_KEY, "DisableAbsoluteVolume", "REG_DWORD", 0)], confirm=False)
         self.assertFalse(ok)
         self.assertIn("confirm", msg.lower())
 
@@ -75,8 +86,8 @@ class TestSafetyAndRollback(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             bkp = Path(tmp) / "evil_backup.json"
             payload = {
-                "schema_version": 3,
-                "app_version": "3.0.0",
+                "schema_version": BACKUP_SCHEMA_VERSION,
+                "app_version": "4.0.0",
                 "backup_timestamp": "2026-12-04T00:00:00Z",
                 "power_plan": {"active_scheme_guid": None, "usb_suspend_ac": 1, "usb_suspend_dc": 1},
                 "entries": [
@@ -103,6 +114,27 @@ class TestSafetyAndRollback(unittest.TestCase):
         for py_file in (root / "src").rglob("*.py"):
             content = py_file.read_text(encoding="utf-8", errors="ignore")
             self.assertNotIn("probe_buds", content)
+
+    def test_transactional_apply_enforces_allowlist_types_duplicates_and_bounds(self) -> None:
+        import winreg
+
+        # Non-allowlisted key rejected before backup
+        ok, msg = transactional_apply([(winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\Evil", "X", "REG_DWORD", 1)], confirm=True)
+        self.assertFalse(ok)
+        self.assertIn("allowed_registry_targets", msg.lower())
+
+        # Wrong type rejected
+        ok, msg = validate_apply_targets([(winreg.HKEY_LOCAL_MACHINE, AVRCP_CT_KEY, "DisableAbsoluteVolume", "REG_DWORD", "0")])
+        self.assertFalse(ok)
+
+        # Out-of-bounds rejected
+        ok, msg = validate_apply_targets([(winreg.HKEY_LOCAL_MACHINE, AVRCP_CT_KEY, "DisableAbsoluteVolume", "REG_DWORD", 99)])
+        self.assertFalse(ok)
+
+        # Duplicates rejected
+        dup = (winreg.HKEY_LOCAL_MACHINE, MMCSS_BASE, "SystemResponsiveness", "REG_DWORD", 10)
+        ok, msg = validate_apply_targets([dup, dup])
+        self.assertFalse(ok)
 
 
 if __name__ == "__main__":

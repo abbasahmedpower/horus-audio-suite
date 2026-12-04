@@ -30,15 +30,16 @@ if not %errorlevel%==0 (
 :MENU
 cls
 echo ============================================================================
-echo   HORUS Redmi Buds 4 Lite Lab (v2) - Evidence-First Launcher
+echo   HORUS AUDIO (v4.0.0) - Read-Only Diagnostic ^& Safe Lab Launcher
+echo   Engineered by Eng. Abbas AboAlatta ^| CyberHorus Tech
 echo ============================================================================
 echo.
 echo   [1] Windows Audio ^& Bluetooth Audit (Read-Only)
 echo   [2] Live BLE Capability ^& Battery Monitor (0xFE2C Passive Scan)
 echo   [3] Generate DSP Presets (Summed-Peak Preamp, Windows + EasyEffects)
-echo   [4] Run Automated Test Suite (unittest)
-echo   [5] Apply Windows Audio/Power Optimizations (Requests Admin)
-echo   [6] Restore Default Windows Settings (Requests Admin)
+echo   [4] Create Unique Validated Windows Backup (No System Changes)
+echo   [5] Windows Restore Dry-Run Preview (Read-Only)
+echo   [6] Run Automated Test Suite (unittest)
 echo   [0] Exit
 echo.
 set /p "CHOICE=Select an option [0-6]: "
@@ -46,9 +47,9 @@ set /p "CHOICE=Select an option [0-6]: "
 if "%CHOICE%"=="1" goto OPT_AUDIT
 if "%CHOICE%"=="2" goto OPT_MONITOR
 if "%CHOICE%"=="3" goto OPT_DSP
-if "%CHOICE%"=="4" goto OPT_TEST
-if "%CHOICE%"=="5" goto OPT_APPLY
-if "%CHOICE%"=="6" goto OPT_RESTORE
+if "%CHOICE%"=="4" goto OPT_BACKUP
+if "%CHOICE%"=="5" goto OPT_RESTORE_DRY
+if "%CHOICE%"=="6" goto OPT_TEST
 if "%CHOICE%"=="0" exit /b 0
 goto MENU
 
@@ -73,33 +74,23 @@ echo.
 pause
 goto MENU
 
+:OPT_BACKUP
+echo.
+%PY_CMD% -m buds_lab.platforms.windows.windows_audio backup
+echo.
+pause
+goto MENU
+
+:OPT_RESTORE_DRY
+echo.
+%PY_CMD% -m buds_lab.platforms.windows.windows_audio restore
+echo.
+pause
+goto MENU
+
 :OPT_TEST
 echo.
 %PY_CMD% -m unittest discover -s tests -v
-echo.
-pause
-goto MENU
-
-:OPT_APPLY
-echo.
-net session >nul 2>nul
-if %errorlevel%==0 (
-    %PY_CMD% -m buds_lab.platforms.windows.windows_audio apply --abs-vol 0 --restart-services
-) else (
-    powershell -NoProfile -Command "Start-Process cmd -ArgumentList '/k cd /d \"%cd%\" && set PYTHONPATH=%cd%\src && %PY_CMD% -m buds_lab.platforms.windows.windows_audio apply --abs-vol 0 --restart-services' -Verb RunAs"
-)
-echo.
-pause
-goto MENU
-
-:OPT_RESTORE
-echo.
-net session >nul 2>nul
-if %errorlevel%==0 (
-    %PY_CMD% -m buds_lab.platforms.windows.windows_audio restore --apply
-) else (
-    powershell -NoProfile -Command "Start-Process cmd -ArgumentList '/k cd /d \"%cd%\" && set PYTHONPATH=%cd%\src && %PY_CMD% -m buds_lab.platforms.windows.windows_audio restore --apply' -Verb RunAs"
-)
 echo.
 pause
 goto MENU
