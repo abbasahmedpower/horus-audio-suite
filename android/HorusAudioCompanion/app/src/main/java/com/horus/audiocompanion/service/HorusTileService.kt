@@ -1,13 +1,15 @@
 package com.horus.audiocompanion.service
 
 import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.content.Intent
+import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.horus.audiocompanion.MainActivity
 
 /**
- * Quick Settings Tile that opens the HORUS Audio Dashboard.
+ * Quick Settings Tile that opens the HORUS Audio Dashboard safely across API 28..35+.
  */
 class HorusTileService : TileService() {
     override fun onStartListening() {
@@ -22,8 +24,19 @@ class HorusTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
-        startActivityAndCollapse(intent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val pi = PendingIntent.getActivity(
+                this,
+                0,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            startActivityAndCollapse(pi)
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(intent)
+        }
     }
 }

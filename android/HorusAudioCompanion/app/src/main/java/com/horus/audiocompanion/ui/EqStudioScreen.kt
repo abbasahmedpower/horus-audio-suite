@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Path
@@ -13,9 +14,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.DspSelectionMode
@@ -120,26 +123,29 @@ fun EqStudioScreen(
 
 @Composable
 private fun FrequencyResponseCanvas(bandsDb: FloatArray) {
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(96.dp)
-            .semantics { contentDescription = "10-band parametric EQ frequency response curve" },
-    ) {
-        val filters = bandsDb.indices.map { i ->
-            HorusDspMath.peakingBiquad(HorusDspMath.BAND_FREQUENCIES_HZ[i].toDouble(), bandsDb[i].toDouble())
+    // Keep 20 Hz -> 20 kHz frequency axis strictly Left-to-Right even in Arabic RTL locales
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(96.dp)
+                .semantics { contentDescription = "10-band parametric EQ frequency response curve" },
+        ) {
+            val filters = bandsDb.indices.map { i ->
+                HorusDspMath.peakingBiquad(HorusDspMath.BAND_FREQUENCIES_HZ[i].toDouble(), bandsDb[i].toDouble())
+            }
+            val path = Path()
+            val points = 80
+            val logMin = log10(20.0)
+            val logMax = log10(20000.0)
+            for (i in 0 until points) {
+                val f = 10.0.pow(logMin + (logMax - logMin) * i / (points - 1))
+                val db = filters.sumOf { HorusDspMath.evalMagnitudeDb(it, f) }.toFloat().coerceIn(-12f, 12f)
+                val x = size.width * i / (points - 1)
+                val y = size.height * (0.5f - (db / 24f))
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path = path, color = SemanticColors.CyberCyan, style = Stroke(width = 3f, cap = StrokeCap.Round))
         }
-        val path = Path()
-        val points = 80
-        val logMin = log10(20.0)
-        val logMax = log10(20000.0)
-        for (i in 0 until points) {
-            val f = 10.0.pow(logMin + (logMax - logMin) * i / (points - 1))
-            val db = filters.sumOf { HorusDspMath.evalMagnitudeDb(it, f) }.toFloat().coerceIn(-12f, 12f)
-            val x = size.width * i / (points - 1)
-            val y = size.height * (0.5f - (db / 24f))
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        drawPath(path = path, color = SemanticColors.CyberCyan, style = Stroke(width = 3f, cap = StrokeCap.Round))
     }
 }

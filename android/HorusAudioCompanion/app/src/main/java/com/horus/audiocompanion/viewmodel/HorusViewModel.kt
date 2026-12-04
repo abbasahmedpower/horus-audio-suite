@@ -1,6 +1,7 @@
 package com.horus.audiocompanion.viewmodel
 
 import android.os.SystemClock
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+@Immutable
 data class HorusDashboardUiState(
     val selectedTab: Int = 0,
     val selectedAddress: String? = null,

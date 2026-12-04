@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.viewmodel.DspViewModel
 import com.horus.audiocompanion.viewmodel.HorusViewModel
@@ -34,13 +35,14 @@ fun HorusApp(
     onRequestPermissions: () -> Unit,
     onExportBenchmarkSaf: (String) -> Unit,
 ) {
-    val dashState by horusVm.uiState.collectAsState()
-    val dspState by dspVm.uiState.collectAsState()
-    val mpState by multipointVm.state.collectAsState()
+    val dashState by horusVm.uiState.collectAsStateWithLifecycle()
+    val dspState by dspVm.uiState.collectAsStateWithLifecycle()
+    val mpState by multipointVm.state.collectAsStateWithLifecycle()
     val signalHistoryState = remember(dashState.signalHistory) { mutableStateOf(dashState.signalHistory) }
     val tabs = HorusSection.entries
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
                 title = {

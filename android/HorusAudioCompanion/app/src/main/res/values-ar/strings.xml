@@ -41,7 +41,6 @@
     <string name="mp_refresh">تحديث الحالة المرصودة</string>
     <string name="mp_os_bt">إعدادات البلوتوث</string>
     <string name="ble_start_scan">بدء فحص BLE السلبي</string>
-    <string name="ble_stop_btn">إيقاف فحص BLE</string>
     <string name="ble_stop_scan">إيقاف فحص BLE</string>
     <string name="qs_tile_label">حورس للصوتيات</string>
 </resources>

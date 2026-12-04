@@ -29,9 +29,12 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.horus.audiocompanion.MainActivity
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 
 object WidgetStateStore {
     private const val PREFS = "horus_widget_prefs"
@@ -61,9 +64,10 @@ class RefreshWidgetAction : ActionCallback {
     }
 }
 
-class WidgetRefreshWorker(
-    appContext: Context,
-    params: WorkerParameters,
+@HiltWorker
+class WidgetRefreshWorker @AssistedInject constructor(
+    @Assisted appContext: Context,
+    @Assisted params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val manager = GlanceAppWidgetManager(applicationContext)

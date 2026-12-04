@@ -8,18 +8,28 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
+import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 enum class BatteryFreshnessStatus {
@@ -28,10 +38,12 @@ enum class BatteryFreshnessStatus {
     UNAVAILABLE,
 }
 
+@Immutable
 data class BleDeviceTelemetry(
     val address: String,
     val name: String,
     val bleRssiDbm: Int,
+    val smoothedRssiDbm: Float,
     val rssiFresh: Boolean,
     val lastAdvertisementElapsedMs: Long,
     val lastRssiUpdateElapsedMs: Long,
@@ -42,12 +54,22 @@ data class BleDeviceTelemetry(
     val fastPair: FastPairPayload?,
 )
 
+/**
+ * Thread-safe passive BLE scanner with:
+ * - Android 5-scans/30s throttle guard
+ * - Structured Coroutine timeout (no raw Handler leaks)
+ * - BluetoothAdapter ACTION_STATE_CHANGED receiver
+ * - Bounded LRU eviction + EMA RSSI smoothing
+ */
 class BleScannerManager(private val context: Context) {
     private val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val adapter: BluetoothAdapter? = btManager?.adapter
     private val fastPairParcelUuid = ParcelUuid(UUID.fromString(FastPairDecoder.FAST_PAIR_SERVICE_UUID))
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val timeoutRunnable = Runnable { stopScan() }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val stateMutex = Mutex()
+    private var timeoutJob: Job? = null
+    private val recentScanStartsMs = ArrayDeque<Long>()
 
     private val _devices = MutableStateFlow<Map<String, BleDeviceTelemetry>>(emptyMap())
     val devices: StateFlow<Map<String, BleDeviceTelemetry>> = _devices.asStateFlow()
@@ -60,8 +82,20 @@ class BleScannerManager(private val context: Context) {
 
     private val maxTrackedDevices = 50
     private var currentScanMode = ScanSettings.SCAN_MODE_LOW_POWER
+    private var receiverRegistered = false
 
-    /** Battery staleness threshold coupled to active scan mode (LOW_POWER beacons arrive less often). */
+    private val btStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
+                val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                if (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF) {
+                    stopScan()
+                    _scanError.value = "Bluetooth adapter turned off"
+                }
+            }
+        }
+    }
+
     private fun batteryStaleThresholdMs(): Long = when (currentScanMode) {
         ScanSettings.SCAN_MODE_LOW_POWER -> 180_000L
         else -> 60_000L
@@ -83,16 +117,20 @@ class BleScannerManager(private val context: Context) {
     fun refreshFreshness(nowElapsedMs: Long = SystemClock.elapsedRealtime()) {
         val batThresh = batteryStaleThresholdMs()
         val rssiThresh = rssiStaleThresholdMs()
-        _devices.update { map ->
-            map.mapValues { (_, dev) ->
-                val batTs = dev.lastBatteryUpdateElapsedMs
-                val batStatus = when {
-                    batTs == null -> BatteryFreshnessStatus.UNAVAILABLE
-                    (nowElapsedMs - batTs) > batThresh -> BatteryFreshnessStatus.STALE
-                    else -> BatteryFreshnessStatus.FRESH
+        scope.launch {
+            stateMutex.withLock {
+                _devices.update { map ->
+                    map.mapValues { (_, dev) ->
+                        val batTs = dev.lastBatteryUpdateElapsedMs
+                        val batStatus = when {
+                            batTs == null -> BatteryFreshnessStatus.UNAVAILABLE
+                            (nowElapsedMs - batTs) > batThresh -> BatteryFreshnessStatus.STALE
+                            else -> BatteryFreshnessStatus.FRESH
+                        }
+                        val rssiFresh = (nowElapsedMs - dev.lastRssiUpdateElapsedMs) <= rssiThresh
+                        dev.copy(batteryStatus = batStatus, rssiFresh = rssiFresh)
+                    }
                 }
-                val rssiFresh = (nowElapsedMs - dev.lastRssiUpdateElapsedMs) <= rssiThresh
-                dev.copy(batteryStatus = batStatus, rssiFresh = rssiFresh)
             }
         }
     }
@@ -107,43 +145,54 @@ class BleScannerManager(private val context: Context) {
             val svcBytes = result.scanRecord?.getServiceData(fastPairParcelUuid)
             val decoded = svcBytes?.let { FastPairDecoder.decode(it) }
 
-            val current = _devices.value.toMutableMap()
-            // Evict oldest stale advertiser when map reaches capacity
-            if (current.size >= maxTrackedDevices && !current.containsKey(addr)) {
-                val oldestKey = current.entries.minByOrNull { it.value.lastAdvertisementElapsedMs }?.key
-                if (oldestKey != null) current.remove(oldestKey)
+            scope.launch {
+                stateMutex.withLock {
+                    val current = _devices.value.toMutableMap()
+                    if (current.size >= maxTrackedDevices && !current.containsKey(addr)) {
+                        val oldestKey = current.entries.minByOrNull { it.value.lastAdvertisementElapsedMs }?.key
+                        if (oldestKey != null) current.remove(oldestKey)
+                    }
+
+                    val prev = current[addr]
+                    val alpha = 0.3f
+                    val smoothed = if (prev != null) {
+                        alpha * result.rssi + (1f - alpha) * prev.smoothedRssiDbm
+                    } else {
+                        result.rssi.toFloat()
+                    }
+
+                    val hasValidBattery = decoded?.status == FastPairParseStatus.SUCCESS &&
+                        (decoded.left?.isAvailable == true || decoded.right?.isAvailable == true)
+
+                    val batteryTs = if (hasValidBattery) nowElapsed else prev?.lastBatteryUpdateElapsedMs
+                    val freshness = when {
+                        batteryTs == null -> BatteryFreshnessStatus.UNAVAILABLE
+                        (nowElapsed - batteryTs) > batteryStaleThresholdMs() -> BatteryFreshnessStatus.STALE
+                        else -> BatteryFreshnessStatus.FRESH
+                    }
+
+                    current[addr] = BleDeviceTelemetry(
+                        address = addr,
+                        name = name,
+                        bleRssiDbm = result.rssi,
+                        smoothedRssiDbm = smoothed,
+                        rssiFresh = true,
+                        lastAdvertisementElapsedMs = nowElapsed,
+                        lastRssiUpdateElapsedMs = nowElapsed,
+                        lastBatteryUpdateElapsedMs = batteryTs,
+                        batteryStatus = freshness,
+                        batterySource = if (hasValidBattery) "Fast Pair 0xFE2C" else prev?.batterySource ?: "None",
+                        batteryConfidence = if (hasValidBattery) "Observed" else "Not Verified",
+                        fastPair = if (hasValidBattery) decoded else prev?.fastPair,
+                    )
+                    _devices.value = current
+                }
             }
-
-            val prev = current[addr]
-            val hasValidBattery = decoded?.status == FastPairParseStatus.SUCCESS &&
-                (decoded.left?.isAvailable == true || decoded.right?.isAvailable == true)
-
-            val batteryTs = if (hasValidBattery) nowElapsed else prev?.lastBatteryUpdateElapsedMs
-            val freshness = when {
-                batteryTs == null -> BatteryFreshnessStatus.UNAVAILABLE
-                (nowElapsed - batteryTs) > batteryStaleThresholdMs() -> BatteryFreshnessStatus.STALE
-                else -> BatteryFreshnessStatus.FRESH
-            }
-
-            current[addr] = BleDeviceTelemetry(
-                address = addr,
-                name = name,
-                bleRssiDbm = result.rssi,
-                rssiFresh = true,
-                lastAdvertisementElapsedMs = nowElapsed,
-                lastRssiUpdateElapsedMs = nowElapsed,
-                lastBatteryUpdateElapsedMs = batteryTs,
-                batteryStatus = freshness,
-                batterySource = if (hasValidBattery) "Fast Pair 0xFE2C" else prev?.batterySource ?: "None",
-                batteryConfidence = if (hasValidBattery) "Observed" else "Not Verified",
-                fastPair = if (hasValidBattery) decoded else prev?.fastPair,
-            )
-            _devices.value = current
         }
 
         override fun onScanFailed(errorCode: Int) {
             _isScanning.value = false
-            _scanError.value = "BLE Scan failed with error code $errorCode"
+            _scanError.value = "BLE Scan failed (code $errorCode); backing off."
         }
     }
 
@@ -163,18 +212,36 @@ class BleScannerManager(private val context: Context) {
         }
         if (_isScanning.value) return
 
+        // Android 5-scans-per-30-seconds throttle guard
+        val now = SystemClock.elapsedRealtime()
+        while (recentScanStartsMs.isNotEmpty() && (now - recentScanStartsMs.first()) > 30_000L) {
+            recentScanStartsMs.removeFirst()
+        }
+        if (recentScanStartsMs.size >= 4) {
+            _scanError.value = "BLE scan throttled to protect Android 5-per-30s quota; retry shortly."
+            return
+        }
+
         try {
+            if (!receiverRegistered) {
+                context.registerReceiver(btStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+                receiverRegistered = true
+            }
             currentScanMode = scanMode
-            // Explicit UUID + zero mask so Android matches any 0xFE2C Fast Pair service data payload
             val filter = ScanFilter.Builder()
                 .setServiceData(fastPairParcelUuid, byteArrayOf(), byteArrayOf())
                 .build()
             val settings = ScanSettings.Builder().setScanMode(scanMode).build()
             _scanError.value = null
             scanner.startScan(listOf(filter), settings, callback)
+            recentScanStartsMs.addLast(now)
             _isScanning.value = true
-            mainHandler.removeCallbacks(timeoutRunnable)
-            mainHandler.postDelayed(timeoutRunnable, timeoutMs)
+
+            timeoutJob?.cancel()
+            timeoutJob = scope.launch {
+                delay(timeoutMs)
+                stopScan()
+            }
         } catch (se: SecurityException) {
             _isScanning.value = false
             _scanError.value = "SecurityException: ${se.message}"
@@ -183,12 +250,21 @@ class BleScannerManager(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     fun stopScan() {
-        mainHandler.removeCallbacks(timeoutRunnable)
-        if (!_isScanning.value) return
-        try {
-            adapter?.bluetoothLeScanner?.stopScan(callback)
-        } catch (_: SecurityException) {
+        timeoutJob?.cancel()
+        timeoutJob = null
+        if (_isScanning.value) {
+            try {
+                adapter?.bluetoothLeScanner?.stopScan(callback)
+            } catch (_: SecurityException) {
+            }
+            _isScanning.value = false
         }
-        _isScanning.value = false
+        if (receiverRegistered) {
+            try {
+                context.unregisterReceiver(btStateReceiver)
+            } catch (_: IllegalArgumentException) {
+            }
+            receiverRegistered = false
+        }
     }
 }
