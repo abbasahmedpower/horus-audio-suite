@@ -4,7 +4,7 @@ import android.content.Context
 
 /**
  * Connects BluetoothConnectionObserver, AudioRouteMonitor, and CallStateObserver
- * to MultipointStatusManager so UI state reflects real platform observations.
+ * to MultipointStatusManager, separating paired, connected, and active-route states.
  */
 class AndroidMultipointRepository(
     context: Context,
@@ -14,19 +14,19 @@ class AndroidMultipointRepository(
     private val routeMonitor = AudioRouteMonitor(context)
     private val callObserver = CallStateObserver(context)
 
-    fun refreshObservedState() {
-        val paired = btObserver.getPairedDevices()
-        val route = routeMonitor.getCurrentAudioRoute()
-        val callActive = callObserver.isCallActive()
+    fun refreshObservedState(hasConnectPermission: Boolean = false) {
+        val btSnapshot = btObserver.inspect(hasConnectPermission)
+        val paired = btSnapshot.pairedDeviceNames
+        val route = routeMonitor.currentRouteLabel()
+        val callActive = callObserver.isCallOrRingtoneActive()
         val budsName = paired.firstOrNull { it.contains("Redmi", ignoreCase = true) }
-        val routeIsBt = route.contains("Bluetooth", ignoreCase = true) || route.contains("A2DP", ignoreCase = true)
 
         statusManager.updateObservedLink(
             earbudsName = budsName,
             pairedList = paired,
             activeRoute = route,
-            a2dpConnected = routeIsBt,
-            hfpConnected = callActive && routeIsBt,
+            a2dpConnected = btSnapshot.a2dpConnected,
+            hfpConnected = btSnapshot.hfpConnected,
             callActive = callActive,
             nativeMultipointVerified = CapabilityStatus.NOT_TESTED,
         )

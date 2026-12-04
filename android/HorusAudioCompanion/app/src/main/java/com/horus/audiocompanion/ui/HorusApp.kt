@@ -266,7 +266,16 @@ fun HorusApp(
                                 }, valueRange = 0f..12f)
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                                     Text("Adaptive DSP Rules (Non-AI)")
-                                    Switch(checked = adaptiveRules, onCheckedChange = { adaptiveRules = it })
+                                    Switch(checked = adaptiveRules, onCheckedChange = { enabled ->
+                                        adaptiveRules = enabled
+                                        val effectiveBands = if (enabled) {
+                                            HorusDspMath.computeRuleBasedAdaptiveBands(selectedPreset.bandsDb, AudioContentType.MUSIC, 0.5f)
+                                        } else {
+                                            selectedPreset.bandsDb
+                                        }
+                                        val (_, preamp) = HorusDspMath.computeSafePreampDb(effectiveBands, digitalGainDb)
+                                        pcmPlayer.updateParameters(effectiveBands, preamp, digitalGainDb)
+                                    })
                                 }
                                 HorusDspPreset.entries.forEach { preset ->
                                     FilterChip(
@@ -330,7 +339,7 @@ fun HorusApp(
                                 Text("Call Source: ${mpState.currentCallSource} | Media Source: ${mpState.currentMediaSource}")
                                 Text("Hardware Multipoint: ${mpState.nativeMultipointStatus.name}")
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { multipointRepo.refreshObservedState() }) { Text("Refresh Observed Link") }
+                                    Button(onClick = { multipointRepo.refreshObservedState(hasConnectPermission = hasBluetoothPermissions) }) { Text("Refresh Observed Link") }
                                     OutlinedButton(onClick = {
                                         context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                                     }) { Text("OS Bluetooth") }

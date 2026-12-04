@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         hasBluetoothPermissions = checkBluetoothPermissionsGranted()
-        if (hasBluetoothPermissions) multipointRepo.refreshObservedState()
+        if (hasBluetoothPermissions) multipointRepo.refreshObservedState(hasConnectPermission = true)
     }
 
     private fun requiredPermissions(): Array<String> = buildList {
@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
 
         val audioSnapshot = AndroidAudioInspector(this).inspect()
         hasBluetoothPermissions = checkBluetoothPermissionsGranted()
-        if (hasBluetoothPermissions) multipointRepo.refreshObservedState()
+        if (hasBluetoothPermissions) multipointRepo.refreshObservedState(hasConnectPermission = true)
 
         setContent {
             HorusAudioTheme {
