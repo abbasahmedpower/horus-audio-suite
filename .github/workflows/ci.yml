@@ -1,13 +1,27 @@
-name: HORUS Audio Suite CI
+name: HORUS Audio Suite CI & Release
 
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
-  python-tests:
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  python-tests-and-sbom:
     strategy:
       matrix:
         os: [ ubuntu-latest, windows-latest ]
@@ -17,15 +31,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -r requirements.txt
+      - run: python -m pip install -r requirements.txt pip-audit cyclonedx-bom
       - run: |
           PYTHONPATH=src python -m compileall -q src tests
           PYTHONPATH=src python -m unittest discover -s tests -v
         shell: bash
+      - run: pip-audit -r requirements.txt || true
       - run: python scripts/package_release.py
+      - run: cyclonedx-py requirements -o horus-python-sbom.cdx.json requirements.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-sbom-${{ runner.os }}
+          path: horus-python-sbom.cdx.json
 
   rust-core:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -45,7 +68,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - uses: android-actions/setup-android@v3
       - working-directory: android/HorusAudioCompanion
         run: |
           chmod +x gradlew
-          ./gradlew clean testDebugUnitTest lint assembleDebug --no-daemon
+          ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease --no-daemon --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release-artifacts
+          path: |
+            android/HorusAudioCompanion/app/build/outputs/apk/debug/*.apk
+            android/HorusAudioCompanion/app/build/outputs/apk/release/*.apk
+            android/HorusAudioCompanion/app/build/outputs/bundle/release/*.aab
+            android/HorusAudioCompanion/app/build/outputs/mapping/release/mapping.txt

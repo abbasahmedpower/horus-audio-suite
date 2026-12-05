@@ -8,12 +8,25 @@ Enforces reliability rules:
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
 
 if sys.platform == "win32":
     import winsound
+
+_STATIC_TOAST_PS = """
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+$t = [System.Security.SecurityElement]::Escape($env:HORUS_TOAST_TITLE)
+$m = [System.Security.SecurityElement]::Escape($env:HORUS_TOAST_MSG)
+$tpl = "<toast><visual><binding template='ToastText02'><text id='1'>$t</text><text id='2'>$m</text></binding></visual></toast>"
+$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+$xml.LoadXml($tpl)
+$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('HORUS.RedmiBuds4Lite.Lab').Show($toast)
+""".strip()
 
 
 class NotificationManager:
@@ -24,20 +37,13 @@ class NotificationManager:
     def send_toast(self, title: str, message: str) -> None:
         if not self.toast_enabled or sys.platform != "win32":
             return
-        safe_title = title.replace("'", "''").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        safe_msg = message.replace("'", "''").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        ps = f"""
-        [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-        [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
-        $tpl = '<toast><visual><binding template="ToastText02"><text id="1">{safe_title}</text><text id="2">{safe_msg}</text></binding></visual></toast>'
-        $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-        $xml.LoadXml($tpl)
-        $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
-        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('HORUS.RedmiBuds4Lite.Lab').Show($toast)
-        """
+        env = os.environ.copy()
+        env["HORUS_TOAST_TITLE"] = str(title)[:200]
+        env["HORUS_TOAST_MSG"] = str(message)[:400]
         threading.Thread(
             target=lambda: subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps],
+                ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", _STATIC_TOAST_PS],
+                env=env,
                 capture_output=True,
                 timeout=6,
             ),
