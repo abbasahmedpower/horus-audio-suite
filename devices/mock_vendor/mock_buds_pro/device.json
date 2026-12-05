@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0.0",
+  "pack_id": "mock_buds_pro",
+  "brand": "MockVendor",
+  "model": "Mock Buds Pro (SIMULATED TEST DEVICE)",
+  "model_number": "MOCK-001",
+  "protocol_version": "1.0.0",
+  "matching_rules": {
+    "name_substrings": ["Mock Buds Pro", "MOCK-001"],
+    "service_uuids": ["0000fff0-0000-1000-8000-00805f9b34fb"],
+    "manufacturer_ids": [65535]
+  },
+  "audio_defaults": {
+    "recommended_dsp_preset": "OPEN_FIT_BALANCED"
+  }
+}

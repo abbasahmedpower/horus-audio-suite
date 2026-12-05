@@ -96,9 +96,9 @@ object HorusDspMath {
     }
 
     fun peakingBiquad(freqHz: Double, gainDb: Double, q: Double = 1.41, sampleRate: Double = 48000.0): BiquadCoeffs {
-        require(freqHz.isFinite() && freqHz in 10.0..(sampleRate * 0.48)) { "Invalid frequency: $freqHz" }
+        require(freqHz.isFinite() && freqHz in 20.0..(sampleRate * 0.475)) { "Invalid frequency: $freqHz" }
         require(gainDb.isFinite() && gainDb in -24.0..24.0) { "Invalid gain: $gainDb" }
-        require(q.isFinite() && q in 0.1..20.0) { "Invalid Q: $q" }
+        require(q.isFinite() && q in 0.1..24.0) { "Invalid Q: $q" }
 
         val a = 10.0.pow(gainDb / 40.0)
         val w0 = 2.0 * PI * freqHz / sampleRate
@@ -189,6 +189,18 @@ object HorusDspMath {
             out[i] = out[i].coerceIn(MIN_EQ_BAND_DB, MAX_EQ_BAND_DB)
         }
         return out
+    }
+
+    /**
+     * Auto-Preamp / headroom compensation: -max(0f, maxPositiveGainDb).
+     */
+    fun computeAutoPreampDb(bandsDb: FloatArray): Float {
+        var maxPositive = 0.0f
+        for (g in bandsDb) {
+            require(g.isFinite()) { "EQ band gain must be finite" }
+            if (g > maxPositive) maxPositive = g
+        }
+        return -maxPositive
     }
 
     /**

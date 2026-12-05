@@ -1,0 +1,90 @@
+[
+  {
+    "name": "empty_payload",
+    "hex": "",
+    "expected_status": "INVALID_LENGTH",
+    "left": null,
+    "right": null,
+    "case": null
+  },
+  {
+    "name": "short_1_byte",
+    "hex": "00",
+    "expected_status": "INVALID_LENGTH",
+    "left": null,
+    "right": null,
+    "case": null
+  },
+  {
+    "name": "short_2_bytes",
+    "hex": "00 50",
+    "expected_status": "INVALID_LENGTH",
+    "left": null,
+    "right": null,
+    "case": null
+  },
+  {
+    "name": "discoverable_3_bytes",
+    "hex": "12 34 56",
+    "expected_status": "NO_BATTERY_TLV",
+    "left": null,
+    "right": null,
+    "case": null
+  },
+  {
+    "name": "redmi_real_sample_case_na",
+    "hex": "00 50 ca 1c 83 44 02 11 ad 34 46 50 7f",
+    "expected_status": "SUCCESS",
+    "left": { "level": 70, "charging": false },
+    "right": { "level": 80, "charging": false },
+    "case": { "level": null, "charging": false }
+  },
+  {
+    "name": "valid_charging_and_full",
+    "hex": "00 33 55 e4 28",
+    "expected_status": "SUCCESS",
+    "left": { "level": 85, "charging": false },
+    "right": { "level": 100, "charging": true },
+    "case": { "level": 40, "charging": false }
+  },
+  {
+    "name": "all_unknown_0x7f",
+    "hex": "00 33 7f 7f 7f",
+    "expected_status": "UNKNOWN_VALUE",
+    "left": { "level": null, "charging": false },
+    "right": { "level": null, "charging": false },
+    "case": { "level": null, "charging": false }
+  },
+  {
+    "name": "invalid_over_100_percent",
+    "hex": "00 33 70 70 70",
+    "expected_status": "UNKNOWN_VALUE",
+    "left": { "level": null, "charging": false },
+    "right": { "level": null, "charging": false },
+    "case": { "level": null, "charging": false }
+  },
+  {
+    "name": "truncated_ltv",
+    "hex": "00 53 50 50",
+    "expected_status": "TRUNCATED_PACKET",
+    "left": null,
+    "right": null,
+    "case": null
+  },
+  {
+    "name": "battery_tlv_too_long",
+    "hex": "00 43 50 50 50 50",
+    "expected_status": "INVALID_LENGTH",
+    "left": null,
+    "right": null,
+    "case": null
+  },
+  {
+    "name": "multi_battery_tlv_override",
+    "hex": "00 33 7f 7f 7f 33 50 50 50",
+    "expected_status": "SUCCESS",
+    "left": { "level": 80, "charging": false },
+    "right": { "level": 80, "charging": false },
+    "case": { "level": 80, "charging": false }
+  }
+]

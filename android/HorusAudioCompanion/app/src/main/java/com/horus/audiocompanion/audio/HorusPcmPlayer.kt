@@ -63,10 +63,14 @@ class SoftwarePcmProcessor(
     /** Precompute biquad coefficients ONLY when preset/gain changes (zero hot-path allocations). */
     @Synchronized
     fun updateFilters(bandsDb: FloatArray, preampDb: Float, digitalGainDb: Float) {
+        require(preampDb.isFinite() && digitalGainDb.isFinite()) { "Preamp and digital gain must be finite" }
+        require(bandsDb.size == 10) { "Expected 10 EQ bands" }
         for (i in 0 until 10) {
+            val clampedGain = bandsDb[i].also { require(it.isFinite()) { "EQ band $i gain must be finite" } }
+                .coerceIn(HorusDspMath.MIN_EQ_BAND_DB, HorusDspMath.MAX_EQ_BAND_DB)
             val c = HorusDspMath.peakingBiquad(
                 HorusDspMath.BAND_FREQUENCIES_HZ[i].toDouble(),
-                bandsDb[i].toDouble(),
+                clampedGain.toDouble(),
                 1.41,
                 sampleRate.toDouble(),
             )
@@ -89,8 +93,8 @@ class SoftwarePcmProcessor(
 
         var i = 0
         while (i + 1 < buffer.size) {
-            val rawL = buffer[i]
-            val rawR = buffer[i + 1]
+            val rawL = if (buffer[i].isFinite()) buffer[i] else 0f
+            val rawR = if (buffer[i + 1].isFinite()) buffer[i + 1] else 0f
             inPeak = max(inPeak, max(abs(rawL), abs(rawR)))
 
             if (bypass) {
@@ -116,8 +120,10 @@ class SoftwarePcmProcessor(
             val absMax = max(abs(l.toFloat()), abs(r.toFloat()))
             val coeff = if (absMax > envelope) attackCoeff else releaseCoeff
             envelope = (coeff * envelope + (1.0 - coeff) * absMax).toFloat()
+            // Instantaneous peak ceiling guard prevents sample-0 transient clipping before envelope settles
+            val effectivePeak = max(envelope, absMax)
 
-            val limGain = if (envelope > ceilingLinear) ceilingLinear / envelope else 1.0f
+            val limGain = if (effectivePeak > ceilingLinear) ceilingLinear / effectivePeak else 1.0f
             if (limGain < 1.0f) {
                 val gr = -20.0f * log10(max(limGain, 1e-6f))
                 maxGrDb = max(maxGrDb, gr)
@@ -193,8 +199,13 @@ class HorusPcmPlayer(private val sampleRate: Int = 48000) {
             .build()
 
         val sessionId = track.audioSessionId
+        try {
+            track.play()
+        } catch (t: Throwable) {
+            runCatching { track.release() }
+            throw t
+        }
         running = true
-        track.play()
 
         worker = thread(start = true, name = "HorusPcmAudioThread") {
             val framesPerBlock = 512
@@ -220,8 +231,9 @@ class HorusPcmPlayer(private val sampleRate: Int = 48000) {
                     track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
                 }
             } finally {
-                track.stop()
-                track.release()
+                running = false
+                runCatching { track.stop() }
+                runCatching { track.release() }
                 _metering.value = PcmMeteringSnapshot(isPlaying = false, audioSessionId = 0, dspMode = selectionMode)
             }
         }

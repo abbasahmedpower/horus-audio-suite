@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0.0",
+  "pack_id": "mock_buds_pro",
+  "capabilities": {
+    "simulated_battery_telemetry": {
+      "state": "SUPPORTED",
+      "evidence": {
+        "evidence_source": "MockVendor synthetic fixture (NOT a physical earbud)",
+        "test_result": "passed",
+        "confidence": "Simulated"
+      }
+    },
+    "native_touch_remapping": {
+      "state": "UNKNOWN",
+      "evidence": {
+        "evidence_source": "none"
+      }
+    }
+  }
+}

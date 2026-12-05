@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0.0",
+  "pack_id": "redmi_buds_4_lite",
+  "capabilities": {
+    "passive_fast_pair_battery": {
+      "state": "SUPPORTED",
+      "evidence": {
+        "evidence_source": "Live BLE 0xFE2C advertisement capture (sanitized_traffic_log.txt)",
+        "test_result": "passed",
+        "confidence": "High",
+        "platform_limitations": ["Case battery often reports 0x7F (unavailable) when lid is closed or buds are out"]
+      }
+    },
+    "case_battery_telemetry": {
+      "state": "EXPERIMENTAL",
+      "evidence": {
+        "evidence_source": "Live BLE 0xFE2C capture shows 0x7F when unavailable",
+        "test_result": "conditional",
+        "confidence": "Medium",
+        "platform_limitations": ["Reported only when case broadcasts non-0x7F byte"]
+      }
+    },
+    "app_local_pcm_dsp": {
+      "state": "SUPPORTED",
+      "evidence": {
+        "evidence_source": "SoftwarePcmProcessor + AudioTrack unit tests",
+        "test_result": "passed",
+        "confidence": "High",
+        "platform_limitations": ["Android non-root: applies to HORUS AudioTrack PCM only, not third-party apps"]
+      }
+    },
+    "host_touch_mediasession": {
+      "state": "SUPPORTED",
+      "evidence": {
+        "evidence_source": "Standard AVRCP/MediaSession events",
+        "test_result": "implemented",
+        "confidence": "Medium",
+        "platform_limitations": ["AVRCP does not distinguish Left vs Right earbud touch"]
+      }
+    },
+    "native_touch_remapping": {
+      "state": "UNKNOWN",
+      "evidence": {
+        "evidence_source": "No verified official Xiaomi GATT write specification",
+        "test_result": "not_run",
+        "confidence": "None",
+        "platform_limitations": ["Read-only policy blocks undocumented GATT writes"]
+      }
+    },
+    "native_multipoint": {
+      "state": "NOT_TESTED",
+      "evidence": {
+        "evidence_source": "Host-side multipoint orchestrator only; hardware dual-A2DP unverified",
+        "test_result": "not_run",
+        "confidence": "None",
+        "platform_limitations": ["Host-side switching != native earbud multipoint"]
+      }
+    },
+    "vendor_ota_update": {
+      "state": "UNSUPPORTED",
+      "evidence": {
+        "evidence_source": "No verified official public firmware binary or recovery path",
+        "test_result": "blocked_by_safety_policy",
+        "confidence": "High",
+        "platform_limitations": ["Virtual Firmware Lab only; physical flashing prohibited"]
+      }
+    }
+  }
+}

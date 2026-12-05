@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0.0",
+  "pack_id": "redmi_buds_4_lite",
+  "brand": "Xiaomi",
+  "model": "Redmi Buds 4 Lite",
+  "model_number": "M2231E1",
+  "hardware_revision": "M2231E1-generic",
+  "firmware_revision": "unknown_read_only",
+  "protocol_version": "1.0.0",
+  "matching_rules": {
+    "name_substrings": ["Redmi Buds 4 Lite", "M2231E1"],
+    "service_uuids": ["0000fe2c-0000-1000-8000-00805f9b34fb"],
+    "manufacturer_ids": []
+  },
+  "audio_defaults": {
+    "driver_mm": 12,
+    "documented_profiles": ["A2DP", "AVRCP", "HFP"],
+    "low_latency_activation": "Press and hold touch areas on BOTH earbuds simultaneously for 1.5s.",
+    "low_latency_deactivation": "Place both earbuds in the charging case and close the lid.",
+    "recommended_dsp_preset": "OPEN_FIT_BALANCED"
+  }
+}

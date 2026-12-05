@@ -22,8 +22,8 @@ class BluetoothConnectionObserver(context: Context) {
             return BluetoothProfileSnapshot(emptyList(), a2dpConnected = false, hfpConnected = false)
         }
         val paired = adapter.bondedDevices?.mapNotNull { it.name } ?: emptyList()
-        val a2dp = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED
-        val hfp = adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED
+        val a2dp = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED
+        val hfp = adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED
         return BluetoothProfileSnapshot(paired, a2dp, hfp)
     }
 }

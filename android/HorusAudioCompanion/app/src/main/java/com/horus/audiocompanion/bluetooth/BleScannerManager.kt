@@ -54,6 +54,53 @@ data class BleDeviceTelemetry(
     val fastPair: FastPairPayload?,
 )
 
+object BleScannerPolicy {
+    fun shouldThrottleScan(
+        recentScanStartsMs: ArrayDeque<Long>,
+        nowMs: Long,
+        windowMs: Long = 30_000L,
+        maxAllowedInWindow: Int = 4,
+    ): Boolean {
+        while (recentScanStartsMs.isNotEmpty() && (nowMs - recentScanStartsMs.first()) > windowMs) {
+            recentScanStartsMs.removeFirst()
+        }
+        return recentScanStartsMs.size >= maxAllowedInWindow
+    }
+
+    fun evictOldestIfFull(
+        devices: MutableMap<String, BleDeviceTelemetry>,
+        incomingAddress: String,
+        maxTrackedDevices: Int = 50,
+    ): String? {
+        if (devices.size >= maxTrackedDevices && !devices.containsKey(incomingAddress)) {
+            val oldestKey = devices.entries.minByOrNull { it.value.lastAdvertisementElapsedMs }?.key
+            if (oldestKey != null) {
+                devices.remove(oldestKey)
+                return oldestKey
+            }
+        }
+        return null
+    }
+
+    fun computeEmaRssi(prevSmoothed: Float?, newRssi: Int, alpha: Float = 0.3f): Float {
+        return if (prevSmoothed != null) {
+            alpha * newRssi + (1f - alpha) * prevSmoothed
+        } else {
+            newRssi.toFloat()
+        }
+    }
+
+    fun computeBatteryFreshness(
+        batteryTsElapsedMs: Long?,
+        nowElapsedMs: Long,
+        staleThresholdMs: Long,
+    ): BatteryFreshnessStatus = when {
+        batteryTsElapsedMs == null -> BatteryFreshnessStatus.UNAVAILABLE
+        (nowElapsedMs - batteryTsElapsedMs) > staleThresholdMs -> BatteryFreshnessStatus.STALE
+        else -> BatteryFreshnessStatus.FRESH
+    }
+}
+
 /**
  * Thread-safe passive BLE scanner with:
  * - Android 5-scans/30s throttle guard
@@ -148,28 +195,20 @@ class BleScannerManager(private val context: Context) {
             scope.launch {
                 stateMutex.withLock {
                     val current = _devices.value.toMutableMap()
-                    if (current.size >= maxTrackedDevices && !current.containsKey(addr)) {
-                        val oldestKey = current.entries.minByOrNull { it.value.lastAdvertisementElapsedMs }?.key
-                        if (oldestKey != null) current.remove(oldestKey)
-                    }
+                    BleScannerPolicy.evictOldestIfFull(current, addr, maxTrackedDevices)
 
                     val prev = current[addr]
-                    val alpha = 0.3f
-                    val smoothed = if (prev != null) {
-                        alpha * result.rssi + (1f - alpha) * prev.smoothedRssiDbm
-                    } else {
-                        result.rssi.toFloat()
-                    }
+                    val smoothed = BleScannerPolicy.computeEmaRssi(prev?.smoothedRssiDbm, result.rssi)
 
                     val hasValidBattery = decoded?.status == FastPairParseStatus.SUCCESS &&
                         (decoded.left?.isAvailable == true || decoded.right?.isAvailable == true)
 
                     val batteryTs = if (hasValidBattery) nowElapsed else prev?.lastBatteryUpdateElapsedMs
-                    val freshness = when {
-                        batteryTs == null -> BatteryFreshnessStatus.UNAVAILABLE
-                        (nowElapsed - batteryTs) > batteryStaleThresholdMs() -> BatteryFreshnessStatus.STALE
-                        else -> BatteryFreshnessStatus.FRESH
-                    }
+                    val freshness = BleScannerPolicy.computeBatteryFreshness(
+                        batteryTs,
+                        nowElapsed,
+                        batteryStaleThresholdMs(),
+                    )
 
                     current[addr] = BleDeviceTelemetry(
                         address = addr,
@@ -214,10 +253,7 @@ class BleScannerManager(private val context: Context) {
 
         // Android 5-scans-per-30-seconds throttle guard
         val now = SystemClock.elapsedRealtime()
-        while (recentScanStartsMs.isNotEmpty() && (now - recentScanStartsMs.first()) > 30_000L) {
-            recentScanStartsMs.removeFirst()
-        }
-        if (recentScanStartsMs.size >= 4) {
+        if (BleScannerPolicy.shouldThrottleScan(recentScanStartsMs, now)) {
             _scanError.value = "BLE scan throttled to protect Android 5-per-30s quota; retry shortly."
             return
         }

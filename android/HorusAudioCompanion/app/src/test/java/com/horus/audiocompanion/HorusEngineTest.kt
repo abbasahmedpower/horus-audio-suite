@@ -90,7 +90,7 @@ class HorusEngineTest {
         assertFalse(rb.write(ByteArray(8), 16))
         assertFalse(rb.write(ByteArray(32), 17))
         assertTrue(rb.write(ByteArray(16) { 7 }, 15))
-        assertEquals(-1, rb.read(ByteArray(4)))
+        assertEquals(LockFreeAudioRingBuffer.READ_BUFFER_TOO_SMALL, rb.read(ByteArray(4)))
         val out = ByteArray(16)
         assertEquals(15, rb.read(out))
 
@@ -115,5 +115,44 @@ class HorusEngineTest {
         val est = bp.estimate(12 * 60_000L)
         assertEquals("MEDIUM", est.confidence)
         assertTrue(est.text.startsWith("Est."))
+    }
+
+    @Test
+    fun dspMathBiquadStabilityRejectsNonFiniteAndComputesAutoPreamp() {
+        for (sr in listOf(44100.0, 48000.0, 96000.0)) {
+            val cLow = HorusDspMath.peakingBiquad(20.0, 12.0, q = 0.1, sampleRate = sr)
+            val cHigh = HorusDspMath.peakingBiquad(sr * 0.475, -24.0, q = 24.0, sampleRate = sr)
+            assertTrue(cLow.b0.isFinite() && cLow.a1.isFinite() && cLow.a2.isFinite())
+            assertTrue(cHigh.b0.isFinite() && cHigh.a1.isFinite() && cHigh.a2.isFinite())
+        }
+
+        assertTrue(
+            runCatching { HorusDspMath.peakingBiquad(Double.NaN, 3.0, 1.41, 48000.0) }
+                .exceptionOrNull() is IllegalArgumentException,
+        )
+        assertTrue(
+            runCatching { HorusDspMath.peakingBiquad(1000.0, Double.POSITIVE_INFINITY, 1.41, 48000.0) }
+                .exceptionOrNull() is IllegalArgumentException,
+        )
+        assertTrue(
+            runCatching { HorusDspMath.peakingBiquad(1000.0, 3.0, Double.NaN, 48000.0) }
+                .exceptionOrNull() is IllegalArgumentException,
+        )
+        assertTrue(
+            runCatching { HorusDspMath.peakingBiquad(23500.0, 3.0, 1.41, 48000.0) }
+                .exceptionOrNull() is IllegalArgumentException,
+        )
+        assertTrue(
+            runCatching { HorusDspMath.peakingBiquad(1000.0, 3.0, 25.0, 48000.0) }
+                .exceptionOrNull() is IllegalArgumentException,
+        )
+
+        assertEquals(-3.0f, HorusDspMath.computeAutoPreampDb(HorusDspPreset.GAMING_FPS.bandsDb), 1e-4f)
+        assertEquals(0.0f, HorusDspMath.computeAutoPreampDb(FloatArray(10) { -2.0f }), 1e-4f)
+        assertTrue(
+            runCatching {
+                HorusDspMath.computeAutoPreampDb(floatArrayOf(0f, Float.NaN, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f))
+            }.exceptionOrNull() is IllegalArgumentException,
+        )
     }
 }

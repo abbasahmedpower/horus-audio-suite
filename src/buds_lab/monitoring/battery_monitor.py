@@ -60,12 +60,12 @@ def decode_battery_byte(byte_val: int) -> BatterySlot:
 
 def decode_fast_pair(data: bytes) -> FastPairPacket:
     raw_hex = data.hex(" ")
-    if not data:
+    if len(data) < 3:
         return FastPairPacket(
             raw_hex=raw_hex,
-            mode="Empty",
+            mode="Empty" if not data else "Malformed",
             status=FastPairParseStatus.INVALID_LENGTH,
-            error_reason="Zero-length payload",
+            error_reason=f"Payload length {len(data)} < 3 bytes",
         )
     if len(data) == 3:
         return FastPairPacket(
@@ -82,7 +82,6 @@ def decode_fast_pair(data: bytes) -> FastPairPacket:
         flags=data[0] & 0x0F,
     )
     found_battery = False
-    has_unknown_only = False
     idx = 1
     while idx < len(data):
         header = data[idx]
@@ -103,6 +102,11 @@ def decode_fast_pair(data: bytes) -> FastPairPacket:
         elif ftype == 0x1:
             pkt.salt = val.hex(" ")
         elif ftype in (0x3, 0x4):
+            if len(val) > 3:
+                pkt.status = FastPairParseStatus.INVALID_LENGTH
+                pkt.error_reason = f"Battery LTV length {len(val)} > 3 bytes"
+                pkt.left = pkt.right = pkt.case = None
+                return pkt
             found_battery = True
             pkt.show_battery_ui = ftype == 0x3
             if len(val) >= 1:
@@ -111,15 +115,13 @@ def decode_fast_pair(data: bytes) -> FastPairPacket:
                 pkt.right = decode_battery_byte(val[1])
             if len(val) >= 3:
                 pkt.case = decode_battery_byte(val[2])
-            if all(s is None or not s.is_available for s in (pkt.left, pkt.right, pkt.case)):
-                has_unknown_only = True
 
     if not found_battery:
         pkt.status = FastPairParseStatus.NO_BATTERY_TLV
-    elif has_unknown_only:
-        pkt.status = FastPairParseStatus.UNKNOWN_VALUE
-    else:
+    elif any(s is not None and s.is_available for s in (pkt.left, pkt.right, pkt.case)):
         pkt.status = FastPairParseStatus.SUCCESS
+    else:
+        pkt.status = FastPairParseStatus.UNKNOWN_VALUE
     return pkt
 
 

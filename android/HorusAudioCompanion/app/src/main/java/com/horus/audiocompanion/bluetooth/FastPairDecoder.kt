@@ -40,8 +40,13 @@ object FastPairDecoder {
 
     fun decode(data: ByteArray): FastPairPayload {
         val hex = data.joinToString(" ") { "%02x".format(it) }
-        if (data.isEmpty()) {
-            return FastPairPayload(rawHex = hex, mode = "Empty", status = FastPairParseStatus.INVALID_LENGTH, errorReason = "Zero-length payload")
+        if (data.size < 3) {
+            return FastPairPayload(
+                rawHex = hex,
+                mode = if (data.isEmpty()) "Empty" else "Malformed",
+                status = FastPairParseStatus.INVALID_LENGTH,
+                errorReason = "Payload length ${data.size} < 3 bytes",
+            )
         }
         if (data.size == 3) {
             return FastPairPayload(rawHex = hex, mode = "Discoverable", status = FastPairParseStatus.NO_BATTERY_TLV)
@@ -71,6 +76,14 @@ object FastPairDecoder {
             idx += length
 
             if (ftype == 0x3 || ftype == 0x4) {
+                if (slice.size > 3) {
+                    return FastPairPayload(
+                        rawHex = hex,
+                        mode = "Not-Discoverable (LTV)",
+                        status = FastPairParseStatus.INVALID_LENGTH,
+                        errorReason = "Battery LTV length ${slice.size} > 3 bytes",
+                    )
+                }
                 foundBatteryTlv = true
                 if (slice.isNotEmpty()) left = decodeBatteryByte(slice[0].toInt())
                 if (slice.size >= 2) right = decodeBatteryByte(slice[1].toInt())
