@@ -20,6 +20,7 @@ from typing import Any
 
 
 SCHEMA_VERSION = "1.0.0"
+MAX_PACK_JSON_BYTES = 256 * 1024
 
 
 class SdkCapabilityState(str, Enum):
@@ -257,10 +258,32 @@ class GenericUnknownProtocolAdapter(EarbudDeviceAdapter):
 
 
 class DeviceAdapterRegistry:
-    """Discovers and registers device packs from a directory without modifying Core."""
+    """Discovers and registers device packs safely without modifying Core.
 
-    def __init__(self) -> None:
+    Security:
+    - Declarative JSON packs only by default (`allow_code_adapters=False`).
+    - Rejects path traversal, symlinks escaping `pack_dir`, oversized files (>256 KiB),
+      and duplicate `pack_id` registrations.
+    """
+
+    def __init__(self, allow_code_adapters: bool = False) -> None:
         self._factories: dict[str, tuple[DeviceProfile, type[EarbudDeviceAdapter]]] = {}
+        self.allow_code_adapters = allow_code_adapters
+
+    @staticmethod
+    def _safe_read_json(pack_root: Path, candidate: Path) -> dict[str, Any]:
+        resolved_root = pack_root.resolve()
+        resolved_file = candidate.resolve()
+        try:
+            resolved_file.relative_to(resolved_root)
+        except ValueError as exc:
+            raise ProfileValidationError(f"Path traversal blocked: {candidate}") from exc
+        if resolved_file.stat().st_size > MAX_PACK_JSON_BYTES:
+            raise ProfileValidationError(f"Pack file exceeds {MAX_PACK_JSON_BYTES} bytes: {candidate.name}")
+        data = json.loads(resolved_file.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ProfileValidationError(f"Expected JSON object in {candidate.name}")
+        return data
 
     def register_pack_dir(self, pack_dir: Path) -> DeviceProfile:
         device_file = pack_dir / "device.json"
@@ -268,15 +291,23 @@ class DeviceAdapterRegistry:
         if not device_file.exists():
             raise ProfileValidationError(f"Missing device.json in {pack_dir}")
 
-        device_data = json.loads(device_file.read_text(encoding="utf-8"))
-        caps_data = json.loads(caps_file.read_text(encoding="utf-8")) if caps_file.exists() else {}
+        device_data = self._safe_read_json(pack_dir, device_file)
+        caps_data = self._safe_read_json(pack_dir, caps_file) if caps_file.exists() else {}
         profile = validate_device_profile(device_data, caps_data, pack_dir=pack_dir)
+
+        if profile.pack_id in self._factories:
+            raise ProfileValidationError(f"Duplicate pack_id '{profile.pack_id}'")
 
         adapter_cls: type[EarbudDeviceAdapter] = SimpleProfileAdapter
         adapter_py = pack_dir / "protocol" / "adapter.py"
-        if adapter_py.exists():
+        if self.allow_code_adapters and adapter_py.exists():
+            resolved_py = adapter_py.resolve()
+            try:
+                resolved_py.relative_to(pack_dir.resolve())
+            except ValueError as exc:
+                raise ProfileValidationError(f"Adapter path traversal blocked: {adapter_py}") from exc
             mod_name = f"horus_pack_{profile.pack_id.replace('-', '_')}"
-            spec = importlib.util.spec_from_file_location(mod_name, adapter_py)
+            spec = importlib.util.spec_from_file_location(mod_name, resolved_py)
             if spec and spec.loader:
                 mod = importlib.util.module_from_spec(spec)
                 sys.modules[mod_name] = mod

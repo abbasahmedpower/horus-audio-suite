@@ -263,8 +263,9 @@ class HorusDspEngine(private var audioSessionId: Int = 0) {
         if (audioSessionId > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 // Reuse existing DynamicsProcessing instance on the same session to avoid audible pops
-                val dp = if (dynamicsProcessing != null && activeSessionId == audioSessionId) {
-                    dynamicsProcessing!!
+                val existingDp = dynamicsProcessing
+                val dp = if (existingDp != null && activeSessionId == audioSessionId) {
+                    existingDp
                 } else {
                     release()
                     val config = DynamicsProcessing.Config.Builder(

@@ -36,7 +36,9 @@ data class AuthoritativeBatterySnapshot(
  */
 class AuthoritativeDeviceRepository(private val context: Context) {
     companion object {
+        const val CURRENT_SCHEMA_VERSION = 2
         private const val PREFS = "horus_authoritative_state"
+        private const val K_SCHEMA = "schema_version"
         private const val K_ADDR = "dev_addr"
         private const val K_NAME = "dev_name"
         private const val K_MODEL = "dev_model"
@@ -61,24 +63,43 @@ class AuthoritativeDeviceRepository(private val context: Context) {
     private val _snapshot = MutableStateFlow(loadPersisted())
     val snapshot: StateFlow<AuthoritativeBatterySnapshot> = _snapshot.asStateFlow()
 
+    private fun <T : Enum<T>> safeParseEnum(
+        key: String,
+        defaultValue: T,
+        values: Array<T>,
+    ): Pair<T, Boolean> {
+        val raw = prefs.getString(key, null) ?: return defaultValue to true
+        val matched = values.firstOrNull { it.name == raw }
+        return if (matched != null) {
+            matched to false
+        } else {
+            defaultValue to true
+        }
+    }
+
     private fun loadPersisted(): AuthoritativeBatterySnapshot {
+        val storedSchema = prefs.getInt(K_SCHEMA, 1)
         val left = if (prefs.contains(K_LEFT)) prefs.getInt(K_LEFT, -1).takeIf { it in 0..100 } else null
         val right = if (prefs.contains(K_RIGHT)) prefs.getInt(K_RIGHT, -1).takeIf { it in 0..100 } else null
         val caseVal = if (prefs.contains(K_CASE)) prefs.getInt(K_CASE, -1).takeIf { it in 0..100 } else null
         val ts = if (prefs.contains(K_TS)) prefs.getLong(K_TS, 0L).takeIf { it > 0L } else null
         val refreshTs = if (prefs.contains(K_REFRESH_TS)) prefs.getLong(K_REFRESH_TS, 0L).takeIf { it > 0L } else null
-        val conf = runCatching {
-            IdentityConfidence.valueOf(prefs.getString(K_CONF, IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE.name)!!)
-        }.getOrDefault(IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE)
-        val conn = runCatching {
-            HorusConnectionState.valueOf(prefs.getString(K_CONN, HorusConnectionState.DISCONNECTED.name)!!)
-        }.getOrDefault(HorusConnectionState.DISCONNECTED)
-        val mon = runCatching {
-            MonitoringStatus.valueOf(prefs.getString(K_MON, MonitoringStatus.MONITORING_STOPPED.name)!!)
-        }.getOrDefault(MonitoringStatus.MONITORING_STOPPED)
-        val fresh = runCatching {
-            BatteryFreshnessStatus.valueOf(prefs.getString(K_FRESH, BatteryFreshnessStatus.UNAVAILABLE.name)!!)
-        }.getOrDefault(BatteryFreshnessStatus.UNAVAILABLE)
+
+        val (conf, confRecovered) = safeParseEnum(K_CONF, IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE, IdentityConfidence.entries.toTypedArray())
+        val (conn, connRecovered) = safeParseEnum(K_CONN, HorusConnectionState.DISCONNECTED, HorusConnectionState.entries.toTypedArray())
+        val (mon, monRecovered) = safeParseEnum(K_MON, MonitoringStatus.MONITORING_STOPPED, MonitoringStatus.entries.toTypedArray())
+        val (fresh, freshRecovered) = safeParseEnum(K_FRESH, BatteryFreshnessStatus.UNAVAILABLE, BatteryFreshnessStatus.entries.toTypedArray())
+
+        // Persist recovered defaults or migrated schema cleanly without crashing
+        if (storedSchema < CURRENT_SCHEMA_VERSION || confRecovered || connRecovered || monRecovered || freshRecovered) {
+            prefs.edit()
+                .putInt(K_SCHEMA, CURRENT_SCHEMA_VERSION)
+                .putString(K_CONF, conf.name)
+                .putString(K_CONN, conn.name)
+                .putString(K_MON, mon.name)
+                .putString(K_FRESH, fresh.name)
+                .apply()
+        }
 
         return AuthoritativeBatterySnapshot(
             deviceAddress = prefs.getString(K_ADDR, null),
@@ -107,6 +128,7 @@ class AuthoritativeDeviceRepository(private val context: Context) {
         val next = transform(_snapshot.value)
         _snapshot.value = next
         val ed = prefs.edit()
+            .putInt(K_SCHEMA, CURRENT_SCHEMA_VERSION)
             .putString(K_ADDR, next.deviceAddress)
             .putString(K_NAME, next.deviceName)
             .putString(K_MODEL, next.modelNumber)

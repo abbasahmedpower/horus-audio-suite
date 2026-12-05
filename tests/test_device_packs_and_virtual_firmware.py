@@ -18,7 +18,7 @@ from create_device_pack import create_device_pack
 class TestDevicePacksAndVirtualFirmware(unittest.TestCase):
     def test_registry_discovers_redmi_and_mock_without_core_changes(self) -> None:
         devices_root = Path(__file__).resolve().parents[1] / "devices"
-        reg = DeviceAdapterRegistry()
+        reg = DeviceAdapterRegistry(allow_code_adapters=True)
         profiles = reg.discover_packs(devices_root)
         pack_ids = {p.pack_id for p in profiles}
         self.assertIn("redmi_buds_4_lite", pack_ids)
