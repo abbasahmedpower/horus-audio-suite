@@ -16,6 +16,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -154,5 +159,56 @@ class HorusEngineTest {
                 HorusDspMath.computeAutoPreampDb(floatArrayOf(0f, Float.NaN, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f))
             }.exceptionOrNull() is IllegalArgumentException,
         )
+    }
+
+    @Test
+    fun twoThreadProducerConsumerMaintainsOrderAndAccountingUnderWraparound() {
+        val rb = LockFreeAudioRingBuffer(capacity = 16, frameSizeBytes = 16)
+        val totalFrames = 5000
+        val produced = AtomicInteger(0)
+        val consumed = AtomicInteger(0)
+        val orderError = AtomicBoolean(false)
+        val producerDone = AtomicBoolean(false)
+        val latch = CountDownLatch(2)
+
+        val producer = Thread {
+            val buf = ByteArray(16)
+            for (seq in 1..totalFrames) {
+                ByteBuffer.wrap(buf).putInt(0, seq)
+                if (rb.write(buf, 16, seq.toLong())) {
+                    produced.incrementAndGet()
+                }
+                if (seq % 64 == 0) Thread.yield()
+            }
+            producerDone.set(true)
+            latch.countDown()
+        }
+
+        val consumer = Thread {
+            val out = ByteArray(16)
+            val ts = LongArray(1)
+            var lastSeq = 0
+            while (!producerDone.get() || consumed.get() < produced.get()) {
+                val n = rb.read(out, ts)
+                if (n == 16) {
+                    val seq = ByteBuffer.wrap(out).getInt(0)
+                    if (seq <= lastSeq || ts[0] != seq.toLong()) {
+                        orderError.set(true)
+                    }
+                    lastSeq = seq
+                    consumed.incrementAndGet()
+                } else {
+                    Thread.yield()
+                }
+            }
+            latch.countDown()
+        }
+
+        producer.start()
+        consumer.start()
+        assertTrue(latch.await(10, TimeUnit.SECONDS))
+        assertFalse("Sequence order corrupted in two-thread SPSC ring buffer", orderError.get())
+        assertEquals(produced.get(), consumed.get())
+        assertEquals(totalFrames.toLong(), produced.get().toLong() + rb.droppedFrameCount())
     }
 }

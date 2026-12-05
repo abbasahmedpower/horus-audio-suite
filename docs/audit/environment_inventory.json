@@ -1,0 +1,24 @@
+{
+  "host_os": "Microsoft Windows 10 Pro 10.0.19045 64-bit",
+  "python_version": "3.14.7",
+  "python_packages": {
+    "bleak": true,
+    "rich": true,
+    "numpy": true,
+    "tkinter": true,
+    "PySide6": false,
+    "PyQt6": false,
+    "PyInstaller": false,
+    "scipy": false
+  },
+  "java_version": "20.0.1",
+  "android_sdk_configured": true,
+  "adb_present": false,
+  "rust_toolchain_status": "BLOCKED (missing manifest in stable-x86_64-pc-windows-msvc)",
+  "packagers_present": {
+    "iscc": false,
+    "wix": false,
+    "dpkg_deb": false,
+    "rpmbuild": false
+  }
+}
