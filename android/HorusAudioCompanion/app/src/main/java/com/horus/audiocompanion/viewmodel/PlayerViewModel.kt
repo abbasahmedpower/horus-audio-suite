@@ -8,6 +8,7 @@ import com.horus.audiocompanion.audio.AcousticLocatorUiState
 import com.horus.audiocompanion.audio.HorusDspPreset
 import com.horus.audiocompanion.audio.HorusMusicPlayer
 import com.horus.audiocompanion.audio.LocatorChannel
+import com.horus.audiocompanion.audio.LocatorMode
 import com.horus.audiocompanion.audio.MusicPlayerUiState
 import com.horus.audiocompanion.audio.SoundProfile
 import com.horus.audiocompanion.data.HorusPreferencesRepository
@@ -126,7 +127,36 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun resetEqToFlat() {
+        musicPlayer.resetEqToFlat()
+        val snapshot = musicPlayer.state.value.customBandsDb.copyOf()
+        viewModelScope.launch {
+            prefs.setSoundProfile(SoundProfile.CUSTOM.name)
+            prefs.setCustomEqBands(snapshot)
+        }
+    }
+
+    fun undoEqChange() {
+        musicPlayer.undoEqChange()
+        val s = musicPlayer.state.value
+        viewModelScope.launch {
+            prefs.setSoundProfile(s.activeProfile.name)
+            prefs.setCustomEqBands(s.customBandsDb.copyOf())
+        }
+    }
+
+    fun restoreLastSavedPreset() {
+        viewModelScope.launch {
+            val savedProfile = prefs.soundProfileName.first()?.let { name ->
+                runCatching { SoundProfile.valueOf(name) }.getOrNull()
+            } ?: SoundProfile.BALANCED
+            val savedBands = prefs.customEqBands.first() ?: HorusDspPreset.OPEN_FIT_BALANCED.bandsDb
+            musicPlayer.restorePreferences(savedProfile, savedBands)
+        }
+    }
+
     fun selectLocatorChannel(channel: LocatorChannel) = locator.selectChannel(channel)
+    fun selectLocatorMode(mode: LocatorMode) = locator.selectMode(mode)
     fun refreshLocatorRoute() = locator.refreshRoute()
     fun startLocator(userConsented: Boolean) = locator.start(userConsented)
     fun stopLocator() = locator.stop()

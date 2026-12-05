@@ -53,6 +53,7 @@ data class MusicPlayerUiState(
     val activeProfile: SoundProfile = SoundProfile.BALANCED,
     val abCompareOriginal: Boolean = false,
     val customBandsDb: FloatArray = HorusDspPreset.OPEN_FIT_BALANCED.bandsDb.copyOf(),
+    val canUndoEq: Boolean = false,
     val maxBoostEnabled: Boolean = false,
     val maxBoostPercent: Int = 0,
     val maxBoostGainDb: Float = 0.0f,
@@ -134,6 +135,7 @@ class HorusMusicPlayer(private val context: Context) {
 
     private val processor = SoftwarePcmProcessor(sampleRate = 48000, limiterCeilingDb = -1.0f)
     private val focusController = PlaybackFocusController()
+    private val eqUndoStack = ArrayDeque<Pair<SoundProfile, FloatArray>>()
 
     private val sessionGen = AtomicLong(0L)
     @Volatile private var activeCancelFlag: AtomicBoolean? = null
@@ -229,10 +231,44 @@ class HorusMusicPlayer(private val context: Context) {
     fun updateCustomBand(index: Int, gainDb: Float) {
         val next = _state.value.customBandsDb.copyOf()
         if (index in next.indices && gainDb.isFinite()) {
+            pushEqUndoSnapshot()
             next[index] = gainDb.coerceIn(HorusDspMath.MIN_EQ_BAND_DB, HorusDspMath.MAX_EQ_BAND_DB)
-            _state.value = _state.value.copy(customBandsDb = next, activeProfile = SoundProfile.CUSTOM, abCompareOriginal = false)
+            _state.value = _state.value.copy(
+                customBandsDb = next,
+                activeProfile = SoundProfile.CUSTOM,
+                abCompareOriginal = false,
+                canUndoEq = eqUndoStack.isNotEmpty(),
+            )
             applyActiveDsp()
         }
+    }
+
+    fun resetEqToFlat() {
+        pushEqUndoSnapshot()
+        _state.value = _state.value.copy(
+            customBandsDb = FloatArray(10) { 0f },
+            activeProfile = SoundProfile.CUSTOM,
+            abCompareOriginal = false,
+            canUndoEq = eqUndoStack.isNotEmpty(),
+        )
+        applyActiveDsp()
+    }
+
+    fun undoEqChange() {
+        val prev = eqUndoStack.removeLastOrNull() ?: return
+        _state.value = _state.value.copy(
+            activeProfile = prev.first,
+            customBandsDb = prev.second,
+            abCompareOriginal = prev.first.isBypass,
+            canUndoEq = eqUndoStack.isNotEmpty(),
+        )
+        applyActiveDsp()
+    }
+
+    private fun pushEqUndoSnapshot() {
+        val cur = _state.value
+        if (eqUndoStack.size >= 20) eqUndoStack.removeFirst()
+        eqUndoStack.addLast(cur.activeProfile to cur.customBandsDb.copyOf())
     }
 
     fun setMaxBoost(enabled: Boolean, percent: Int) {

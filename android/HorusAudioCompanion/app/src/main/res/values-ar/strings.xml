@@ -126,4 +126,8 @@
     <string name="queue_section_title">قائمة التشغيل (%1$d)</string>
     <string name="device_library_section_title">مكتبة الصوت المحلية (%1$d)</string>
     <string name="no_library_tracks_found">لم يتم العثور على ملفات موسيقى في وحدة التخزين.</string>
+    <string name="eq_reset_flat">تصفير (Flat)</string>
+    <string name="eq_undo">تراجع</string>
+    <string name="eq_restore_saved">استعادة</string>
+    <string name="video_player_short">فيديو</string>
 </resources>

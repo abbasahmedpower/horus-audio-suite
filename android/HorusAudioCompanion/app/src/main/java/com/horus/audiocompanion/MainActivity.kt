@@ -19,6 +19,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horus.audiocompanion.data.LocalAudioLibraryFilter
+import com.horus.audiocompanion.media.video.HorusVideoPlayerScreen
+import com.horus.audiocompanion.media.video.SrtVttSubtitleParser
+import com.horus.audiocompanion.media.video.SubtitleCue
 import com.horus.audiocompanion.service.HorusAudioService
 import com.horus.audiocompanion.service.QuickBoostOverlayService
 import com.horus.audiocompanion.ui.HorusApp
@@ -42,7 +45,33 @@ class MainActivity : ComponentActivity() {
 
     private var hasBluetoothPermissions by mutableStateOf(false)
     private var showQuickBoost by mutableStateOf(true)
+    private var showVideoPlayer by mutableStateOf(false)
+    private var selectedVideoUri by mutableStateOf<Uri?>(null)
+    private var videoSubtitleCues by mutableStateOf<List<SubtitleCue>>(emptyList())
     private var pendingBenchmarkJson: String? = null
+
+    private val safVideoLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            selectedVideoUri = uri
+            showVideoPlayer = true
+        }
+    }
+
+    private val safSubtitleLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val text = runCatching {
+                contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull().orEmpty()
+            videoSubtitleCues = SrtVttSubtitleParser.parse(text)
+        }
+    }
 
     private val safMusicLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
@@ -150,7 +179,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             HorusAudioTheme {
                 val quickBoostState by maxBoostVm.state.collectAsStateWithLifecycle()
-                if (showQuickBoost) {
+                if (showVideoPlayer) {
+                    HorusVideoPlayerScreen(
+                        videoUri = selectedVideoUri,
+                        subtitleCues = videoSubtitleCues,
+                        systemVolumePercent = quickBoostState.systemSoundPercent,
+                        onSystemVolumeChange = maxBoostVm::setSystemSoundPercent,
+                        onPickVideo = { safVideoLauncher.launch(arrayOf("video/*")) },
+                        onPickSubtitle = { safSubtitleLauncher.launch(arrayOf("*/*")) },
+                        onBack = { showVideoPlayer = false },
+                    )
+                } else if (showQuickBoost) {
                     QuickBoostScreen(
                         state = quickBoostState,
                         onToggleVolumeBoost = maxBoostVm::setVolumeBoostEnabled,
@@ -191,6 +230,7 @@ class MainActivity : ComponentActivity() {
                             audioPermissionLauncher.launch(LocalAudioLibraryFilter.requiredAudioPermission())
                         },
                         onOpenQuickBoost = { showQuickBoost = true },
+                        onOpenVideoPlayer = { showVideoPlayer = true },
                         onImportMusic = { safMusicLauncher.launch(arrayOf("audio/*")) },
                         onExportBenchmarkSaf = { json ->
                             pendingBenchmarkJson = json

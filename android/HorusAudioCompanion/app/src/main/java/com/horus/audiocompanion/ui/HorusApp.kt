@@ -37,6 +37,7 @@ fun HorusApp(
     onRequestPermissions: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onOpenQuickBoost: () -> Unit,
+    onOpenVideoPlayer: () -> Unit,
     onImportMusic: () -> Unit,
     onExportBenchmarkSaf: (String) -> Unit,
 ) {
@@ -62,6 +63,11 @@ fun HorusApp(
                     }
                 },
                 actions = {
+                    TextButton(onClick = onOpenVideoPlayer) {
+                        Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.video_player_short))
+                    }
                     TextButton(onClick = onOpenQuickBoost) {
                         Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -122,6 +128,9 @@ fun HorusApp(
                         onSelectProfile = playerVm::selectSoundProfile,
                         onToggleAbOriginal = playerVm::toggleAbOriginal,
                         onUpdateCustomBand = playerVm::updateCustomBand,
+                        onResetToFlat = playerVm::resetEqToFlat,
+                        onUndoEq = playerVm::undoEqChange,
+                        onRestoreSaved = playerVm::restoreLastSavedPreset,
                     )
                     HorusSection.PLAYER -> PlayerScreen(
                         playerState = playerState,
@@ -141,6 +150,7 @@ fun HorusApp(
                     )
                     HorusSection.FIND_BUDS -> FindMyBudsScreen(
                         locatorState = locatorState,
+                        onSelectMode = playerVm::selectLocatorMode,
                         onSelectChannel = playerVm::selectLocatorChannel,
                         onRefreshRoute = { playerVm.refreshLocatorRoute() },
                         onStart = playerVm::startLocator,

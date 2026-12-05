@@ -24,6 +24,9 @@
     <!-- Optional Quick Boost floating overlay (disabled by default; user opt-in in Settings) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Experimental Transparency Monitor (requested strictly in-context when enabled) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <application

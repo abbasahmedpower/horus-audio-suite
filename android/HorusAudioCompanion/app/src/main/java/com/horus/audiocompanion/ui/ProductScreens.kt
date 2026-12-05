@@ -178,6 +178,9 @@ fun SoundProductScreen(
     onSelectProfile: (SoundProfile) -> Unit,
     onToggleAbOriginal: (Boolean) -> Unit,
     onUpdateCustomBand: (Int, Float) -> Unit,
+    onResetToFlat: () -> Unit,
+    onUndoEq: () -> Unit,
+    onRestoreSaved: () -> Unit,
 ) {
     var showAdvancedEq by remember { mutableStateOf(false) }
 
@@ -248,6 +251,26 @@ fun SoundProductScreen(
         }
 
         if (showAdvancedEq) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(onClick = onResetToFlat, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.eq_reset_flat))
+                    }
+                    OutlinedButton(
+                        onClick = onUndoEq,
+                        enabled = playerState.canUndoEq,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.eq_undo))
+                    }
+                    OutlinedButton(onClick = onRestoreSaved, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.eq_restore_saved))
+                    }
+                }
+            }
             itemsIndexed(HorusDspMath.BAND_FREQUENCIES_HZ.toList()) { idx, freq ->
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text("${freq.toInt()} Hz: ${"%.1f".format(playerState.customBandsDb[idx])} dB", style = MaterialTheme.typography.bodySmall)
@@ -442,6 +465,7 @@ fun PlayerScreen(
 @Composable
 fun FindMyBudsScreen(
     locatorState: AcousticLocatorUiState,
+    onSelectMode: (LocatorMode) -> Unit,
     onSelectChannel: (LocatorChannel) -> Unit,
     onRefreshRoute: () -> Unit,
     onStart: (Boolean) -> Unit,
@@ -454,6 +478,11 @@ fun FindMyBudsScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.find_buds_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.find_buds_subtitle), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "State: ${locatorState.lifecycleState.name} • Official Buzzer: ${locatorState.officialDeviceBeepCapability.name}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -463,6 +492,21 @@ fun FindMyBudsScreen(
                     IconButton(onClick = onRefreshRoute) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh_action)) }
                 }
                 Text(stringResource(R.string.find_buds_channel_caveat), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                LocatorMode.PLAY_THROUGH_EARBUDS to "Earbuds Tone",
+                LocatorMode.OFFICIAL_DEVICE_BEEP to "Device Beep",
+                LocatorMode.PHONE_ALERT to "Phone Alert",
+            ).forEach { (mode, label) ->
+                FilterChip(
+                    selected = locatorState.selectedMode == mode,
+                    onClick = { onSelectMode(mode) },
+                    label = { Text(label) },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
 

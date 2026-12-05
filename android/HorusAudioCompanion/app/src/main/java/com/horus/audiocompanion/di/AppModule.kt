@@ -7,6 +7,7 @@ import com.horus.audiocompanion.audio.HorusDspEngine
 import com.horus.audiocompanion.audio.HorusMusicPlayer
 import com.horus.audiocompanion.audio.HorusPcmPlayer
 import com.horus.audiocompanion.audio.MaxBoostController
+import com.horus.audiocompanion.audio.TransparencyMonitorEngine
 import com.horus.audiocompanion.bluetooth.BleScannerManager
 import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import com.horus.audiocompanion.data.HorusPreferencesRepository
@@ -86,4 +87,9 @@ object AppModule {
     @Singleton
     fun provideLocalAudioLibraryRepository(@ApplicationContext context: Context): LocalAudioLibraryRepository =
         LocalAudioLibraryRepository(context)
+
+    @Provides
+    @Singleton
+    fun provideTransparencyMonitorEngine(@ApplicationContext context: Context): TransparencyMonitorEngine =
+        TransparencyMonitorEngine(context)
 }

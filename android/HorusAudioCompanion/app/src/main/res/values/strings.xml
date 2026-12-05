@@ -126,4 +126,8 @@
     <string name="queue_section_title">Playback Queue (%1$d)</string>
     <string name="device_library_section_title">Device Audio Library (%1$d)</string>
     <string name="no_library_tracks_found">No music tracks found on device storage.</string>
+    <string name="eq_reset_flat">Reset Flat</string>
+    <string name="eq_undo">Undo</string>
+    <string name="eq_restore_saved">Restore</string>
+    <string name="video_player_short">Video</string>
 </resources>
