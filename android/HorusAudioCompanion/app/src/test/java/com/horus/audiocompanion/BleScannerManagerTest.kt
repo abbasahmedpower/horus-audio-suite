@@ -3,6 +3,8 @@ package com.horus.audiocompanion
 import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
 import com.horus.audiocompanion.bluetooth.BleDeviceTelemetry
 import com.horus.audiocompanion.bluetooth.BleScannerPolicy
+import com.horus.audiocompanion.bluetooth.FastPairDecoder
+import com.horus.audiocompanion.bluetooth.FastPairParseStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -74,5 +76,12 @@ class BleScannerManagerTest {
             BatteryFreshnessStatus.STALE,
             BleScannerPolicy.computeBatteryFreshness(50_000L, 250_000L, 180_000L),
         )
+
+        // Case-only battery packet (L=0x7F unavailable, R=0x7F unavailable, Case=65%) must parse as SUCCESS
+        val caseOnly = FastPairDecoder.decode(byteArrayOf(0x00, 0x33, 0x7F, 0x7F, 0x41))
+        assertEquals(FastPairParseStatus.SUCCESS, caseOnly.status)
+        assertNull(caseOnly.left?.levelPercent)
+        assertNull(caseOnly.right?.levelPercent)
+        assertEquals(65, caseOnly.caseSlot?.levelPercent)
     }
 }

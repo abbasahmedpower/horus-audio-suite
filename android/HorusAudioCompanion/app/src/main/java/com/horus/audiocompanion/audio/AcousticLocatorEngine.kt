@@ -135,8 +135,8 @@ class AcousticLocatorEngine(private val context: Context) {
         val speaker = outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
 
         val (route, desc) = when {
-            bt != null -> VerifiedOutputRoute.BLUETOOTH_AUDIO to "Bluetooth Audio (${bt.productName})"
-            wired != null -> VerifiedOutputRoute.WIRED_HEADSET to "Wired Headset (${wired.productName})"
+            bt != null -> VerifiedOutputRoute.BLUETOOTH_AUDIO to "Available: Bluetooth Audio (${bt.productName})"
+            wired != null -> VerifiedOutputRoute.WIRED_HEADSET to "Available: Wired Headset (${wired.productName})"
             speaker != null -> VerifiedOutputRoute.PHONE_SPEAKER to "Phone Speaker (Earbuds NOT active audio route)"
             else -> VerifiedOutputRoute.UNKNOWN to "Unknown output route"
         }
@@ -149,12 +149,12 @@ class AcousticLocatorEngine(private val context: Context) {
         val route = refreshRoute()
         if (route != VerifiedOutputRoute.BLUETOOTH_AUDIO) {
             _state.value = _state.value.copy(
-                lastStopReason = "Blocked: Bluetooth earbuds are not the active audio output ($route).",
+                lastStopReason = "Blocked: Bluetooth earbuds are not an available audio output ($route).",
             )
             return
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val focusResult = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -165,6 +165,12 @@ class AcousticLocatorEngine(private val context: Context) {
                 .build()
             focusRequest = req
             audioManager.requestAudioFocus(req)
+        } else {
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+        if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            _state.value = _state.value.copy(lastStopReason = "Blocked: Audio focus denied by system")
+            return
         }
 
         running = true
@@ -188,6 +194,16 @@ class AcousticLocatorEngine(private val context: Context) {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
+        // Prefer Bluetooth output device explicitly when available
+        val preferredBt = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+        }
+        if (preferredBt != null) {
+            track.preferredDevice = preferredBt
+        }
+
         try {
             track.play()
         } catch (t: Throwable) {
@@ -195,6 +211,22 @@ class AcousticLocatorEngine(private val context: Context) {
             running = false
             _state.value = _state.value.copy(lastStopReason = t.message ?: "Failed to start audio track")
             return
+        }
+
+        // Verify ACTUAL routed device on AudioTrack (API 28+)
+        val routed = track.routedDevice
+        if (routed != null && routed.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+            running = false
+            runCatching { track.stop(); track.release() }
+            _state.value = _state.value.copy(
+                outputRoute = VerifiedOutputRoute.PHONE_SPEAKER,
+                routeDescription = "Routed to Phone Speaker (blocked)",
+                lastStopReason = "Stopped: Android routed audio to Phone Speaker instead of Bluetooth",
+            )
+            return
+        }
+        if (routed != null) {
+            _state.value = _state.value.copy(routeDescription = "Verified Routed Output: ${routed.productName}")
         }
 
         _state.value = _state.value.copy(
@@ -236,5 +268,10 @@ class AcousticLocatorEngine(private val context: Context) {
         _state.value = _state.value.copy(lastStopReason = reason)
         worker?.join(500)
         worker = null
+    }
+
+    fun release() {
+        stop("Released")
+        runCatching { audioManager.unregisterAudioDeviceCallback(deviceCallback) }
     }
 }

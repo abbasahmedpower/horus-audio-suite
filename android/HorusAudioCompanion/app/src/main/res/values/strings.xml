@@ -86,4 +86,16 @@
     <string name="locating_active">Locating</string>
     <string name="stop_locating">Stop</string>
     <string name="dev_diagnostics_title">Developer &amp; Diagnostics</string>
+    <string name="conn_disconnected">Disconnected</string>
+    <string name="conn_discovered">Discovered nearby</string>
+    <string name="conn_identified">Identified</string>
+    <string name="conn_connecting">Connecting…</string>
+    <string name="conn_connected">Connected</string>
+    <string name="conn_reconnecting">Reconnecting…</string>
+    <string name="conn_lost">Connection lost</string>
+    <string name="conn_unsupported">Unsupported device</string>
+    <string name="conn_bt_disabled">Bluetooth is turned off</string>
+    <string name="conn_unknown_error">Unknown error</string>
+    <string name="freshness_fresh">Live / Fresh</string>
+    <string name="freshness_stale">Last known (Stale)</string>
 </resources>

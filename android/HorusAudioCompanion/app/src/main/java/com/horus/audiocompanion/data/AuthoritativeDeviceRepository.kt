@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class AuthoritativeBatterySnapshot(
+    val deviceAddress: String? = null,
     val deviceName: String = "No device selected",
     val modelNumber: String? = null,
     val identityConfidence: IdentityConfidence = IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE,
@@ -24,6 +25,8 @@ data class AuthoritativeBatterySnapshot(
     val freshness: BatteryFreshnessStatus = BatteryFreshnessStatus.UNAVAILABLE,
     val batterySource: String = "None",
     val lastUpdatedEpochMs: Long? = null,
+    val lastRefreshAttemptEpochMs: Long? = null,
+    val lastRefreshStatus: String? = null,
     val lastError: String? = null,
 )
 
@@ -34,6 +37,7 @@ data class AuthoritativeBatterySnapshot(
 class AuthoritativeDeviceRepository(private val context: Context) {
     companion object {
         private const val PREFS = "horus_authoritative_state"
+        private const val K_ADDR = "dev_addr"
         private const val K_NAME = "dev_name"
         private const val K_MODEL = "dev_model"
         private const val K_CONF = "dev_conf"
@@ -48,6 +52,8 @@ class AuthoritativeDeviceRepository(private val context: Context) {
         private const val K_FRESH = "freshness"
         private const val K_SRC = "source"
         private const val K_TS = "last_ts"
+        private const val K_REFRESH_TS = "last_refresh_ts"
+        private const val K_REFRESH_STATUS = "last_refresh_status"
         private const val K_ERR = "last_err"
     }
 
@@ -60,6 +66,7 @@ class AuthoritativeDeviceRepository(private val context: Context) {
         val right = if (prefs.contains(K_RIGHT)) prefs.getInt(K_RIGHT, -1).takeIf { it in 0..100 } else null
         val caseVal = if (prefs.contains(K_CASE)) prefs.getInt(K_CASE, -1).takeIf { it in 0..100 } else null
         val ts = if (prefs.contains(K_TS)) prefs.getLong(K_TS, 0L).takeIf { it > 0L } else null
+        val refreshTs = if (prefs.contains(K_REFRESH_TS)) prefs.getLong(K_REFRESH_TS, 0L).takeIf { it > 0L } else null
         val conf = runCatching {
             IdentityConfidence.valueOf(prefs.getString(K_CONF, IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE.name)!!)
         }.getOrDefault(IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE)
@@ -74,6 +81,7 @@ class AuthoritativeDeviceRepository(private val context: Context) {
         }.getOrDefault(BatteryFreshnessStatus.UNAVAILABLE)
 
         return AuthoritativeBatterySnapshot(
+            deviceAddress = prefs.getString(K_ADDR, null),
             deviceName = prefs.getString(K_NAME, "No device selected") ?: "No device selected",
             modelNumber = prefs.getString(K_MODEL, null),
             identityConfidence = conf,
@@ -88,6 +96,8 @@ class AuthoritativeDeviceRepository(private val context: Context) {
             freshness = fresh,
             batterySource = prefs.getString(K_SRC, "None") ?: "None",
             lastUpdatedEpochMs = ts,
+            lastRefreshAttemptEpochMs = refreshTs,
+            lastRefreshStatus = prefs.getString(K_REFRESH_STATUS, null),
             lastError = prefs.getString(K_ERR, null),
         )
     }
@@ -97,6 +107,7 @@ class AuthoritativeDeviceRepository(private val context: Context) {
         val next = transform(_snapshot.value)
         _snapshot.value = next
         val ed = prefs.edit()
+            .putString(K_ADDR, next.deviceAddress)
             .putString(K_NAME, next.deviceName)
             .putString(K_MODEL, next.modelNumber)
             .putString(K_CONF, next.identityConfidence.name)
@@ -107,12 +118,14 @@ class AuthoritativeDeviceRepository(private val context: Context) {
             .putBoolean(K_CASE_CHG, next.caseCharging)
             .putString(K_FRESH, next.freshness.name)
             .putString(K_SRC, next.batterySource)
+            .putString(K_REFRESH_STATUS, next.lastRefreshStatus)
             .putString(K_ERR, next.lastError)
 
         if (next.leftPercent != null) ed.putInt(K_LEFT, next.leftPercent) else ed.remove(K_LEFT)
         if (next.rightPercent != null) ed.putInt(K_RIGHT, next.rightPercent) else ed.remove(K_RIGHT)
         if (next.casePercent != null) ed.putInt(K_CASE, next.casePercent) else ed.remove(K_CASE)
         if (next.lastUpdatedEpochMs != null) ed.putLong(K_TS, next.lastUpdatedEpochMs) else ed.remove(K_TS)
+        if (next.lastRefreshAttemptEpochMs != null) ed.putLong(K_REFRESH_TS, next.lastRefreshAttemptEpochMs) else ed.remove(K_REFRESH_TS)
         ed.apply()
     }
 }

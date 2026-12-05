@@ -14,6 +14,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.*
+import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
+import com.horus.audiocompanion.bluetooth.HorusConnectionState
 import com.horus.audiocompanion.bluetooth.IdentityConfidence
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
 import java.text.SimpleDateFormat
@@ -33,6 +35,26 @@ fun HomeProductScreen(
     val updatedText = snap.lastUpdatedEpochMs?.let { timeFmt.format(Date(it)) }
         ?: stringResource(R.string.never_updated)
 
+    val connectionLabel = when (snap.connectionState) {
+        HorusConnectionState.DISCONNECTED -> stringResource(R.string.conn_disconnected)
+        HorusConnectionState.SCANNING -> stringResource(R.string.scanning_label)
+        HorusConnectionState.DISCOVERED -> stringResource(R.string.conn_discovered)
+        HorusConnectionState.IDENTIFIED -> stringResource(R.string.conn_identified)
+        HorusConnectionState.CONNECTING -> stringResource(R.string.conn_connecting)
+        HorusConnectionState.CONNECTED -> stringResource(R.string.conn_connected)
+        HorusConnectionState.RECONNECTING -> stringResource(R.string.conn_reconnecting)
+        HorusConnectionState.CONNECTION_LOST -> stringResource(R.string.conn_lost)
+        HorusConnectionState.UNSUPPORTED -> stringResource(R.string.conn_unsupported)
+        HorusConnectionState.PERMISSION_REQUIRED -> stringResource(R.string.perm_title)
+        HorusConnectionState.BLUETOOTH_DISABLED -> stringResource(R.string.conn_bt_disabled)
+        HorusConnectionState.UNKNOWN_ERROR -> stringResource(R.string.conn_unknown_error)
+    }
+
+    val freshnessLabel = when (snap.freshness) {
+        BatteryFreshnessStatus.FRESH -> stringResource(R.string.freshness_fresh)
+        BatteryFreshnessStatus.STALE -> stringResource(R.string.freshness_stale)
+        BatteryFreshnessStatus.UNAVAILABLE -> stringResource(R.string.unavailable_label)
+    }
     val confidenceLabel = when (snap.identityConfidence) {
         IdentityConfidence.CONFIRMED_REDMI_BUDS_4_LITE -> stringResource(R.string.id_confirmed_redmi)
         IdentityConfidence.PROBABLE_REDMI_BUDS_4_LITE -> stringResource(R.string.id_probable_redmi)
@@ -63,8 +85,11 @@ fun HomeProductScreen(
                             Text(if (isScanning) stringResource(R.string.scanning_label) else stringResource(R.string.refresh_action))
                         }
                     }
-                    Text("${stringResource(R.string.connection_state_label)}: ${snap.connectionState.name}", style = MaterialTheme.typography.bodyMedium)
-                    Text("${stringResource(R.string.last_updated_label)}: $updatedText", style = MaterialTheme.typography.bodySmall)
+                    Text("${stringResource(R.string.connection_state_label)}: $connectionLabel", style = MaterialTheme.typography.bodyMedium)
+                    Text("${stringResource(R.string.last_updated_label)}: $updatedText ($freshnessLabel)", style = MaterialTheme.typography.bodySmall)
+                    snap.lastRefreshStatus?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    }
                     snap.lastError?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }

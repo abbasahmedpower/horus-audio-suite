@@ -37,37 +37,57 @@ data class PcmMeteringSnapshot(
  * Note: Sample-Peak Limiter is NOT a lookahead true-peak brickwall limiter.
  */
 class SoftwarePcmProcessor(
-    private var sampleRate: Int = 48000,
+    @Volatile private var sampleRate: Int = 48000,
     private val limiterCeilingDb: Float = -1.0f,
 ) {
+    private class FilterSnapshot(
+        val b0: DoubleArray,
+        val b1: DoubleArray,
+        val b2: DoubleArray,
+        val a1: DoubleArray,
+        val a2: DoubleArray,
+        val gainLinear: Float,
+    )
+
     private val z1L = DoubleArray(10)
     private val z2L = DoubleArray(10)
     private val z1R = DoubleArray(10)
     private val z2R = DoubleArray(10)
-    private val b0 = DoubleArray(10)
-    private val b1 = DoubleArray(10)
-    private val b2 = DoubleArray(10)
-    private val a1 = DoubleArray(10)
-    private val a2 = DoubleArray(10)
+
+    @Volatile
+    private var filterSnapshot = FilterSnapshot(
+        DoubleArray(10) { 1.0 },
+        DoubleArray(10),
+        DoubleArray(10),
+        DoubleArray(10),
+        DoubleArray(10),
+        1.0f,
+    )
+    @Volatile
+    private var outputTrim = 1.0f
 
     private var envelope = 0.0f
-    private var gainLinear = 1.0f
     private var wetMix = 1.0f
-    private var attackCoeff = exp(-1.0 / (sampleRate * 0.002))
-    private var releaseCoeff = exp(-1.0 / (sampleRate * 0.120))
+    @Volatile private var attackCoeff = exp(-1.0 / (sampleRate * 0.002))
+    @Volatile private var releaseCoeff = exp(-1.0 / (sampleRate * 0.120))
     private val ceilingLinear = 10.0f.pow(limiterCeilingDb / 20.0f)
 
     init {
         updateFilters(HorusDspPreset.OPEN_FIT_BALANCED.bandsDb, -2.5f, 0.0f)
     }
 
-    @Synchronized
+    fun setOutputTrim(trim: Float) {
+        if (trim.isFinite()) {
+            outputTrim = trim.coerceIn(0.0f, 1.0f)
+        }
+    }
+
     fun setSampleRate(newSampleRate: Int) {
         val sr = newSampleRate.coerceIn(16000, 192000)
         if (sr != sampleRate) {
             sampleRate = sr
-            attackCoeff = exp(-1.0 / (sampleRate * 0.002))
-            releaseCoeff = exp(-1.0 / (sampleRate * 0.120))
+            attackCoeff = exp(-1.0 / (sr * 0.002))
+            releaseCoeff = exp(-1.0 / (sr * 0.120))
             z1L.fill(0.0)
             z2L.fill(0.0)
             z1R.fill(0.0)
@@ -75,11 +95,16 @@ class SoftwarePcmProcessor(
         }
     }
 
-    /** Precompute biquad coefficients ONLY when preset/gain changes (zero hot-path allocations). */
-    @Synchronized
+    /** Precompute biquad coefficients ONLY when preset/gain changes and publish atomically. */
     fun updateFilters(bandsDb: FloatArray, preampDb: Float, digitalGainDb: Float) {
         require(preampDb.isFinite() && digitalGainDb.isFinite()) { "Preamp and digital gain must be finite" }
         require(bandsDb.size == 10) { "Expected 10 EQ bands" }
+        val nb0 = DoubleArray(10)
+        val nb1 = DoubleArray(10)
+        val nb2 = DoubleArray(10)
+        val na1 = DoubleArray(10)
+        val na2 = DoubleArray(10)
+        val sr = sampleRate.toDouble()
         for (i in 0 until 10) {
             val clampedGain = bandsDb[i].also { require(it.isFinite()) { "EQ band $i gain must be finite" } }
                 .coerceIn(HorusDspMath.MIN_EQ_BAND_DB, HorusDspMath.MAX_EQ_BAND_DB)
@@ -87,22 +112,20 @@ class SoftwarePcmProcessor(
                 HorusDspMath.BAND_FREQUENCIES_HZ[i].toDouble(),
                 clampedGain.toDouble(),
                 1.41,
-                sampleRate.toDouble(),
+                sr,
             )
-            b0[i] = c.b0
-            b1[i] = c.b1
-            b2[i] = c.b2
-            a1[i] = c.a1
-            a2[i] = c.a2
+            nb0[i] = c.b0
+            nb1[i] = c.b1
+            nb2[i] = c.b2
+            na1[i] = c.a1
+            na2[i] = c.a2
         }
-        gainLinear = 10.0f.pow((preampDb + digitalGainDb) / 20.0f)
+        filterSnapshot = FilterSnapshot(nb0, nb1, nb2, na1, na2, 10.0f.pow((preampDb + digitalGainDb) / 20.0f))
     }
 
-    @Synchronized
     fun processStereoInterleaved(buffer: FloatArray, bypass: Boolean = false): PcmMeteringSnapshot =
         processStereoInterleavedRange(buffer, buffer.size, bypass)
 
-    @Synchronized
     fun processStereoInterleavedRange(
         buffer: FloatArray,
         length: Int,
@@ -116,6 +139,14 @@ class SoftwarePcmProcessor(
         val targetMix = if (bypass) 0.0f else 1.0f
         val mixStep = 1.0f / 64.0f
         val limit = length.coerceAtMost(buffer.size)
+        val snap = filterSnapshot
+        val trim = outputTrim
+        val b0 = snap.b0
+        val b1 = snap.b1
+        val b2 = snap.b2
+        val a1 = snap.a1
+        val a2 = snap.a2
+        val gainLinear = snap.gainLinear
 
         var i = 0
         while (i + 1 < limit) {
@@ -130,7 +161,9 @@ class SoftwarePcmProcessor(
             }
 
             if (wetMix == 0.0f && bypass) {
-                outPeak = max(outPeak, max(abs(rawL), abs(rawR)))
+                buffer[i] = (rawL * trim).coerceIn(-1.0f, 1.0f)
+                buffer[i + 1] = (rawR * trim).coerceIn(-1.0f, 1.0f)
+                outPeak = max(outPeak, max(abs(buffer[i]), abs(buffer[i + 1])))
                 i += 2
                 continue
             }
@@ -163,8 +196,8 @@ class SoftwarePcmProcessor(
 
             val wetL = l.toFloat() * limGain
             val wetR = r.toFloat() * limGain
-            val outL = rawL * (1.0f - wetMix) + wetL * wetMix
-            val outR = rawR * (1.0f - wetMix) + wetR * wetMix
+            val outL = (rawL * (1.0f - wetMix) + wetL * wetMix) * trim
+            val outR = (rawR * (1.0f - wetMix) + wetR * wetMix) * trim
             if (abs(outL) > 1.0f || abs(outR) > 1.0f) clipped = true
 
             buffer[i] = outL.coerceIn(-1.0f, 1.0f)

@@ -41,6 +41,15 @@ enum class BatteryFreshnessStatus {
     UNAVAILABLE,
 }
 
+enum class ScanStartOutcome {
+    STARTED,
+    ALREADY_RUNNING,
+    THROTTLED,
+    PERMISSION_DENIED,
+    BLUETOOTH_DISABLED,
+    UNAVAILABLE,
+}
+
 @Immutable
 data class BleDeviceTelemetry(
     val address: String,
@@ -228,7 +237,11 @@ class BleScannerManager(
                     val smoothed = BleScannerPolicy.computeEmaRssi(prev?.smoothedRssiDbm, result.rssi)
 
                     val hasValidBattery = decoded?.status == FastPairParseStatus.SUCCESS &&
-                        (decoded.left?.isAvailable == true || decoded.right?.isAvailable == true)
+                        (
+                            decoded.left?.isAvailable == true ||
+                                decoded.right?.isAvailable == true ||
+                                decoded.caseSlot?.isAvailable == true
+                            )
 
                     val batteryTs = if (hasValidBattery) nowElapsed else prev?.lastBatteryUpdateElapsedMs
                     val freshness = BleScannerPolicy.computeBatteryFreshness(
@@ -254,25 +267,35 @@ class BleScannerManager(
                     )
                     _devices.value = current
 
-                    if (hasValidBattery || identity.confidence == IdentityConfidence.CONFIRMED_REDMI_BUDS_4_LITE) {
+                    val isRedmi = identity.confidence == IdentityConfidence.CONFIRMED_REDMI_BUDS_4_LITE ||
+                        identity.confidence == IdentityConfidence.PROBABLE_REDMI_BUDS_4_LITE
+                    if (hasValidBattery || isRedmi) {
                         val nowWallMs = System.currentTimeMillis()
                         authoritativeRepo?.updateSnapshot { snap ->
-                            snap.copy(
-                                deviceName = identity.displayTitle,
-                                modelNumber = identity.modelNumber ?: snap.modelNumber,
-                                identityConfidence = identity.confidence,
-                                connectionState = HorusConnectionState.IDENTIFIED,
-                                leftPercent = decoded?.left?.levelPercent ?: snap.leftPercent,
-                                leftCharging = decoded?.left?.charging ?: snap.leftCharging,
-                                rightPercent = decoded?.right?.levelPercent ?: snap.rightPercent,
-                                rightCharging = decoded?.right?.charging ?: snap.rightCharging,
-                                casePercent = decoded?.caseSlot?.levelPercent ?: snap.casePercent,
-                                caseCharging = decoded?.caseSlot?.charging ?: snap.caseCharging,
-                                freshness = freshness,
-                                batterySource = if (hasValidBattery) "Fast Pair 0xFE2C" else snap.batterySource,
-                                lastUpdatedEpochMs = if (hasValidBattery) nowWallMs else snap.lastUpdatedEpochMs,
-                                lastError = null,
-                            )
+                            val sameOrUnbound = snap.deviceAddress == null || snap.deviceAddress == addr
+                            if (!sameOrUnbound && !isRedmi) {
+                                // Never let an unknown/unrelated device overwrite a confirmed device's stored battery
+                                snap
+                            } else {
+                                val nextConn = if (isRedmi) HorusConnectionState.IDENTIFIED else HorusConnectionState.DISCOVERED
+                                snap.copy(
+                                    deviceAddress = addr,
+                                    deviceName = identity.displayTitle,
+                                    modelNumber = identity.modelNumber ?: if (sameOrUnbound) snap.modelNumber else null,
+                                    identityConfidence = identity.confidence,
+                                    connectionState = nextConn,
+                                    leftPercent = decoded?.left?.levelPercent ?: if (sameOrUnbound) snap.leftPercent else null,
+                                    leftCharging = decoded?.left?.charging ?: if (sameOrUnbound) snap.leftCharging else false,
+                                    rightPercent = decoded?.right?.levelPercent ?: if (sameOrUnbound) snap.rightPercent else null,
+                                    rightCharging = decoded?.right?.charging ?: if (sameOrUnbound) snap.rightCharging else false,
+                                    casePercent = decoded?.caseSlot?.levelPercent ?: if (sameOrUnbound) snap.casePercent else null,
+                                    caseCharging = decoded?.caseSlot?.charging ?: if (sameOrUnbound) snap.caseCharging else false,
+                                    freshness = freshness,
+                                    batterySource = if (hasValidBattery) "Fast Pair 0xFE2C" else snap.batterySource,
+                                    lastUpdatedEpochMs = if (hasValidBattery) nowWallMs else snap.lastUpdatedEpochMs,
+                                    lastError = null,
+                                )
+                            }
                         }
                         if (nowElapsed - lastWidgetUpdateElapsedMs > 15_000L) {
                             lastWidgetUpdateElapsedMs = nowElapsed
@@ -289,8 +312,15 @@ class BleScannerManager(
         }
     }
 
-    @SuppressLint("MissingPermission")
     fun startScan(timeoutMs: Long = 30_000L, scanMode: Int = ScanSettings.SCAN_MODE_LOW_POWER) {
+        startScanWithOutcome(timeoutMs, scanMode)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun startScanWithOutcome(
+        timeoutMs: Long = 30_000L,
+        scanMode: Int = ScanSettings.SCAN_MODE_LOW_POWER,
+    ): ScanStartOutcome {
         if (!hasScanPermission()) {
             _scanError.value = "Missing Bluetooth scan permission"
             authoritativeRepo?.updateSnapshot {
@@ -299,7 +329,7 @@ class BleScannerManager(
                     lastError = "Bluetooth permission required",
                 )
             }
-            return
+            return ScanStartOutcome.PERMISSION_DENIED
         }
         if (!isBluetoothEnabled()) {
             _scanError.value = "Bluetooth adapter is disabled"
@@ -309,22 +339,22 @@ class BleScannerManager(
                     lastError = "Bluetooth is turned off",
                 )
             }
-            return
+            return ScanStartOutcome.BLUETOOTH_DISABLED
         }
         val scanner = adapter?.bluetoothLeScanner ?: run {
             _scanError.value = "BLE Scanner unavailable"
-            return
+            return ScanStartOutcome.UNAVAILABLE
         }
-        if (_isScanning.value) return
+        if (_isScanning.value) return ScanStartOutcome.ALREADY_RUNNING
 
         // Android 5-scans-per-30-seconds throttle guard
         val now = SystemClock.elapsedRealtime()
         if (BleScannerPolicy.shouldThrottleScan(recentScanStartsMs, now)) {
             _scanError.value = "BLE scan throttled to protect Android 5-per-30s quota; retry shortly."
-            return
+            return ScanStartOutcome.THROTTLED
         }
 
-        try {
+        return try {
             if (!receiverRegistered) {
                 context.registerReceiver(btStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
                 receiverRegistered = true
@@ -344,9 +374,11 @@ class BleScannerManager(
                 delay(timeoutMs)
                 stopScan()
             }
+            ScanStartOutcome.STARTED
         } catch (se: SecurityException) {
             _isScanning.value = false
             _scanError.value = "SecurityException: ${se.message}"
+            ScanStartOutcome.PERMISSION_DENIED
         }
     }
 

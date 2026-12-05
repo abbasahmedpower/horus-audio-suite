@@ -23,6 +23,8 @@ class HorusPreferencesRepository(private val context: Context) {
     private object Keys {
         val OPT_IN_CRASH_REPORTING = booleanPreferencesKey("opt_in_crash_reporting")
         val SELECTED_DEVICE_ADDR = stringPreferencesKey("selected_device_address")
+        val SOUND_PROFILE = stringPreferencesKey("sound_profile")
+        val CUSTOM_EQ_BANDS = stringPreferencesKey("custom_eq_bands")
     }
 
     private val safeData: Flow<Preferences> = context.horusDataStore.data.catch { exc ->
@@ -37,6 +39,16 @@ class HorusPreferencesRepository(private val context: Context) {
         it[Keys.SELECTED_DEVICE_ADDR]
     }
 
+    val soundProfileName: Flow<String?> = safeData.map {
+        it[Keys.SOUND_PROFILE]
+    }
+
+    val customEqBands: Flow<FloatArray?> = safeData.map { prefs ->
+        val raw = prefs[Keys.CUSTOM_EQ_BANDS] ?: return@map null
+        val parts = raw.split(",").mapNotNull { it.toFloatOrNull() }
+        if (parts.size == 10 && parts.all { it.isFinite() }) parts.toFloatArray() else null
+    }
+
     suspend fun setOptInCrashReporting(enabled: Boolean) {
         context.horusDataStore.edit { it[Keys.OPT_IN_CRASH_REPORTING] = enabled }
     }
@@ -44,6 +56,18 @@ class HorusPreferencesRepository(private val context: Context) {
     suspend fun setSelectedDeviceAddress(address: String?) {
         context.horusDataStore.edit {
             if (address == null) it.remove(Keys.SELECTED_DEVICE_ADDR) else it[Keys.SELECTED_DEVICE_ADDR] = address
+        }
+    }
+
+    suspend fun setSoundProfile(profileName: String) {
+        context.horusDataStore.edit { it[Keys.SOUND_PROFILE] = profileName }
+    }
+
+    suspend fun setCustomEqBands(bandsDb: FloatArray) {
+        if (bandsDb.size == 10 && bandsDb.all { it.isFinite() }) {
+            context.horusDataStore.edit {
+                it[Keys.CUSTOM_EQ_BANDS] = bandsDb.joinToString(",")
+            }
         }
     }
 }

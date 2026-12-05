@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.math.max
 
@@ -27,7 +29,7 @@ enum class SoundProfile(
 ) {
     ORIGINAL("Original", null, true, "True Bypass (Reference)"),
     BALANCED("Balanced", HorusDspPreset.OPEN_FIT_BALANCED, false, "Experimental Listening Profile"),
-    BASS("Bass", HorusDspPreset.DIGITAL_GAIN_HIGH, false, "Experimental Listening Profile"),
+    BASS("Bass", HorusDspPreset.BASS_ENHANCED, false, "Experimental Listening Profile"),
     VOCAL("Vocal", HorusDspPreset.VOCAL_CLARITY, false, "Experimental Listening Profile"),
     CUSTOM("Custom", HorusDspPreset.OPEN_FIT_BALANCED, false, "User Custom EQ"),
 }
@@ -56,17 +58,82 @@ data class MusicPlayerUiState(
 )
 
 /**
+ * Pure deterministic audio-focus state machine:
+ * Never resumes on AUDIOFOCUS_GAIN if the user manually paused playback.
+ */
+class PlaybackFocusController {
+    var manuallyPaused: Boolean = false
+        private set
+    var pausedByFocusLoss: Boolean = false
+        private set
+    var ducked: Boolean = false
+        private set
+
+    fun onUserPause() {
+        manuallyPaused = true
+        pausedByFocusLoss = false
+    }
+
+    fun onUserResume() {
+        manuallyPaused = false
+        pausedByFocusLoss = false
+    }
+
+    fun onNewPlaybackStarted() {
+        manuallyPaused = false
+        pausedByFocusLoss = false
+        ducked = false
+    }
+
+    /** Returns true if playback should pause. */
+    fun onAudioFocusChange(change: Int): FocusAction = when (change) {
+        AudioManager.AUDIOFOCUS_LOSS -> {
+            pausedByFocusLoss = false
+            FocusAction.STOP
+        }
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+            if (!manuallyPaused) {
+                pausedByFocusLoss = true
+                FocusAction.PAUSE
+            } else {
+                FocusAction.NONE
+            }
+        }
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+            ducked = true
+            FocusAction.DUCK
+        }
+        AudioManager.AUDIOFOCUS_GAIN -> {
+            val wasDucked = ducked
+            ducked = false
+            if (!manuallyPaused && pausedByFocusLoss) {
+                pausedByFocusLoss = false
+                FocusAction.RESUME
+            } else if (wasDucked) {
+                FocusAction.UNDUCK
+            } else {
+                FocusAction.NONE
+            }
+        }
+        else -> FocusAction.NONE
+    }
+
+    enum class FocusAction { NONE, PAUSE, RESUME, STOP, DUCK, UNDUCK }
+}
+
+/**
  * Local Music Player decoding SAF audio files (MP3/M4A/AAC/WAV/FLAC/OGG) via MediaExtractor + MediaCodec
  * into SoftwarePcmProcessor (HORUS DSP) and AudioTrack output.
- * Never claims system-wide interception of third-party apps.
  */
 class HorusMusicPlayer(private val context: Context) {
     private val _state = MutableStateFlow(MusicPlayerUiState())
     val state: StateFlow<MusicPlayerUiState> = _state.asStateFlow()
 
     private val processor = SoftwarePcmProcessor(sampleRate = 48000, limiterCeilingDb = -1.0f)
+    private val focusController = PlaybackFocusController()
 
-    @Volatile private var stopRequested = false
+    private val sessionGen = AtomicLong(0L)
+    @Volatile private var activeCancelFlag: AtomicBoolean? = null
     @Volatile private var paused = false
     @Volatile private var seekTargetUs: Long = -1L
     private var worker: Thread? = null
@@ -75,15 +142,29 @@ class HorusMusicPlayer(private val context: Context) {
     private var focusRequest: AudioFocusRequest? = null
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        when (change) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> pause()
-            AudioManager.AUDIOFOCUS_GAIN -> resume()
+        when (focusController.onAudioFocusChange(change)) {
+            PlaybackFocusController.FocusAction.PAUSE -> pauseInternal(byUser = false)
+            PlaybackFocusController.FocusAction.RESUME -> resumeInternal(byUser = false)
+            PlaybackFocusController.FocusAction.STOP -> stop()
+            PlaybackFocusController.FocusAction.DUCK -> processor.setOutputTrim(0.35f)
+            PlaybackFocusController.FocusAction.UNDUCK -> processor.setOutputTrim(1.0f)
+            PlaybackFocusController.FocusAction.NONE -> Unit
         }
     }
 
     init {
-        applyActiveDspLocked()
+        applyActiveDsp()
+    }
+
+    fun restorePreferences(profile: SoundProfile, customBandsDb: FloatArray) {
+        if (customBandsDb.size == 10 && customBandsDb.all { it.isFinite() }) {
+            _state.value = _state.value.copy(
+                activeProfile = profile,
+                abCompareOriginal = profile.isBypass,
+                customBandsDb = customBandsDb.copyOf(),
+            )
+            applyActiveDsp()
+        }
     }
 
     fun addTracksFromUris(uris: List<Uri>) {
@@ -123,12 +204,12 @@ class HorusMusicPlayer(private val context: Context) {
 
     fun selectProfile(profile: SoundProfile) {
         _state.value = _state.value.copy(activeProfile = profile, abCompareOriginal = profile.isBypass)
-        applyActiveDspLocked()
+        applyActiveDsp()
     }
 
     fun toggleAbOriginal(useOriginal: Boolean) {
         _state.value = _state.value.copy(abCompareOriginal = useOriginal)
-        applyActiveDspLocked()
+        applyActiveDsp()
     }
 
     fun updateCustomBand(index: Int, gainDb: Float) {
@@ -136,11 +217,11 @@ class HorusMusicPlayer(private val context: Context) {
         if (index in next.indices && gainDb.isFinite()) {
             next[index] = gainDb.coerceIn(HorusDspMath.MIN_EQ_BAND_DB, HorusDspMath.MAX_EQ_BAND_DB)
             _state.value = _state.value.copy(customBandsDb = next, activeProfile = SoundProfile.CUSTOM, abCompareOriginal = false)
-            applyActiveDspLocked()
+            applyActiveDsp()
         }
     }
 
-    private fun applyActiveDspLocked() {
+    private fun applyActiveDsp() {
         val s = _state.value
         val bypass = s.abCompareOriginal || s.activeProfile.isBypass
         if (bypass) {
@@ -151,16 +232,16 @@ class HorusMusicPlayer(private val context: Context) {
                 else -> s.activeProfile.preset?.bandsDb ?: HorusDspPreset.OPEN_FIT_BALANCED.bandsDb
             }
             val (_, safePreamp) = HorusDspMath.computeEqSafePreampDb(bands, headroomDb = 1.0f)
-            // Keep loudness-aware A/B parity: modest controlled boost for Bass only (+2 dB max into limiter)
-            val controlledBoost = if (s.activeProfile == SoundProfile.BASS) 2.0f else 0.0f
-            processor.updateFilters(bands, preampDb = safePreamp, digitalGainDb = controlledBoost)
+            processor.updateFilters(bands, preampDb = safePreamp, digitalGainDb = 0.0f)
         }
     }
 
+    @Synchronized
     fun playIndex(index: Int) {
         val list = _state.value.playlist
         if (index !in list.indices) return
         stopPlaybackInternal()
+        focusController.onNewPlaybackStarted()
         _state.value = _state.value.copy(currentIndex = index, positionMs = 0L, errorMessage = null)
         startWorker(list[index])
     }
@@ -174,16 +255,22 @@ class HorusMusicPlayer(private val context: Context) {
         }
     }
 
-    fun pause() {
+    fun pause() = pauseInternal(byUser = true)
+
+    fun resume() = resumeInternal(byUser = true)
+
+    private fun pauseInternal(byUser: Boolean) {
+        if (!_state.value.isPlaying) return
+        if (byUser) focusController.onUserPause()
         paused = true
         _state.value = _state.value.copy(isPaused = true)
     }
 
-    fun resume() {
-        if (_state.value.isPlaying) {
-            paused = false
-            _state.value = _state.value.copy(isPaused = false)
-        }
+    private fun resumeInternal(byUser: Boolean) {
+        if (!_state.value.isPlaying) return
+        if (byUser) focusController.onUserResume()
+        paused = false
+        _state.value = _state.value.copy(isPaused = false)
     }
 
     fun seekTo(positionMs: Long) {
@@ -217,6 +304,7 @@ class HorusMusicPlayer(private val context: Context) {
         _state.value = _state.value.copy(shuffleEnabled = !_state.value.shuffleEnabled)
     }
 
+    @Synchronized
     fun stop() {
         stopPlaybackInternal()
         abandonAudioFocus()
@@ -224,11 +312,14 @@ class HorusMusicPlayer(private val context: Context) {
     }
 
     private fun stopPlaybackInternal() {
-        stopRequested = true
+        sessionGen.incrementAndGet()
+        activeCancelFlag?.set(true)
         paused = false
-        worker?.join(600)
+        val w = worker
         worker = null
-        stopRequested = false
+        if (w != null && w !== Thread.currentThread()) {
+            runCatching { w.join(800) }
+        }
     }
 
     private fun requestAudioFocus(): Boolean {
@@ -263,19 +354,47 @@ class HorusMusicPlayer(private val context: Context) {
         }
     }
 
+    private fun buildAudioTrack(sampleRate: Int): AudioTrack {
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_STEREO,
+            AudioFormat.ENCODING_PCM_FLOAT,
+        )
+        return AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                    .build(),
+            )
+            .setBufferSizeInBytes(max(minBuf, 8192 * 4))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+    }
+
     private fun startWorker(trackItem: MusicTrackItem) {
         if (!requestAudioFocus()) {
             _state.value = _state.value.copy(errorMessage = "Audio focus denied by system")
             return
         }
-        stopRequested = false
+        val mySessionId = sessionGen.incrementAndGet()
+        val cancelFlag = AtomicBoolean(false)
+        activeCancelFlag = cancelFlag
         paused = false
         _state.value = _state.value.copy(isPlaying = true, isPaused = false, durationMs = trackItem.durationMs)
 
-        worker = thread(start = true, name = "HorusMusicPlayerThread") {
+        worker = thread(start = true, name = "HorusMusicPlayerThread-$mySessionId") {
             val extractor = MediaExtractor()
             var codec: MediaCodec? = null
             var track: AudioTrack? = null
+            var trackIsPaused = false
             var completedNaturally = false
             try {
                 extractor.setDataSource(context, Uri.parse(trackItem.uriString), null)
@@ -291,50 +410,46 @@ class HorusMusicPlayer(private val context: Context) {
                     }
                 }
                 if (audioTrackIdx < 0 || mediaFormat == null) {
-                    _state.value = _state.value.copy(errorMessage = "No audio stream found in file")
+                    if (sessionGen.get() == mySessionId) {
+                        _state.value = _state.value.copy(errorMessage = "No audio stream found in file")
+                    }
                     return@thread
                 }
 
                 extractor.selectTrack(audioTrackIdx)
                 val mime = mediaFormat.getString(MediaFormat.KEY_MIME)!!
-                val sampleRate = mediaFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                val channels = mediaFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
+                var sampleRate = mediaFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                var channels = mediaFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                var pcmEncoding = if (mediaFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                    mediaFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                } else {
+                    AudioFormat.ENCODING_PCM_16BIT
+                }
+
+                if (channels !in 1..2) {
+                    if (sessionGen.get() == mySessionId) {
+                        _state.value = _state.value.copy(errorMessage = "Unsupported channel count ($channels); stereo/mono only")
+                    }
+                    return@thread
+                }
+
                 val durationUs = if (mediaFormat.containsKey(MediaFormat.KEY_DURATION)) {
                     mediaFormat.getLong(MediaFormat.KEY_DURATION)
                 } else {
                     trackItem.durationMs * 1000L
                 }
-                _state.value = _state.value.copy(durationMs = durationUs / 1000L)
+                if (sessionGen.get() == mySessionId) {
+                    _state.value = _state.value.copy(durationMs = durationUs / 1000L)
+                }
 
                 processor.setSampleRate(sampleRate)
-                applyActiveDspLocked()
+                applyActiveDsp()
 
                 codec = MediaCodec.createDecoderByType(mime)
                 codec.configure(mediaFormat, null, null, 0)
                 codec.start()
 
-                val minBuf = AudioTrack.getMinBufferSize(
-                    sampleRate,
-                    AudioFormat.CHANNEL_OUT_STEREO,
-                    AudioFormat.ENCODING_PCM_FLOAT,
-                )
-                track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build(),
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                            .build(),
-                    )
-                    .setBufferSizeInBytes(max(minBuf, 8192 * 4))
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build()
+                track = buildAudioTrack(sampleRate)
                 track.play()
 
                 val info = MediaCodec.BufferInfo()
@@ -342,16 +457,25 @@ class HorusMusicPlayer(private val context: Context) {
                 var sawOutputEos = false
                 var floatScratch = FloatArray(4096)
 
-                while (!stopRequested && !sawOutputEos) {
+                while (!cancelFlag.get() && sessionGen.get() == mySessionId && !sawOutputEos) {
                     if (paused) {
-                        Thread.sleep(40)
+                        if (!trackIsPaused) {
+                            runCatching { track?.pause(); track?.flush() }
+                            trackIsPaused = true
+                        }
+                        Thread.sleep(25)
                         continue
+                    } else if (trackIsPaused) {
+                        runCatching { track?.play() }
+                        trackIsPaused = false
                     }
+
                     val pendingSeek = seekTargetUs
                     if (pendingSeek >= 0L) {
                         seekTargetUs = -1L
                         extractor.seekTo(pendingSeek, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                         codec.flush()
+                        runCatching { track?.flush() }
                         sawInputEos = false
                     }
 
@@ -371,34 +495,80 @@ class HorusMusicPlayer(private val context: Context) {
                     }
 
                     val outIdx = codec.dequeueOutputBuffer(info, 10_000)
-                    if (outIdx >= 0) {
+                    if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        val outFmt = codec.outputFormat
+                        val newSr = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        val newCh = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        val newEnc = if (outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                            outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        } else {
+                            AudioFormat.ENCODING_PCM_16BIT
+                        }
+                        if (newCh !in 1..2 || (newEnc != AudioFormat.ENCODING_PCM_16BIT && newEnc != AudioFormat.ENCODING_PCM_FLOAT)) {
+                            throw IllegalStateException("Unsupported decoded PCM format (ch=$newCh, enc=$newEnc)")
+                        }
+                        channels = newCh
+                        pcmEncoding = newEnc
+                        if (newSr != sampleRate) {
+                            sampleRate = newSr
+                            processor.setSampleRate(sampleRate)
+                            applyActiveDsp()
+                            runCatching { track?.stop(); track?.release() }
+                            track = buildAudioTrack(sampleRate)
+                            track.play()
+                        }
+                    } else if (outIdx >= 0) {
                         val outBuf = codec.getOutputBuffer(outIdx)
-                        if (outBuf != null && info.size > 0) {
+                        if (outBuf != null && info.size > 0 && !cancelFlag.get()) {
                             outBuf.position(info.offset)
                             outBuf.limit(info.offset + info.size)
                             outBuf.order(ByteOrder.LITTLE_ENDIAN)
-                            val shortCount = info.size / 2
-                            val stereoFloats = if (channels == 1) shortCount * 2 else shortCount
+
+                            val sampleCount = if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
+                                info.size / 4
+                            } else {
+                                info.size / 2
+                            }
+                            val stereoFloats = if (channels == 1) sampleCount * 2 else sampleCount
                             if (floatScratch.size < stereoFloats) {
                                 floatScratch = FloatArray(stereoFloats)
                             }
-                            if (channels == 1) {
-                                var f = 0
-                                for (s in 0 until shortCount) {
-                                    val v = outBuf.short / 32768.0f
-                                    floatScratch[f++] = v
-                                    floatScratch[f++] = v
+                            if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
+                                if (channels == 1) {
+                                    var f = 0
+                                    for (s in 0 until sampleCount) {
+                                        val v = outBuf.float
+                                        floatScratch[f++] = v
+                                        floatScratch[f++] = v
+                                    }
+                                } else {
+                                    for (s in 0 until sampleCount) {
+                                        floatScratch[s] = outBuf.float
+                                    }
                                 }
                             } else {
-                                for (s in 0 until shortCount) {
-                                    floatScratch[s] = outBuf.short / 32768.0f
+                                if (channels == 1) {
+                                    var f = 0
+                                    for (s in 0 until sampleCount) {
+                                        val v = outBuf.short / 32768.0f
+                                        floatScratch[f++] = v
+                                        floatScratch[f++] = v
+                                    }
+                                } else {
+                                    for (s in 0 until sampleCount) {
+                                        floatScratch[s] = outBuf.short / 32768.0f
+                                    }
                                 }
                             }
 
                             val bypass = _state.value.abCompareOriginal || _state.value.activeProfile.isBypass
                             processor.processStereoInterleavedRange(floatScratch, stereoFloats, bypass = bypass)
-                            track.write(floatScratch, 0, stereoFloats, AudioTrack.WRITE_BLOCKING)
-                            _state.value = _state.value.copy(positionMs = info.presentationTimeUs / 1000L)
+                            if (!cancelFlag.get() && !paused) {
+                                track?.write(floatScratch, 0, stereoFloats, AudioTrack.WRITE_BLOCKING)
+                                if (sessionGen.get() == mySessionId) {
+                                    _state.value = _state.value.copy(positionMs = info.presentationTimeUs / 1000L)
+                                }
+                            }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
                         if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
@@ -408,23 +578,27 @@ class HorusMusicPlayer(private val context: Context) {
                     }
                 }
             } catch (t: Throwable) {
-                if (!stopRequested) {
+                if (!cancelFlag.get() && sessionGen.get() == mySessionId) {
                     _state.value = _state.value.copy(errorMessage = t.message ?: "Playback error")
                 }
             } finally {
+                runCatching { track?.pause() }
+                runCatching { track?.flush() }
                 runCatching { track?.stop() }
                 runCatching { track?.release() }
                 runCatching { codec?.stop() }
                 runCatching { codec?.release() }
                 runCatching { extractor.release() }
-                abandonAudioFocus()
-                _state.value = _state.value.copy(isPlaying = false, isPaused = false)
-                if (completedNaturally && !stopRequested) {
-                    val cur = _state.value
-                    if (cur.repeatEnabled) {
-                        playIndex(cur.currentIndex)
-                    } else if (cur.playlist.size > 1) {
-                        nextTrack()
+                if (sessionGen.get() == mySessionId) {
+                    abandonAudioFocus()
+                    _state.value = _state.value.copy(isPlaying = false, isPaused = false)
+                    if (completedNaturally && !cancelFlag.get()) {
+                        val cur = _state.value
+                        if (cur.repeatEnabled) {
+                            playIndex(cur.currentIndex)
+                        } else if (cur.playlist.size > 1) {
+                            nextTrack()
+                        }
                     }
                 }
             }

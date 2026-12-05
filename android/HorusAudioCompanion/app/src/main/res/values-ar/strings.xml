@@ -86,4 +86,16 @@
     <string name="locating_active">جاري التحديد</string>
     <string name="stop_locating">إيقاف</string>
     <string name="dev_diagnostics_title">أدوات المطور والتشخيص</string>
+    <string name="conn_disconnected">غير متصل</string>
+    <string name="conn_discovered">تم الاكتشاف بالجوار</string>
+    <string name="conn_identified">تم التعرف على الجهاز</string>
+    <string name="conn_connecting">جاري الاتصال…</string>
+    <string name="conn_connected">متصل</string>
+    <string name="conn_reconnecting">جاري إعادة الاتصال…</string>
+    <string name="conn_lost">انقطع الاتصال</string>
+    <string name="conn_unsupported">جهاز غير مدعوم</string>
+    <string name="conn_bt_disabled">البلوتوث متوقف</string>
+    <string name="conn_unknown_error">خطأ غير معروف</string>
+    <string name="freshness_fresh">مباشر / حديث</string>
+    <string name="freshness_stale">آخر قراءة معروفة (قديمة)</string>
 </resources>

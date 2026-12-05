@@ -1,37 +1,34 @@
-# Python cache & bytecode
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
 *.egg-info/
 .pytest_cache/
-build/
-dist/
-
-# Virtual environments
+.mypy_cache/
+.ruff_cache/
 .venv/
 venv/
 env/
+dist/
+
+# Android / Gradle / Rust
+.gradle/
+build/
+target/
+local.properties
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
 
 # Runtime logs & local backups
 logs/
 backups/
 
-# OS & IDE files
+# OS & IDEs
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
-
-.idea/
-*.iml
-.gradle/
-local.properties
-build/
-.gradle/
-build/
-target/
-local.properties
-
-
 .vs/
-logs/telemetry_log.jsonl

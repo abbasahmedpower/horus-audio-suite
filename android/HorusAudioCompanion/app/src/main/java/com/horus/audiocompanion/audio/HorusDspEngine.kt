@@ -41,6 +41,11 @@ enum class HorusDspPreset(
         floatArrayOf(-2.5f, -1.5f, -0.5f, 0.5f, 1.5f, 2.5f, 2.0f, 1.0f, 0.5f, 0.0f),
         3.0f,
     ),
+    BASS_ENHANCED(
+        "Controlled Bass",
+        floatArrayOf(3.0f, 4.0f, 3.0f, 1.0f, -0.5f, 0.0f, 0.0f, 0.5f, 0.5f, 0.0f),
+        0.0f,
+    ),
 }
 
 enum class AudioContentType { MUSIC, SPEECH, GAMING, UNKNOWN }

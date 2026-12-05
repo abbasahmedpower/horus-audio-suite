@@ -33,33 +33,71 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.horus.audiocompanion.MainActivity
+import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
 import com.horus.audiocompanion.bluetooth.BleScannerManager
+import com.horus.audiocompanion.bluetooth.ScanStartOutcome
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
 import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import kotlinx.coroutines.delay
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface HorusWidgetEntryPoint {
+    fun scanner(): BleScannerManager
+    fun authoritativeRepo(): AuthoritativeDeviceRepository
+}
+
 /**
  * Widget Refresh Action:
- * Attempts a real bounded BLE scan when permissions and Bluetooth allow.
- * Preserves previous valid battery values on failure and updates status honestly.
+ * Uses the SINGLE shared @Singleton BleScannerManager via Hilt EntryPoint (respecting global throttle),
+ * awaits real scan completion, and preserves previous valid readings on failure/no-data.
  */
 class RefreshWidgetAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val repo = AuthoritativeDeviceRepository(context)
-        val scanner = BleScannerManager(context, repo)
-        if (!scanner.hasScanPermission()) {
-            repo.updateSnapshot { it.copy(lastError = "Permission required in app to refresh") }
-        } else if (!scanner.isBluetoothEnabled()) {
-            repo.updateSnapshot { it.copy(lastError = "Bluetooth is turned off") }
-        } else {
-            scanner.startScan(timeoutMs = 8_000L)
-            delay(8_200L)
-            scanner.stopScan()
+        val ep = EntryPointAccessors.fromApplication(context.applicationContext, HorusWidgetEntryPoint::class.java)
+        val repo = ep.authoritativeRepo()
+        val scanner = ep.scanner()
+
+        val prevTs = repo.snapshot.value.lastUpdatedEpochMs
+        val outcome = scanner.startScanWithOutcome(timeoutMs = 8_000L)
+        val nowMs = System.currentTimeMillis()
+        when (outcome) {
+            ScanStartOutcome.PERMISSION_DENIED -> repo.updateSnapshot {
+                it.copy(lastRefreshAttemptEpochMs = nowMs, lastRefreshStatus = "Permission required in app")
+            }
+            ScanStartOutcome.BLUETOOTH_DISABLED -> repo.updateSnapshot {
+                it.copy(lastRefreshAttemptEpochMs = nowMs, lastRefreshStatus = "Bluetooth is turned off")
+            }
+            ScanStartOutcome.THROTTLED -> repo.updateSnapshot {
+                it.copy(lastRefreshAttemptEpochMs = nowMs, lastRefreshStatus = "Scan throttled; try again shortly")
+            }
+            ScanStartOutcome.UNAVAILABLE -> repo.updateSnapshot {
+                it.copy(lastRefreshAttemptEpochMs = nowMs, lastRefreshStatus = "BLE scanner unavailable")
+            }
+            ScanStartOutcome.STARTED, ScanStartOutcome.ALREADY_RUNNING -> {
+                withTimeoutOrNull(9_000L) {
+                    scanner.isScanning.first { !it }
+                }
+                val newTs = repo.snapshot.value.lastUpdatedEpochMs
+                val msg = if (newTs != null && newTs != prevTs) {
+                    "Refreshed with live data"
+                } else {
+                    "No new Fast Pair broadcast"
+                }
+                repo.updateSnapshot {
+                    it.copy(lastRefreshAttemptEpochMs = System.currentTimeMillis(), lastRefreshStatus = msg)
+                }
+            }
         }
         HorusBudsWidget().update(context, glanceId)
     }
@@ -71,6 +109,7 @@ class WidgetRefreshWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
+        // Redraws persisted state cleanly without pretending to run a fresh BLE scan.
         val manager = GlanceAppWidgetManager(applicationContext)
         val ids = manager.getGlanceIds(HorusBudsWidget::class.java)
         ids.forEach { id -> HorusBudsWidget().update(applicationContext, id) }
@@ -80,17 +119,23 @@ class WidgetRefreshWorker @AssistedInject constructor(
 
 class HorusBudsWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snap = AuthoritativeDeviceRepository(context).snapshot.value
+        val ep = EntryPointAccessors.fromApplication(context.applicationContext, HorusWidgetEntryPoint::class.java)
+        val snap = ep.authoritativeRepo().snapshot.value
         provideContent { WidgetContent(snap) }
     }
 
     @Composable
     private fun WidgetContent(snap: AuthoritativeBatterySnapshot) {
         val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-        val updatedStr = snap.lastUpdatedEpochMs?.let { "Updated ${timeFmt.format(Date(it))}" } ?: "No observation yet"
+        val updatedStr = snap.lastUpdatedEpochMs?.let { "Observed ${timeFmt.format(Date(it))}" } ?: "No observation yet"
         val lrText = "L: ${snap.leftPercent?.let { "$it%" } ?: "--"}   R: ${snap.rightPercent?.let { "$it%" } ?: "--"}"
         val caseText = snap.casePercent?.let { "Case: $it%" } ?: "Case: Unavailable"
-        val statusLine = snap.lastError ?: "${snap.connectionState.name} • $updatedStr"
+        val freshnessStr = when (snap.freshness) {
+            BatteryFreshnessStatus.FRESH -> "Fresh"
+            BatteryFreshnessStatus.STALE -> "Stale"
+            BatteryFreshnessStatus.UNAVAILABLE -> "Unavailable"
+        }
+        val statusLine = snap.lastRefreshStatus ?: "$freshnessStr • $updatedStr"
 
         Column(
             modifier = GlanceModifier

@@ -70,9 +70,11 @@ object DeviceIdentityEvaluator {
                 combinedName.contains("soundcore")
             )
         val hasXiaomiMfg = XIAOMI_MANUFACTURER_ID in manufacturerIds
+        val normalizedModelId = fastPairModelIdHex?.trim()?.lowercase()
+        val hasValidModelIdFormat = normalizedModelId != null && normalizedModelId.matches(Regex("^[0-9a-f]{6}$"))
 
         if (hasFastPairServiceUuid) reasons.add("Fast Pair 0xFE2C service data present")
-        if (!fastPairModelIdHex.isNullOrBlank()) reasons.add("Fast Pair Model ID: $fastPairModelIdHex")
+        if (hasValidModelIdFormat) reasons.add("Fast Pair Model ID: $normalizedModelId")
         if (hasXiaomiMfg) reasons.add("Xiaomi Manufacturer ID (0x038F)")
         if (hasRedmiName) reasons.add("Device name matches Redmi Buds 4 Lite / M2231E1")
 

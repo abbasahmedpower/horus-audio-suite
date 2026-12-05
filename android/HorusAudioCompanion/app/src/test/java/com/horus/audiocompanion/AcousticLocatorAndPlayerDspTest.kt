@@ -1,8 +1,10 @@
 package com.horus.audiocompanion
 
+import android.media.AudioManager
 import com.horus.audiocompanion.audio.AcousticLocatorGenerator
-import com.horus.audiocompanion.audio.HorusPcmPlayer
+import com.horus.audiocompanion.audio.HorusDspMath
 import com.horus.audiocompanion.audio.LocatorChannel
+import com.horus.audiocompanion.audio.PlaybackFocusController
 import com.horus.audiocompanion.audio.SoftwarePcmProcessor
 import com.horus.audiocompanion.audio.SoundProfile
 import org.junit.Assert.assertEquals
@@ -66,5 +68,43 @@ class AcousticLocatorAndPlayerDspTest {
         val snapActive = proc.processStereoInterleaved(activeBuf, bypass = false)
         assertFalse(snapActive.clippingDetected)
         assertTrue(activeBuf.all { it.isFinite() })
+    }
+
+    @Test
+    fun manualPauseIsNeverOverriddenByAudioFocusGain() {
+        val fc = PlaybackFocusController()
+        fc.onNewPlaybackStarted()
+        fc.onUserPause()
+        // Transient loss while manually paused -> should NOT mark pausedByFocusLoss
+        assertEquals(
+            PlaybackFocusController.FocusAction.NONE,
+            fc.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT),
+        )
+        // Regaining focus must NOT auto-resume user-paused playback
+        assertEquals(
+            PlaybackFocusController.FocusAction.NONE,
+            fc.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN),
+        )
+
+        // Contrast: when playing, transient loss pauses and focus gain resumes
+        fc.onUserResume()
+        assertEquals(
+            PlaybackFocusController.FocusAction.PAUSE,
+            fc.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT),
+        )
+        assertEquals(
+            PlaybackFocusController.FocusAction.RESUME,
+            fc.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN),
+        )
+    }
+
+    @Test
+    fun bassAndVocalProfilesProduceDistinctMeasurableResponses() {
+        val bassBands = SoundProfile.BASS.preset!!.bandsDb
+        val vocalBands = SoundProfile.VOCAL.preset!!.bandsDb
+        assertTrue(bassBands[1] > vocalBands[1]) // 62 Hz Bass > Vocal
+        assertTrue(vocalBands[5] > bassBands[5]) // 1000 Hz Vocal > Bass
+        val (_, safePreamp) = HorusDspMath.computeEqSafePreampDb(bassBands, headroomDb = 1.0f)
+        assertTrue(safePreamp < 0f)
     }
 }
