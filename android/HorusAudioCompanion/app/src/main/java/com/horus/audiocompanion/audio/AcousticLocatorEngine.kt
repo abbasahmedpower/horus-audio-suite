@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -36,6 +37,19 @@ enum class LocatorLifecycleState {
     COMPLETED,
     BLOCKED,
     ERROR,
+    RELEASED,
+}
+
+enum class LocatorErrorCode {
+    NONE,
+    CONSENT_REQUIRED,
+    ALREADY_RELEASED,
+    INVALID_STATE_TRANSITION,
+    MODE_UNSUPPORTED,
+    ROUTE_UNVERIFIED,
+    FOCUS_DENIED,
+    BUFFER_INIT_FAILED,
+    AUDIO_WRITE_FAILED,
 }
 
 enum class LocatorMode {
@@ -63,6 +77,7 @@ enum class VerifiedOutputRoute {
 
 data class AcousticLocatorUiState(
     val lifecycleState: LocatorLifecycleState = LocatorLifecycleState.IDLE,
+    val errorCode: LocatorErrorCode = LocatorErrorCode.NONE,
     val selectedMode: LocatorMode = LocatorMode.PLAY_THROUGH_EARBUDS,
     val officialDeviceBeepCapability: HorusCapabilityState = HorusCapabilityState.UNAVAILABLE,
     val isPlaying: Boolean = false,
@@ -72,36 +87,114 @@ data class AcousticLocatorUiState(
     val channelSeparationVerified: Boolean = false,
     val remainingSeconds: Int = 0,
     val lastStopReason: String? = null,
+    val writeTelemetry: PcmWriteTelemetry = PcmWriteTelemetry(),
 )
 
 /**
- * Pure deterministic state machine for Find My Buds lifecycle & release safety.
+ * Closed-graph deterministic state machine for Find My Buds lifecycle & release safety.
  */
 class LocatorStateMachine {
     var state: LocatorLifecycleState = LocatorLifecycleState.IDLE
         private set
-    var isReleased: Boolean = false
+
+    var lastError: LocatorErrorCode = LocatorErrorCode.NONE
         private set
 
-    fun canStart(): Boolean = !isReleased && state !in setOf(
-        LocatorLifecycleState.CHECKING_ROUTE,
-        LocatorLifecycleState.REQUESTING_FOCUS,
-        LocatorLifecycleState.STARTING,
-        LocatorLifecycleState.PLAYING,
-        LocatorLifecycleState.STOPPING,
+    val isReleased: Boolean
+        get() = state == LocatorLifecycleState.RELEASED
+
+    companion object {
+        val LEGAL_TRANSITIONS: Map<LocatorLifecycleState, Set<LocatorLifecycleState>> = mapOf(
+            LocatorLifecycleState.IDLE to setOf(
+                LocatorLifecycleState.CHECKING_ROUTE,
+                LocatorLifecycleState.BLOCKED,
+                LocatorLifecycleState.ERROR,
+                LocatorLifecycleState.RELEASED,
+            ),
+            LocatorLifecycleState.CHECKING_ROUTE to setOf(
+                LocatorLifecycleState.REQUESTING_FOCUS,
+                LocatorLifecycleState.STOPPING,
+                LocatorLifecycleState.BLOCKED,
+                LocatorLifecycleState.ERROR,
+                LocatorLifecycleState.RELEASED,
+            ),
+            LocatorLifecycleState.REQUESTING_FOCUS to setOf(
+                LocatorLifecycleState.STARTING,
+                LocatorLifecycleState.STOPPING,
+                LocatorLifecycleState.BLOCKED,
+                LocatorLifecycleState.ERROR,
+                LocatorLifecycleState.RELEASED,
+            ),
+            LocatorLifecycleState.STARTING to setOf(
+                LocatorLifecycleState.PLAYING,
+                LocatorLifecycleState.STOPPING,
+                LocatorLifecycleState.BLOCKED,
+                LocatorLifecycleState.ERROR,
+                LocatorLifecycleState.RELEASED,
+            ),
+            LocatorLifecycleState.PLAYING to setOf(
+                LocatorLifecycleState.STOPPING,
+                LocatorLifecycleState.COMPLETED,
+                LocatorLifecycleState.BLOCKED,
+                LocatorLifecycleState.ERROR,
+                LocatorLifecycleState.RELEASED,
+            ),
+            LocatorLifecycleState.STOPPING to setOf(
+                LocatorLifecycleState.IDLE,
+                LocatorLifecycleState.COMPLETED,
+                LocatorLifecycleState.ERROR,
+                LocatorLifecycleState.RELEASED,
+            ),
+            LocatorLifecycleState.COMPLETED to setOf(
+                LocatorLifecycleState.IDLE,
+                LocatorLifecycleState.CHECKING_ROUTE,
+                LocatorLifecycleState.BLOCKED,
+                LocatorLifecycleState.RELEASED,
+            ),
+            LocatorLifecycleState.BLOCKED to setOf(
+                LocatorLifecycleState.IDLE,
+                LocatorLifecycleState.CHECKING_ROUTE,
+                LocatorLifecycleState.BLOCKED,
+                LocatorLifecycleState.RELEASED,
+            ),
+            LocatorLifecycleState.ERROR to setOf(
+                LocatorLifecycleState.IDLE,
+                LocatorLifecycleState.CHECKING_ROUTE,
+                LocatorLifecycleState.BLOCKED,
+                LocatorLifecycleState.RELEASED,
+            ),
+            LocatorLifecycleState.RELEASED to emptySet(),
+        )
+    }
+
+    @Synchronized
+    fun canStart(): Boolean = state in setOf(
+        LocatorLifecycleState.IDLE,
+        LocatorLifecycleState.COMPLETED,
+        LocatorLifecycleState.BLOCKED,
+        LocatorLifecycleState.ERROR,
     )
 
-    fun transition(next: LocatorLifecycleState): Boolean {
-        if (isReleased && next != LocatorLifecycleState.IDLE && next != LocatorLifecycleState.STOPPING) {
+    @Synchronized
+    fun transition(next: LocatorLifecycleState, error: LocatorErrorCode = LocatorErrorCode.NONE): Boolean {
+        if (state == LocatorLifecycleState.RELEASED) {
+            lastError = LocatorErrorCode.ALREADY_RELEASED
+            return false
+        }
+        val allowed = LEGAL_TRANSITIONS[state].orEmpty()
+        if (next !in allowed) {
+            lastError = LocatorErrorCode.INVALID_STATE_TRANSITION
             return false
         }
         state = next
+        lastError = error
         return true
     }
 
+    @Synchronized
     fun markReleased() {
-        isReleased = true
-        state = LocatorLifecycleState.IDLE
+        state = LocatorLifecycleState.RELEASED
+        lastError = LocatorErrorCode.NONE
     }
 }
 
@@ -110,9 +203,6 @@ object AcousticLocatorGenerator {
     const val HARD_CEILING_AMPLITUDE = 0.50f
     const val MAX_DURATION_SECONDS = 30
 
-    /**
-     * Generates a smooth, click-free repeating locating chirp into interleaved stereo PCM.
-     */
     fun fillStereoChirpBlock(
         buffer: FloatArray,
         sampleRate: Int,
@@ -122,9 +212,9 @@ object AcousticLocatorGenerator {
     ) {
         if (sampleRate <= 0 || buffer.size < 2) return
         val safeAmp = if (amplitude.isFinite()) amplitude.coerceIn(0.05f, HARD_CEILING_AMPLITUDE) else DEFAULT_AMPLITUDE
-        val cycleSamples = max(16, sampleRate / 2) // 500ms period (250ms chirp + 250ms silence)
-        val activeSamples = max(8, sampleRate / 4) // 250ms chirp
-        val fadeSamples = (sampleRate * 0.020).toInt().coerceIn(1, activeSamples / 3) // 20ms smooth ramp in/out
+        val cycleSamples = max(16, sampleRate / 2)
+        val activeSamples = max(8, sampleRate / 4)
+        val fadeSamples = (sampleRate * 0.020).toInt().coerceIn(1, activeSamples / 3)
 
         val frames = buffer.size / 2
         for (f in 0 until frames) {
@@ -152,22 +242,25 @@ object AcousticLocatorGenerator {
 
 /**
  * HORUS FIND MY BUDS (Acoustic Locator):
- * - Explicit state machine (`LocatorStateMachine`) with serialized lifecycleLock.
- * - Verifies actual AudioTrack routedDevice via OnRoutingChangedListener + bounded timeout.
- * - Never sends undocumented GATT commands (`OFFICIAL_DEVICE_BEEP` defaults to UNAVAILABLE).
+ * - Non-blocking UI API: start(), selectMode(), requestStop() never call Thread.join or latch.await on caller thread.
+ * - Serialized commandExecutor prevents lock/join inversion.
+ * - Closed-graph LocatorStateMachine + monotonic sessionGen guards against stale callbacks.
+ * - Uses shared bounded PcmOutputWriter for partial-write and AudioTrack error handling.
  */
 class AcousticLocatorEngine(private val context: Context) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val _state = MutableStateFlow(AcousticLocatorUiState())
     val state: StateFlow<AcousticLocatorUiState> = _state.asStateFlow()
 
-    private val lifecycleLock = Any()
     private val stateMachine = LocatorStateMachine()
+    private val commandExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "HorusLocatorCommandThread").apply { isDaemon = true }
+    }
     private val sessionGen = AtomicLong(0L)
     @Volatile private var activeCancelFlag: AtomicBoolean? = null
     @Volatile private var activeTrack: AudioTrack? = null
-    private var worker: Thread? = null
-    private var focusRequest: AudioFocusRequest? = null
+    @Volatile private var worker: Thread? = null
+    @Volatile private var focusRequest: AudioFocusRequest? = null
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
@@ -178,7 +271,7 @@ class AcousticLocatorEngine(private val context: Context) {
                 previousRoute == VerifiedOutputRoute.BLUETOOTH_AUDIO &&
                 _state.value.outputRoute != VerifiedOutputRoute.BLUETOOTH_AUDIO
             ) {
-                stop(reason = "Stopped automatically: Bluetooth audio route disconnected")
+                requestStop(reason = "Stopped automatically: Bluetooth audio route disconnected")
             }
         }
 
@@ -197,19 +290,16 @@ class AcousticLocatorEngine(private val context: Context) {
     }
 
     fun selectMode(mode: LocatorMode) {
-        synchronized(lifecycleLock) {
-            if (_state.value.isPlaying) {
-                stop("Mode changed")
-            }
-            _state.value = _state.value.copy(
-                selectedMode = mode,
-                lastStopReason = if (mode == LocatorMode.OFFICIAL_DEVICE_BEEP) {
-                    "Official device beep is UNAVAILABLE for this device (no verified public protocol)."
-                } else {
-                    null
-                },
-            )
-        }
+        requestStop("Mode changed")
+        _state.value = _state.value.copy(
+            selectedMode = mode,
+            errorCode = if (mode == LocatorMode.OFFICIAL_DEVICE_BEEP) LocatorErrorCode.MODE_UNSUPPORTED else LocatorErrorCode.NONE,
+            lastStopReason = if (mode == LocatorMode.OFFICIAL_DEVICE_BEEP) {
+                "Official device beep is UNAVAILABLE for this device (no verified public protocol)."
+            } else {
+                null
+            },
+        )
     }
 
     fun refreshRoute(): VerifiedOutputRoute {
@@ -234,263 +324,296 @@ class AcousticLocatorEngine(private val context: Context) {
     }
 
     fun start(userConsented: Boolean) {
-        if (!userConsented) return
-        synchronized(lifecycleLock) {
-            if (!stateMachine.canStart()) return
+        if (!userConsented) {
+            _state.value = _state.value.copy(
+                errorCode = LocatorErrorCode.CONSENT_REQUIRED,
+                lastStopReason = "User safety consent is required before playing locator tone.",
+            )
+            return
+        }
+        val requestedMode = _state.value.selectedMode
+        commandExecutor.execute { startInternal(requestedMode) }
+    }
 
-            val mode = _state.value.selectedMode
-            if (mode == LocatorMode.OFFICIAL_DEVICE_BEEP) {
-                stateMachine.transition(LocatorLifecycleState.BLOCKED)
-                _state.value = _state.value.copy(
-                    lifecycleState = LocatorLifecycleState.BLOCKED,
-                    lastStopReason = "Blocked: Official earbud buzzer command is UNAVAILABLE for this model.",
-                )
-                return
+    private fun startInternal(mode: LocatorMode) {
+        if (!stateMachine.canStart()) return
+
+        if (mode == LocatorMode.OFFICIAL_DEVICE_BEEP) {
+            stateMachine.transition(LocatorLifecycleState.BLOCKED, LocatorErrorCode.MODE_UNSUPPORTED)
+            _state.value = _state.value.copy(
+                lifecycleState = stateMachine.state,
+                errorCode = LocatorErrorCode.MODE_UNSUPPORTED,
+                lastStopReason = "Blocked: Official earbud buzzer command is UNAVAILABLE for this model.",
+            )
+            return
+        }
+        if (mode == LocatorMode.LAST_SEEN_RADAR) {
+            stateMachine.transition(LocatorLifecycleState.BLOCKED, LocatorErrorCode.MODE_UNSUPPORTED)
+            _state.value = _state.value.copy(
+                lifecycleState = stateMachine.state,
+                errorCode = LocatorErrorCode.MODE_UNSUPPORTED,
+                lastStopReason = "Last-Seen Radar uses BLE RSSI in Home/Scan; RSSI is approximate, not a distance meter.",
+            )
+            return
+        }
+
+        if (!stateMachine.transition(LocatorLifecycleState.CHECKING_ROUTE)) return
+        _state.value = _state.value.copy(lifecycleState = stateMachine.state, errorCode = LocatorErrorCode.NONE)
+
+        val route = refreshRoute()
+        if (mode == LocatorMode.PLAY_THROUGH_EARBUDS && route != VerifiedOutputRoute.BLUETOOTH_AUDIO) {
+            stateMachine.transition(LocatorLifecycleState.BLOCKED, LocatorErrorCode.ROUTE_UNVERIFIED)
+            _state.value = _state.value.copy(
+                lifecycleState = stateMachine.state,
+                errorCode = LocatorErrorCode.ROUTE_UNVERIFIED,
+                lastStopReason = "Blocked: Bluetooth earbuds are not an available audio output ($route).",
+            )
+            return
+        }
+
+        if (!stateMachine.transition(LocatorLifecycleState.REQUESTING_FOCUS)) return
+        _state.value = _state.value.copy(lifecycleState = stateMachine.state)
+
+        val focusResult = requestTransientFocus()
+        if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            stateMachine.transition(LocatorLifecycleState.BLOCKED, LocatorErrorCode.FOCUS_DENIED)
+            _state.value = _state.value.copy(
+                lifecycleState = stateMachine.state,
+                errorCode = LocatorErrorCode.FOCUS_DENIED,
+                lastStopReason = "Blocked: Audio focus denied by system",
+            )
+            return
+        }
+
+        if (!stateMachine.transition(LocatorLifecycleState.STARTING)) {
+            abandonFocus()
+            return
+        }
+        _state.value = _state.value.copy(lifecycleState = stateMachine.state)
+
+        val sampleRate = 48000
+        var createdTrack: AudioTrack? = null
+        var routingListener: AudioRouting.OnRoutingChangedListener? = null
+        try {
+            val minBuf = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_STEREO,
+                AudioFormat.ENCODING_PCM_FLOAT,
+            )
+            if (minBuf <= 0) {
+                throw IllegalStateException("AudioTrack.getMinBufferSize failed ($minBuf)")
             }
-            if (mode == LocatorMode.LAST_SEEN_RADAR) {
-                stateMachine.transition(LocatorLifecycleState.BLOCKED)
-                _state.value = _state.value.copy(
-                    lifecycleState = LocatorLifecycleState.BLOCKED,
-                    lastStopReason = "Last-Seen Radar uses BLE RSSI in Home/Scan; RSSI is approximate, not a distance meter.",
+
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
                 )
-                return
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                        .build(),
+                )
+                .setBufferSizeInBytes(max(minBuf, 4096 * 4))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+            createdTrack = track
+
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
+                throw IllegalStateException("AudioTrack failed to initialize (state=${track.state})")
             }
 
-            stateMachine.transition(LocatorLifecycleState.CHECKING_ROUTE)
-            _state.value = _state.value.copy(lifecycleState = LocatorLifecycleState.CHECKING_ROUTE)
-
-            val route = refreshRoute()
-            if (mode == LocatorMode.PLAY_THROUGH_EARBUDS && route != VerifiedOutputRoute.BLUETOOTH_AUDIO) {
-                stateMachine.transition(LocatorLifecycleState.BLOCKED)
-                _state.value = _state.value.copy(
-                    lifecycleState = LocatorLifecycleState.BLOCKED,
-                    lastStopReason = "Blocked: Bluetooth earbuds are not an available audio output ($route).",
-                )
-                return
-            }
-
-            stateMachine.transition(LocatorLifecycleState.REQUESTING_FOCUS)
-            _state.value = _state.value.copy(lifecycleState = LocatorLifecycleState.REQUESTING_FOCUS)
-
-            val focusResult = requestTransientFocus()
-            if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                stateMachine.transition(LocatorLifecycleState.BLOCKED)
-                _state.value = _state.value.copy(
-                    lifecycleState = LocatorLifecycleState.BLOCKED,
-                    lastStopReason = "Blocked: Audio focus denied by system",
-                )
-                return
-            }
-
-            stateMachine.transition(LocatorLifecycleState.STARTING)
-            _state.value = _state.value.copy(lifecycleState = LocatorLifecycleState.STARTING)
-
-            val sampleRate = 48000
-            var createdTrack: AudioTrack? = null
-            var routingListener: AudioRouting.OnRoutingChangedListener? = null
-            try {
-                val minBuf = AudioTrack.getMinBufferSize(
-                    sampleRate,
-                    AudioFormat.CHANNEL_OUT_STEREO,
-                    AudioFormat.ENCODING_PCM_FLOAT,
-                )
-                if (minBuf <= 0) {
-                    throw IllegalStateException("AudioTrack.getMinBufferSize failed ($minBuf)")
+            if (mode == LocatorMode.PLAY_THROUGH_EARBUDS) {
+                val preferredBt = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    .firstOrNull { isBluetoothOutput(it) }
+                if (preferredBt != null) {
+                    track.preferredDevice = preferredBt
                 }
+            }
 
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build(),
+            val routeLatch = CountDownLatch(1)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                val listener = AudioRouting.OnRoutingChangedListener { routeLatch.countDown() }
+                routingListener = listener
+                track.addOnRoutingChangedListener(listener, Handler(Looper.getMainLooper()))
+            }
+
+            track.play()
+
+            if (mode == LocatorMode.PLAY_THROUGH_EARBUDS) {
+                if (track.routedDevice == null) {
+                    routeLatch.await(350, TimeUnit.MILLISECONDS)
+                }
+                val routed = track.routedDevice
+                if (routed == null || !isBluetoothOutput(routed)) {
+                    val routedDesc = routed?.productName?.toString() ?: "UNVERIFIED"
+                    throw SecurityRouteException(
+                        "ROUTE_UNVERIFIED: Audio routed to $routedDesc instead of Bluetooth earbuds",
                     )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                            .build(),
-                    )
-                    .setBufferSizeInBytes(max(minBuf, 4096 * 4))
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build()
-                createdTrack = track
-
-                if (track.state != AudioTrack.STATE_INITIALIZED) {
-                    throw IllegalStateException("AudioTrack failed to initialize (state=${track.state})")
                 }
+                _state.value = _state.value.copy(routeDescription = "Verified Routed Output: ${routed.productName}")
+            }
 
-                if (mode == LocatorMode.PLAY_THROUGH_EARBUDS) {
-                    val preferredBt = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                        .firstOrNull { isBluetoothOutput(it) }
-                    if (preferredBt != null) {
-                        track.preferredDevice = preferredBt
-                    }
-                }
+            val myGen = sessionGen.incrementAndGet()
+            val cancelFlag = AtomicBoolean(false)
+            activeCancelFlag = cancelFlag
+            activeTrack = track
 
-                val routeLatch = CountDownLatch(1)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    val listener = AudioRouting.OnRoutingChangedListener {
-                        routeLatch.countDown()
-                    }
-                    routingListener = listener
-                    track.addOnRoutingChangedListener(listener, Handler(Looper.getMainLooper()))
-                }
+            if (!stateMachine.transition(LocatorLifecycleState.PLAYING)) {
+                throw IllegalStateException("Cancelled before playback start")
+            }
+            _state.value = _state.value.copy(
+                lifecycleState = LocatorLifecycleState.PLAYING,
+                errorCode = LocatorErrorCode.NONE,
+                isPlaying = true,
+                remainingSeconds = AcousticLocatorGenerator.MAX_DURATION_SECONDS,
+                lastStopReason = null,
+            )
 
-                track.play()
-
-                if (mode == LocatorMode.PLAY_THROUGH_EARBUDS) {
-                    if (track.routedDevice == null) {
-                        routeLatch.await(350, TimeUnit.MILLISECONDS)
-                    }
-                    val routed = track.routedDevice
-                    if (routed == null || !isBluetoothOutput(routed)) {
-                        val routedDesc = routed?.productName?.toString() ?: "UNVERIFIED"
-                        throw SecurityRouteException(
-                            "ROUTE_UNVERIFIED: Audio routed to $routedDesc instead of Bluetooth earbuds",
+            worker = thread(start = true, name = "HorusAcousticLocatorThread-$myGen") {
+                val blockFrames = 512
+                val pcm = FloatArray(blockFrames * 2)
+                val writer = PcmOutputWriter(channels = 2)
+                var frameIdx = 0L
+                val maxFrames = sampleRate.toLong() * AcousticLocatorGenerator.MAX_DURATION_SECONDS
+                var lastEmittedRemaining = AcousticLocatorGenerator.MAX_DURATION_SECONDS
+                var finalReason: String? = null
+                var finalErr = LocatorErrorCode.NONE
+                var endState = LocatorLifecycleState.COMPLETED
+                try {
+                    while (!cancelFlag.get() && sessionGen.get() == myGen && frameIdx < maxFrames) {
+                        val ch = _state.value.selectedChannel
+                        AcousticLocatorGenerator.fillStereoChirpBlock(pcm, sampleRate, frameIdx, ch)
+                        val outcome = writer.writeAll(
+                            sink = { buf, off, cnt -> track.write(buf, off, cnt, AudioTrack.WRITE_BLOCKING) },
+                            buffer = pcm,
+                            sampleCount = pcm.size,
+                            cancelFlag = cancelFlag,
                         )
-                    }
-                    _state.value = _state.value.copy(routeDescription = "Verified Routed Output: ${routed.productName}")
-                }
-
-                val myGen = sessionGen.incrementAndGet()
-                val cancelFlag = AtomicBoolean(false)
-                activeCancelFlag = cancelFlag
-                activeTrack = track
-
-                stateMachine.transition(LocatorLifecycleState.PLAYING)
-                _state.value = _state.value.copy(
-                    lifecycleState = LocatorLifecycleState.PLAYING,
-                    isPlaying = true,
-                    remainingSeconds = AcousticLocatorGenerator.MAX_DURATION_SECONDS,
-                    lastStopReason = null,
-                )
-
-                worker = thread(start = true, name = "HorusAcousticLocatorThread-$myGen") {
-                    val blockFrames = 512
-                    val pcm = FloatArray(blockFrames * 2)
-                    var frameIdx = 0L
-                    val maxFrames = sampleRate.toLong() * AcousticLocatorGenerator.MAX_DURATION_SECONDS
-                    var finalReason: String? = null
-                    var endState = LocatorLifecycleState.COMPLETED
-                    try {
-                        while (!cancelFlag.get() && sessionGen.get() == myGen && frameIdx < maxFrames) {
-                            val ch = _state.value.selectedChannel
-                            AcousticLocatorGenerator.fillStereoChirpBlock(pcm, sampleRate, frameIdx, ch)
-                            val written = track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
-                            if (written < 0) {
-                                finalReason = "AudioTrack write error ($written)"
+                        when (outcome) {
+                            is PcmWriteOutcome.Completed -> {
+                                frameIdx += blockFrames
+                                val rem = ((maxFrames - frameIdx) / sampleRate).toInt().coerceAtLeast(0)
+                                if (rem != lastEmittedRemaining) {
+                                    lastEmittedRemaining = rem
+                                    _state.value = _state.value.copy(remainingSeconds = rem)
+                                }
+                            }
+                            PcmWriteOutcome.Cancelled -> break
+                            is PcmWriteOutcome.Failed -> {
+                                finalReason = outcome.reason
+                                finalErr = LocatorErrorCode.AUDIO_WRITE_FAILED
                                 endState = LocatorLifecycleState.ERROR
                                 break
                             }
-                            frameIdx += blockFrames
-                            val rem = ((maxFrames - frameIdx) / sampleRate).toInt().coerceAtLeast(0)
-                            _state.value = _state.value.copy(remainingSeconds = rem)
                         }
-                        if (finalReason == null && frameIdx >= maxFrames) {
-                            finalReason = "Auto-stopped after ${AcousticLocatorGenerator.MAX_DURATION_SECONDS}s safety limit"
-                        }
-                    } catch (t: Throwable) {
-                        finalReason = t.message ?: "Playback worker error"
-                        endState = LocatorLifecycleState.ERROR
-                    } finally {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                            routingListener?.let { runCatching { track.removeOnRoutingChangedListener(it) } }
-                        }
-                        runCatching { track.pause() }
-                        runCatching { track.flush() }
-                        runCatching { track.stop() }
-                        runCatching { track.release() }
-                        if (activeTrack === track) activeTrack = null
-                        abandonFocus()
-                        synchronized(lifecycleLock) {
-                            if (sessionGen.get() == myGen) {
-                                stateMachine.transition(endState)
-                            }
-                        }
+                    }
+                    if (finalReason == null && frameIdx >= maxFrames) {
+                        finalReason = "Auto-stopped after ${AcousticLocatorGenerator.MAX_DURATION_SECONDS}s safety limit"
+                    }
+                } catch (t: Throwable) {
+                    finalReason = t.message ?: "Playback worker error"
+                    finalErr = LocatorErrorCode.AUDIO_WRITE_FAILED
+                    endState = LocatorLifecycleState.ERROR
+                } finally {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        routingListener?.let { runCatching { track.removeOnRoutingChangedListener(it) } }
+                    }
+                    runCatching { track.pause() }
+                    runCatching { track.flush() }
+                    runCatching { track.stop() }
+                    runCatching { track.release() }
+                    if (activeTrack === track) activeTrack = null
+                    abandonFocus()
+
+                    if (sessionGen.get() == myGen) {
+                        stateMachine.transition(endState, finalErr)
                         _state.value = _state.value.copy(
-                            lifecycleState = if (_state.value.lastStopReason != null && endState == LocatorLifecycleState.COMPLETED) {
-                                LocatorLifecycleState.IDLE
-                            } else {
-                                endState
-                            },
+                            lifecycleState = stateMachine.state,
+                            errorCode = finalErr,
                             isPlaying = false,
                             remainingSeconds = 0,
                             lastStopReason = finalReason ?: _state.value.lastStopReason,
+                            writeTelemetry = writer.snapshot(),
                         )
                     }
                 }
-            } catch (sec: SecurityRouteException) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    routingListener?.let { l -> createdTrack?.let { t -> runCatching { t.removeOnRoutingChangedListener(l) } } }
-                }
-                createdTrack?.let { t ->
-                    runCatching { t.pause(); t.flush(); t.stop(); t.release() }
-                }
-                abandonFocus()
-                stateMachine.transition(LocatorLifecycleState.BLOCKED)
-                _state.value = _state.value.copy(
-                    lifecycleState = LocatorLifecycleState.BLOCKED,
-                    isPlaying = false,
-                    outputRoute = VerifiedOutputRoute.UNKNOWN,
-                    routeDescription = "ROUTE_UNVERIFIED",
-                    lastStopReason = sec.message,
-                )
-            } catch (t: Throwable) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    routingListener?.let { l -> createdTrack?.let { tr -> runCatching { tr.removeOnRoutingChangedListener(l) } } }
-                }
-                createdTrack?.let { tr ->
-                    runCatching { tr.pause(); tr.flush(); tr.stop(); tr.release() }
-                }
-                abandonFocus()
-                stateMachine.transition(LocatorLifecycleState.ERROR)
-                _state.value = _state.value.copy(
-                    lifecycleState = LocatorLifecycleState.ERROR,
-                    isPlaying = false,
-                    lastStopReason = t.message ?: "Failed to start audio track",
-                )
             }
+        } catch (sec: SecurityRouteException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                routingListener?.let { l -> createdTrack?.let { t -> runCatching { t.removeOnRoutingChangedListener(l) } } }
+            }
+            createdTrack?.let { t -> runCatching { t.pause(); t.flush(); t.stop(); t.release() } }
+            abandonFocus()
+            stateMachine.transition(LocatorLifecycleState.BLOCKED, LocatorErrorCode.ROUTE_UNVERIFIED)
+            _state.value = _state.value.copy(
+                lifecycleState = stateMachine.state,
+                errorCode = LocatorErrorCode.ROUTE_UNVERIFIED,
+                isPlaying = false,
+                outputRoute = VerifiedOutputRoute.UNKNOWN,
+                routeDescription = "ROUTE_UNVERIFIED",
+                lastStopReason = sec.message,
+            )
+        } catch (t: Throwable) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                routingListener?.let { l -> createdTrack?.let { tr -> runCatching { tr.removeOnRoutingChangedListener(l) } } }
+            }
+            createdTrack?.let { tr -> runCatching { tr.pause(); tr.flush(); tr.stop(); tr.release() } }
+            abandonFocus()
+            stateMachine.transition(LocatorLifecycleState.ERROR, LocatorErrorCode.BUFFER_INIT_FAILED)
+            _state.value = _state.value.copy(
+                lifecycleState = stateMachine.state,
+                errorCode = LocatorErrorCode.BUFFER_INIT_FAILED,
+                isPlaying = false,
+                lastStopReason = t.message ?: "Failed to start audio track",
+            )
         }
     }
 
-    fun stop(reason: String = "Stopped by user") {
-        val w: Thread?
-        synchronized(lifecycleLock) {
-            stateMachine.transition(LocatorLifecycleState.STOPPING)
-            sessionGen.incrementAndGet()
-            activeCancelFlag?.set(true)
-            activeTrack?.let { t ->
-                runCatching { t.pause() }
-                runCatching { t.flush() }
-                runCatching { t.stop() }
-            }
-            w = worker
-            worker = null
-            _state.value = _state.value.copy(
-                lifecycleState = LocatorLifecycleState.STOPPING,
-                isPlaying = false,
-                lastStopReason = reason,
-            )
+    /**
+     * Non-blocking stop request safe to call from Main/UI thread or audio callbacks.
+     */
+    fun requestStop(reason: String = "Stopped by user") {
+        sessionGen.incrementAndGet()
+        activeCancelFlag?.set(true)
+        activeTrack?.let { t ->
+            runCatching { t.pause() }
+            runCatching { t.flush() }
+            runCatching { t.stop() }
         }
-        if (w != null && w !== Thread.currentThread()) {
-            runCatching { w.join(600) }
+        stateMachine.transition(LocatorLifecycleState.STOPPING)
+        _state.value = _state.value.copy(
+            lifecycleState = if (stateMachine.isReleased) LocatorLifecycleState.RELEASED else LocatorLifecycleState.IDLE,
+            isPlaying = false,
+            remainingSeconds = 0,
+            lastStopReason = reason,
+        )
+        if (stateMachine.state == LocatorLifecycleState.STOPPING) {
+            stateMachine.transition(LocatorLifecycleState.IDLE)
         }
-        synchronized(lifecycleLock) {
-            if (!stateMachine.isReleased && stateMachine.state == LocatorLifecycleState.STOPPING) {
-                stateMachine.transition(LocatorLifecycleState.IDLE)
-                _state.value = _state.value.copy(lifecycleState = LocatorLifecycleState.IDLE)
-            }
+    }
+
+    /** Backwards-compatible non-blocking alias. */
+    fun stop(reason: String = "Stopped by user") = requestStop(reason)
+
+    /** For deterministic shutdown/testing only; never call on UI thread. */
+    fun awaitStopped(timeoutMs: Long = 1000L): Boolean {
+        val w = worker ?: return true
+        if (w !== Thread.currentThread()) {
+            runCatching { w.join(timeoutMs) }
         }
+        return !w.isAlive
     }
 
     fun release() {
-        stop("Released")
-        synchronized(lifecycleLock) {
-            stateMachine.markReleased()
-            runCatching { audioManager.unregisterAudioDeviceCallback(deviceCallback) }
-        }
+        requestStop("Released")
+        stateMachine.markReleased()
+        runCatching { audioManager.unregisterAudioDeviceCallback(deviceCallback) }
+        commandExecutor.shutdownNow()
     }
 
     private fun requestTransientFocus(): Int {

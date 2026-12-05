@@ -1,0 +1,21 @@
+# HORUS V6 Baseline Report
+
+- **Working Branch:** `work/horus-v6-qualification` (branched from `work/horus-v4-reliability` @ `8003f43`)
+- **Remote:** `origin -> https://github.com/abbasahmedpower/horus-audio-suite.git`
+- **Version Metadata:** `VERSION = 4.0.0` (`pyproject.toml: version = "4.0.0"`)
+- **Host OS / Toolchains:**
+  - Windows 10 Pro (`10.0.19045`)
+  - Python `3.14.7` (`bleak 3.1.0` installed)
+  - Java `20.0.1` (`Java HotSpot 64-Bit Server VM`)
+  - Android SDK (`F:\Android\Sdk`, `compileSdk = 35`, `minSdk = 28`, Gradle `8.12.1`)
+  - Rust (`rustc` / `cargo`): **BLOCKED** (no default toolchain manifest configured)
+  - `adb` / Physical Android Device: **NOT TESTED / BLOCKED** (`adb` not installed / no Android device attached)
+- **Baseline Reproduction Results (Prior to V6 Fixes):**
+  - `src/buds_lab/desktop_gui.py:58` initialized `DeviceAdapterRegistry(allow_code_adapters=True)` -> **CURRENTLY REPRODUCED** (Fixed in M1).
+  - `.github/workflows/ci.yml:39` ran `pip-audit -r requirements.txt || true` -> **CURRENTLY REPRODUCED** (Fixed in M1).
+  - `research_archive/gatt_dump.txt` contained 1 unredacted MAC pattern -> **CURRENTLY REPRODUCED** (Redacted in working tree in M1).
+  - `AcousticLocatorEngine.kt` used synchronous `Thread.join` / lock inversion & raw `AudioTrack.write` -> **CURRENTLY REPRODUCED** (Fixed in M2).
+  - `HorusMusicPlayer.kt` used `@Synchronized` + `w.join(800)` on caller thread & synchronous `MediaMetadataRetriever` -> **CURRENTLY REPRODUCED** (Fixed in M3-M4).
+  - `TransparencyMonitorEngine.kt` used `ArrayList` sorting inside worker loop & labelled software loop duration ambiguously -> **CURRENTLY REPRODUCED** (Fixed in M5).
+  - `HorusAudioIntelligence.kt` computed ZCR across interleaved L/R boundaries & called fixed heuristics `confidence` -> **CURRENTLY REPRODUCED** (Fixed in M5).
+  - `HorusVideoScreen.kt` / `MainActivity.kt` parsed unbounded subtitles on caller thread, reset brightness to `-1f`, and flooded `seekTo` during drags -> **CURRENTLY REPRODUCED** (Fixed in M6).

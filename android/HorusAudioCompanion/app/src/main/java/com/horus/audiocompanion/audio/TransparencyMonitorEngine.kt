@@ -16,20 +16,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
-import kotlin.math.tan
 
 enum class TransparencyLatencyClass {
-    NOT_MEASURED,
-    LOW_LATENCY_VERIFIED,
-    HIGH_LATENCY,
+    UNVERIFIED,
+    SOFTWARE_PIPELINE_CYCLE_ESTIMATE,
+    HIGH_SOFTWARE_CYCLE,
     ROUTE_UNSUPPORTED,
 }
 
@@ -39,57 +36,62 @@ data class TransparencyUiState(
     val hasMicPermission: Boolean = false,
     val windFilterEnabled: Boolean = true,
     val gainDb: Float = 0.0f,
-    val latencyClass: TransparencyLatencyClass = TransparencyLatencyClass.NOT_MEASURED,
-    val medianLatencyMs: Double = 0.0,
-    val p95LatencyMs: Double = 0.0,
-    val p99LatencyMs: Double = 0.0,
+    val latencyClass: TransparencyLatencyClass = TransparencyLatencyClass.UNVERIFIED,
+    val softwarePipelineMedianMs: Double = 0.0,
+    val softwarePipelineP95Ms: Double = 0.0,
+    val softwarePipelineP99Ms: Double = 0.0,
+    val micToEarLatencyVerified: Boolean = false,
     val underruns: Long = 0L,
     val overruns: Long = 0L,
-    val statusMessage: String = "Experimental Transparency Monitor is OFF (NOT hardware ANC).",
+    val statusMessage: String = "Experimental Transparency Monitor is OFF (NOT hardware ANC; mic-to-ear latency UNVERIFIED).",
 )
 
 /**
- * Bounded Single-Producer Single-Consumer lock-free ring buffer for audio blocks.
- * Zero allocations after construction.
+ * Bounded Single-Producer Single-Consumer (SPSC) lock-free ring buffer.
+ * Enforces single producer (write) and single consumer (read) using monotonic 64-bit
+ * AtomicLong indices so index arithmetic is wrap-safe and overflow-free.
  */
 class SpscFloatRingBuffer(capacitySamples: Int) {
     private val capacity = capacitySamples.coerceAtLeast(256)
     private val data = FloatArray(capacity)
-    private val readIdx = AtomicInteger(0)
-    private val writeIdx = AtomicInteger(0)
+    private val readSeq = AtomicLong(0L)
+    private val writeSeq = AtomicLong(0L)
 
-    fun availableToRead(): Int = writeIdx.get() - readIdx.get()
+    fun availableToRead(): Int = (writeSeq.get() - readSeq.get()).toInt().coerceIn(0, capacity)
     fun availableToWrite(): Int = capacity - availableToRead()
 
     fun write(src: FloatArray, count: Int): Int {
-        val toWrite = min(count, availableToWrite())
-        var w = writeIdx.get()
+        val safeCount = count.coerceIn(0, src.size)
+        val r = readSeq.get()
+        val w = writeSeq.get()
+        val free = (capacity - (w - r)).toInt().coerceAtLeast(0)
+        val toWrite = min(safeCount, free)
         for (i in 0 until toWrite) {
-            data[(w + i) % capacity] = src[i]
+            data[((w + i) % capacity).toInt()] = src[i]
         }
-        writeIdx.set(w + toWrite)
+        writeSeq.lazySet(w + toWrite)
         return toWrite
     }
 
     fun read(dst: FloatArray, count: Int): Int {
-        val toRead = min(count, availableToRead())
-        var r = readIdx.get()
+        val safeCount = count.coerceIn(0, dst.size)
+        val w = writeSeq.get()
+        val r = readSeq.get()
+        val avail = (w - r).toInt().coerceIn(0, capacity)
+        val toRead = min(safeCount, avail)
         for (i in 0 until toRead) {
-            dst[i] = data[(r + i) % capacity]
+            dst[i] = data[((r + i) % capacity).toInt()]
         }
-        readIdx.set(r + toRead)
+        readSeq.lazySet(r + toRead)
         return toRead
     }
 
     fun clear() {
-        readIdx.set(0)
-        writeIdx.set(0)
+        readSeq.set(0L)
+        writeSeq.set(0L)
     }
 }
 
-/**
- * 1-pole high-pass wind/rumble filter (zero allocations).
- */
 class OnePoleHighPassFilter(cutoffHz: Double, sampleRate: Int) {
     private val alpha: Float
     private var prevIn = 0f
@@ -113,27 +115,29 @@ class OnePoleHighPassFilter(cutoffHz: Double, sampleRate: Int) {
 }
 
 object TransparencyLatencyStats {
-    fun summarize(samplesMs: List<Double>): Triple<Double, Double, Double> {
-        if (samplesMs.isEmpty()) return Triple(0.0, 0.0, 0.0)
-        val sorted = samplesMs.sorted()
+    fun summarizeArray(samplesMs: DoubleArray, count: Int): Triple<Double, Double, Double> {
+        val n = count.coerceIn(0, samplesMs.size)
+        if (n == 0) return Triple(0.0, 0.0, 0.0)
+        val copy = samplesMs.copyOf(n)
+        copy.sort()
         fun pct(p: Double): Double {
-            val idx = ((sorted.size - 1) * p).toInt().coerceIn(0, sorted.lastIndex)
-            return sorted[idx]
+            val idx = ((n - 1) * p).toInt().coerceIn(0, n - 1)
+            return copy[idx]
         }
         return Triple(pct(0.50), pct(0.95), pct(0.99))
     }
 
-    fun classify(medianMs: Double): TransparencyLatencyClass = when {
-        medianMs <= 0.0 -> TransparencyLatencyClass.NOT_MEASURED
-        medianMs <= 45.0 -> TransparencyLatencyClass.LOW_LATENCY_VERIFIED
-        else -> TransparencyLatencyClass.HIGH_LATENCY
+    fun classifySoftwareCycle(medianMs: Double): TransparencyLatencyClass = when {
+        medianMs <= 0.0 -> TransparencyLatencyClass.UNVERIFIED
+        medianMs <= 45.0 -> TransparencyLatencyClass.SOFTWARE_PIPELINE_CYCLE_ESTIMATE
+        else -> TransparencyLatencyClass.HIGH_SOFTWARE_CYCLE
     }
 }
 
 /**
  * Opt-in Experimental Transparency Monitor.
- * Routes phone microphone -> wind high-pass -> bounded gain/limiter -> active headset output.
- * Explicitly NOT hardware earbud ANC.
+ * Routes phone microphone -> wind high-pass -> bounded gain/sample-peak limiter -> active headset output.
+ * Explicitly NOT hardware earbud ANC; mic-to-ear latency remains UNVERIFIED without physical loopback.
  */
 class TransparencyMonitorEngine(private val context: Context) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -147,7 +151,7 @@ class TransparencyMonitorEngine(private val context: Context) {
     @Volatile private var cancelFlag: AtomicBoolean? = null
     @Volatile private var activeRecord: AudioRecord? = null
     @Volatile private var activeTrack: AudioTrack? = null
-    private var worker: Thread? = null
+    @Volatile private var worker: Thread? = null
 
     fun hasMicPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -178,7 +182,7 @@ class TransparencyMonitorEngine(private val context: Context) {
         if (!userConsented) return
         synchronized(lock) {
             if (_state.value.isEnabled) return
-            if (!hasMicPermission()) {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 _state.value = _state.value.copy(
                     hasMicPermission = false,
                     statusMessage = "Blocked: RECORD_AUDIO permission required.",
@@ -212,9 +216,6 @@ class TransparencyMonitorEngine(private val context: Context) {
             var rec: AudioRecord? = null
             var trk: AudioTrack? = null
             try {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    throw SecurityException("RECORD_AUDIO permission not granted")
-                }
                 rec = AudioRecord.Builder()
                     .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
                     .setAudioFormat(
@@ -263,7 +264,8 @@ class TransparencyMonitorEngine(private val context: Context) {
                     isEnabled = true,
                     underruns = 0L,
                     overruns = 0L,
-                    statusMessage = "Experimental Transparency Monitor active -> ${headsetOut.productName}",
+                    micToEarLatencyVerified = false,
+                    statusMessage = "Experimental Transparency Monitor active -> ${headsetOut.productName} (mic-to-ear latency UNVERIFIED)",
                 )
 
                 worker = thread(start = true, name = "HorusTransparencyThread-$myGen") {
@@ -272,10 +274,15 @@ class TransparencyMonitorEngine(private val context: Context) {
                     val outBuf = FloatArray(block)
                     val ring = SpscFloatRingBuffer(block * 8)
                     val hpf = OnePoleHighPassFilter(cutoffHz = 120.0, sampleRate = sr)
-                    val latencySamples = ArrayList<Double>(64)
+                    val writer = PcmOutputWriter(channels = 1)
+                    // Preallocated fixed ring for cycle timing (no allocations in audio loop)
+                    val cycleRing = DoubleArray(64)
+                    var cycleWriteIdx = 0
+                    var cycleCount = 0
                     var underruns = 0L
                     var overruns = 0L
                     var ramp = 0.0f
+                    var lastPublishMs = 0L
                     try {
                         while (!flag.get() && sessionGen.get() == myGen) {
                             val t0 = System.nanoTime()
@@ -299,22 +306,31 @@ class TransparencyMonitorEngine(private val context: Context) {
                             for (i in 0 until popped) {
                                 ramp = (ramp + 0.01f).coerceAtMost(1.0f)
                                 val s = (outBuf[i] * gainLinear * ramp)
-                                // Soft ceiling limiter (-0.95f)
                                 outBuf[i] = s.coerceIn(-0.95f, 0.95f)
                             }
                             if (popped > 0) {
-                                trk.write(outBuf, 0, popped, AudioTrack.WRITE_BLOCKING)
+                                val writeRes = writer.writeAll(
+                                    sink = { b, off, cnt -> trk.write(b, off, cnt, AudioTrack.WRITE_BLOCKING) },
+                                    buffer = outBuf,
+                                    sampleCount = popped,
+                                    cancelFlag = flag,
+                                )
+                                if (writeRes is PcmWriteOutcome.Failed) break
                             }
-                            val dtMs = (System.nanoTime() - t0) / 1_000_000.0 + (block.toDouble() / sr) * 1000.0
-                            if (latencySamples.size >= 64) latencySamples.removeAt(0)
-                            latencySamples.add(dtMs)
-                            if (latencySamples.size % 16 == 0) {
-                                val (med, p95, p99) = TransparencyLatencyStats.summarize(latencySamples)
+                            val dtMs = (System.nanoTime() - t0) / 1_000_000.0
+                            cycleRing[cycleWriteIdx] = dtMs
+                            cycleWriteIdx = (cycleWriteIdx + 1) % cycleRing.size
+                            if (cycleCount < cycleRing.size) cycleCount++
+
+                            val nowMs = System.currentTimeMillis()
+                            if (nowMs - lastPublishMs >= 250L && cycleCount >= 8) {
+                                lastPublishMs = nowMs
+                                val (med, p95, p99) = TransparencyLatencyStats.summarizeArray(cycleRing, cycleCount)
                                 _state.value = _state.value.copy(
-                                    medianLatencyMs = med,
-                                    p95LatencyMs = p95,
-                                    p99LatencyMs = p99,
-                                    latencyClass = TransparencyLatencyStats.classify(med),
+                                    softwarePipelineMedianMs = med,
+                                    softwarePipelineP95Ms = p95,
+                                    softwarePipelineP99Ms = p99,
+                                    latencyClass = TransparencyLatencyStats.classifySoftwareCycle(med),
                                     underruns = underruns,
                                     overruns = overruns,
                                 )
@@ -340,18 +356,10 @@ class TransparencyMonitorEngine(private val context: Context) {
     }
 
     fun stop(reason: String = "Transparency Monitor stopped") {
-        val w: Thread?
-        synchronized(lock) {
-            sessionGen.incrementAndGet()
-            cancelFlag?.set(true)
-            runCatching { activeRecord?.stop() }
-            runCatching { activeTrack?.pause(); activeTrack?.flush(); activeTrack?.stop() }
-            w = worker
-            worker = null
-            _state.value = _state.value.copy(isEnabled = false, statusMessage = reason)
-        }
-        if (w != null && w !== Thread.currentThread()) {
-            runCatching { w.join(600) }
-        }
+        sessionGen.incrementAndGet()
+        cancelFlag?.set(true)
+        runCatching { activeRecord?.stop() }
+        runCatching { activeTrack?.pause(); activeTrack?.flush(); activeTrack?.stop() }
+        _state.value = _state.value.copy(isEnabled = false, statusMessage = reason)
     }
 }

@@ -48,16 +48,20 @@ object MxGestureMath {
 }
 
 object SrtVttSubtitleParser {
+    const val MAX_SUBTITLE_BYTES = 2 * 1024 * 1024
+    const val MAX_CUES = 10_000
+    const val MAX_CUE_TEXT_LEN = 512
+
     private val TIME_LINE_REGEX = Regex(
         """(\d{1,2}:)?(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{1,2}:)?(\d{2}):(\d{2})[,.](\d{3})""",
     )
 
     fun parse(rawContent: String): List<SubtitleCue> {
-        if (rawContent.isBlank()) return emptyList()
+        if (rawContent.isBlank() || rawContent.length > MAX_SUBTITLE_BYTES) return emptyList()
         val lines = rawContent.replace("\r\n", "\n").split("\n")
         val cues = mutableListOf<SubtitleCue>()
         var i = 0
-        while (i < lines.size) {
+        while (i < lines.size && cues.size < MAX_CUES) {
             val match = TIME_LINE_REGEX.find(lines[i].trim())
             if (match != null) {
                 val startMs = parseTimestampMs(
@@ -74,11 +78,11 @@ object SrtVttSubtitleParser {
                 )
                 i++
                 val textLines = mutableListOf<String>()
-                while (i < lines.size && lines[i].isNotBlank()) {
-                    textLines.add(lines[i].trim())
+                while (i < lines.size && lines[i].isNotBlank() && textLines.size < 8) {
+                    textLines.add(lines[i].trim().take(MAX_CUE_TEXT_LEN))
                     i++
                 }
-                val text = textLines.joinToString("\n")
+                val text = textLines.joinToString("\n").take(MAX_CUE_TEXT_LEN)
                 if (text.isNotEmpty() && endMs >= startMs) {
                     cues.add(SubtitleCue(startMs, endMs, text))
                 }

@@ -21,13 +21,28 @@ class HorusAudioIntelligenceTest {
     }
 
     @Test
-    fun lowFrequencySine_detectsBassHeavyAndClippingRiskWhenSaturated() {
-        val bass = FloatArray(4096) { idx ->
-            (0.4f * sin(2.0 * PI * 80.0 * idx / 48000.0)).toFloat()
-        }
-        val res = ai.analyzePcmSnapshot(bass, 48000)
+    fun stereoAntiphaseDc_doesNotCountChannelBoundaryAsZeroCrossing() {
+        // Left = +0.5, Right = -0.5 -> 0 temporal crossings per channel!
+        val stereo = FloatArray(4096) { idx -> if (idx % 2 == 0) 0.5f else -0.5f }
+        val res = ai.analyzePcmSnapshot(stereo, sampleRate = 48000, channelCount = 2)
         assertEquals(AudioSceneClass.BASS_HEAVY, res.scene)
-        assertFalse(res.clippingRiskDetected)
+        assertTrue(res.explanation.contains("0.0 Hz"))
+    }
+
+    @Test
+    fun multiSampleRateLowFrequencySine_detectsBassHeavyConsistently() {
+        for (sr in listOf(44100, 48000, 96000)) {
+            val frames = 4096
+            val stereo = FloatArray(frames * 2)
+            for (f in 0 until frames) {
+                val s = (0.4f * sin(2.0 * PI * 80.0 * f / sr)).toFloat()
+                stereo[f * 2] = s
+                stereo[f * 2 + 1] = s
+            }
+            val res = ai.analyzePcmSnapshot(stereo, sampleRate = sr, channelCount = 2)
+            assertEquals("Expected BASS_HEAVY at $sr Hz", AudioSceneClass.BASS_HEAVY, res.scene)
+            assertFalse(res.clippingRiskDetected)
+        }
 
         val clipped = FloatArray(1024) { 1.0f }
         val clipRes = ai.analyzePcmSnapshot(clipped, 48000)

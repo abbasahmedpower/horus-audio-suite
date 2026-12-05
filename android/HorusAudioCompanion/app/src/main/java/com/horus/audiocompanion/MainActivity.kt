@@ -18,6 +18,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.horus.audiocompanion.data.LocalAudioLibraryFilter
 import com.horus.audiocompanion.media.video.HorusVideoPlayerScreen
 import com.horus.audiocompanion.media.video.SrtVttSubtitleParser
@@ -66,10 +70,19 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            val text = runCatching {
-                contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull().orEmpty()
-            videoSubtitleCues = SrtVttSubtitleParser.parse(text)
+            lifecycleScope.launch {
+                val cues = withContext(Dispatchers.IO) {
+                    val text = runCatching {
+                        contentResolver.openInputStream(uri)?.use { stream ->
+                            val buf = ByteArray(SrtVttSubtitleParser.MAX_SUBTITLE_BYTES + 1)
+                            val read = stream.read(buf)
+                            if (read <= 0 || read > SrtVttSubtitleParser.MAX_SUBTITLE_BYTES) "" else String(buf, 0, read, Charsets.UTF_8)
+                        }
+                    }.getOrNull().orEmpty()
+                    SrtVttSubtitleParser.parse(text)
+                }
+                videoSubtitleCues = cues
+            }
         }
     }
 

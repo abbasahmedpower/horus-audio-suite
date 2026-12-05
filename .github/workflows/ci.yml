@@ -32,17 +32,25 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt pip-audit cyclonedx-bom
-      - run: |
+      - name: Run Python compileall and tests (Linux Xvfb)
+        if: runner.os == 'Linux'
+        run: |
           PYTHONPATH=src python -m compileall -q src tests
-          PYTHONPATH=src python -m unittest discover -s tests -v
-        shell: bash
-      - run: pip-audit -r requirements.txt || true
+          xvfb-run -a env PYTHONPATH=src python -m unittest discover -s tests -v
+      - name: Run Python compileall and tests (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          $env:PYTHONPATH="src"
+          python -m compileall -q src tests
+          python -m unittest discover -s tests -v
+      - run: pip-audit -r requirements.txt
       - run: python scripts/package_release.py
       - run: cyclonedx-py requirements -o horus-python-sbom.cdx.json requirements.txt
       - uses: actions/upload-artifact@v4
         with:
           name: python-sbom-${{ runner.os }}
           path: horus-python-sbom.cdx.json
+          if-no-files-found: error
 
   rust-core:
     strategy:
@@ -76,6 +84,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: android-release-artifacts
+          if-no-files-found: error
           path: |
             android/HorusAudioCompanion/app/build/outputs/apk/debug/*.apk
             android/HorusAudioCompanion/app/build/outputs/apk/release/*.apk

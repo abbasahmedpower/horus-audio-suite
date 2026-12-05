@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteOrder
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
@@ -138,10 +139,14 @@ class HorusMusicPlayer(private val context: Context) {
     private val eqUndoStack = ArrayDeque<Pair<SoundProfile, FloatArray>>()
 
     private val sessionGen = AtomicLong(0L)
+    private val ioExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "HorusMusicMetadataIO").apply { isDaemon = true }
+    }
     @Volatile private var activeCancelFlag: AtomicBoolean? = null
+    @Volatile private var activeTrack: AudioTrack? = null
     @Volatile private var paused = false
     @Volatile private var seekTargetUs: Long = -1L
-    private var worker: Thread? = null
+    @Volatile private var worker: Thread? = null
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var focusRequest: AudioFocusRequest? = null
@@ -173,37 +178,40 @@ class HorusMusicPlayer(private val context: Context) {
     }
 
     fun addTracksFromUris(uris: List<Uri>) {
-        val added = uris.mapNotNull { uri ->
-            runCatching {
+        if (uris.isEmpty()) return
+        ioExecutor.execute {
+            val added = uris.mapNotNull { uri ->
                 runCatching {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                    )
-                }
-                val mmr = MediaMetadataRetriever()
-                try {
-                    mmr.setDataSource(context, uri)
-                    val title = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                        ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Unknown Track"
-                    val artist = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: "Local Audio"
-                    val dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                    MusicTrackItem(uri.toString(), title, artist, dur)
-                } finally {
-                    runCatching { mmr.release() }
-                }
-            }.getOrNull()
-        }
-        if (added.isNotEmpty()) {
-            val cur = _state.value
-            val merged = (cur.playlist + added).distinctBy { it.uriString }
-            val nextIdx = if (cur.currentIndex < 0) 0 else cur.currentIndex
-            _state.value = cur.copy(
-                playlist = merged,
-                currentIndex = nextIdx,
-                durationMs = merged.getOrNull(nextIdx)?.durationMs ?: cur.durationMs,
-                errorMessage = null,
-            )
+                    runCatching {
+                        context.contentResolver.takePersistableUriPermission(
+                            uri,
+                            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    }
+                    val mmr = MediaMetadataRetriever()
+                    try {
+                        mmr.setDataSource(context, uri)
+                        val title = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                            ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Unknown Track"
+                        val artist = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: "Local Audio"
+                        val dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                        MusicTrackItem(uri.toString(), title, artist, dur)
+                    } finally {
+                        runCatching { mmr.release() }
+                    }
+                }.getOrNull()
+            }
+            if (added.isNotEmpty()) {
+                val cur = _state.value
+                val merged = (cur.playlist + added).distinctBy { it.uriString }
+                val nextIdx = if (cur.currentIndex < 0) 0 else cur.currentIndex
+                _state.value = cur.copy(
+                    playlist = merged,
+                    currentIndex = nextIdx,
+                    durationMs = merged.getOrNull(nextIdx)?.durationMs ?: cur.durationMs,
+                    errorMessage = null,
+                )
+            }
         }
     }
 
@@ -298,11 +306,10 @@ class HorusMusicPlayer(private val context: Context) {
         }
     }
 
-    @Synchronized
     fun playIndex(index: Int) {
         val list = _state.value.playlist
         if (index !in list.indices) return
-        stopPlaybackInternal()
+        stopPlaybackNonBlocking()
         focusController.onNewPlaybackStarted()
         _state.value = _state.value.copy(currentIndex = index, positionMs = 0L, errorMessage = null)
         startWorker(list[index])
@@ -366,22 +373,22 @@ class HorusMusicPlayer(private val context: Context) {
         _state.value = _state.value.copy(shuffleEnabled = !_state.value.shuffleEnabled)
     }
 
-    @Synchronized
     fun stop() {
-        stopPlaybackInternal()
+        stopPlaybackNonBlocking()
         abandonAudioFocus()
         _state.value = _state.value.copy(isPlaying = false, isPaused = false, positionMs = 0L)
     }
 
-    private fun stopPlaybackInternal() {
+    private fun stopPlaybackNonBlocking() {
         sessionGen.incrementAndGet()
         activeCancelFlag?.set(true)
         paused = false
-        val w = worker
-        worker = null
-        if (w != null && w !== Thread.currentThread()) {
-            runCatching { w.join(800) }
+        activeTrack?.let { t ->
+            runCatching { t.pause() }
+            runCatching { t.flush() }
+            runCatching { t.stop() }
         }
+        worker = null
     }
 
     private fun requestAudioFocus(): Boolean {
@@ -512,12 +519,15 @@ class HorusMusicPlayer(private val context: Context) {
                 codec.start()
 
                 track = buildAudioTrack(sampleRate)
+                activeTrack = track
                 track.play()
 
                 val info = MediaCodec.BufferInfo()
                 var sawInputEos = false
                 var sawOutputEos = false
                 var floatScratch = FloatArray(4096)
+                val pcmWriter = PcmOutputWriter(channels = 2)
+                var lastUiPositionEmitMs = 0L
 
                 while (!cancelFlag.get() && sessionGen.get() == mySessionId && !sawOutputEos) {
                     if (paused) {
@@ -626,9 +636,23 @@ class HorusMusicPlayer(private val context: Context) {
                             val bypass = _state.value.abCompareOriginal || _state.value.activeProfile.isBypass
                             processor.processStereoInterleavedRange(floatScratch, stereoFloats, bypass = bypass)
                             if (!cancelFlag.get() && !paused) {
-                                track?.write(floatScratch, 0, stereoFloats, AudioTrack.WRITE_BLOCKING)
-                                if (sessionGen.get() == mySessionId) {
-                                    _state.value = _state.value.copy(positionMs = info.presentationTimeUs / 1000L)
+                                val currentTrack = track
+                                if (currentTrack != null) {
+                                    val writeRes = pcmWriter.writeAll(
+                                        sink = { buf, off, cnt -> currentTrack.write(buf, off, cnt, AudioTrack.WRITE_BLOCKING) },
+                                        buffer = floatScratch,
+                                        sampleCount = stereoFloats,
+                                        cancelFlag = cancelFlag,
+                                    )
+                                    if (writeRes is PcmWriteOutcome.Failed) {
+                                        throw IllegalStateException(writeRes.reason)
+                                    }
+                                }
+                                val posMs = info.presentationTimeUs / 1000L
+                                val nowMs = System.currentTimeMillis()
+                                if (sessionGen.get() == mySessionId && nowMs - lastUiPositionEmitMs >= 250L) {
+                                    lastUiPositionEmitMs = nowMs
+                                    _state.value = _state.value.copy(positionMs = posMs)
                                 }
                             }
                         }
@@ -644,6 +668,7 @@ class HorusMusicPlayer(private val context: Context) {
                     _state.value = _state.value.copy(errorMessage = t.message ?: "Playback error")
                 }
             } finally {
+                if (activeTrack === track) activeTrack = null
                 runCatching { track?.pause() }
                 runCatching { track?.flush() }
                 runCatching { track?.stop() }

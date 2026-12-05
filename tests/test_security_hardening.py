@@ -1,3 +1,4 @@
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -57,6 +58,20 @@ class TestSecurityHardening(unittest.TestCase):
         self.assertFalse(st.paired)
         self.assertTrue(len(seen_cmds) == 1)
         self.assertNotIn("Start-Process", " ".join(seen_cmds[0]))
+
+    def test_desktop_gui_disables_arbitrary_code_adapters(self) -> None:
+        gui_src = (Path(__file__).resolve().parents[1] / "src" / "buds_lab" / "desktop_gui.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("DeviceAdapterRegistry(allow_code_adapters=False)", gui_src)
+        self.assertNotIn("DeviceAdapterRegistry(allow_code_adapters=True)", gui_src)
+
+    def test_gatt_dump_contains_no_unredacted_mac(self) -> None:
+        gatt_path = Path(__file__).resolve().parents[1] / "research_archive" / "gatt_dump.txt"
+        if gatt_path.exists():
+            txt = gatt_path.read_text(encoding="utf-8", errors="ignore")
+            self.assertIsNone(re.search(r"([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}", txt))
+
 
 
 if __name__ == "__main__":

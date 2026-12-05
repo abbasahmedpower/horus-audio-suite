@@ -3,19 +3,51 @@ package com.horus.audiocompanion.audio
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 class TransparencyMonitorTest {
     @Test
-    fun spscRingBuffer_preservesOrderAndBoundedCapacity() {
+    fun spscRingBuffer_concurrentTwoThreadStressPreservesSequenceAndOrder() {
         val ring = SpscFloatRingBuffer(1024)
-        val input = FloatArray(128) { it.toFloat() }
-        assertEquals(128, ring.write(input, 128))
-        assertEquals(128, ring.availableToRead())
+        val totalFrames = 250_000
+        val chunkSize = 64
+        val received = AtomicInteger(0)
+        var mismatch = false
 
-        val out = FloatArray(128)
-        assertEquals(128, ring.read(out, 128))
-        assertEquals(0, ring.availableToRead())
-        assertEquals(42.0f, out[42], 1e-6f)
+        val producer = thread(start = true) {
+            val buf = FloatArray(chunkSize)
+            var sent = 0
+            while (sent < totalFrames) {
+                val n = minOf(chunkSize, totalFrames - sent)
+                for (i in 0 until n) buf[i] = (sent + i).toFloat()
+                val w = ring.write(buf, n)
+                sent += w
+                if (w == 0) Thread.yield()
+            }
+        }
+
+        val consumer = thread(start = true) {
+            val out = FloatArray(chunkSize)
+            var expected = 0
+            while (expected < totalFrames) {
+                val r = ring.read(out, chunkSize)
+                for (i in 0 until r) {
+                    if (out[i] != expected.toFloat()) {
+                        mismatch = true
+                        break
+                    }
+                    expected++
+                }
+                if (r == 0) Thread.yield()
+            }
+            received.set(expected)
+        }
+
+        producer.join(5000)
+        consumer.join(5000)
+        assertEquals(totalFrames, received.get())
+        assertTrue("Expected zero SPSC data corruption", !mismatch)
     }
 
     @Test
@@ -27,14 +59,23 @@ class TransparencyMonitorTest {
     }
 
     @Test
-    fun latencyStats_computesMedianP95P99AndClassifies() {
-        val samples = (1..20).map { it.toDouble() }
-        val (med, p95, p99) = TransparencyLatencyStats.summarize(samples)
+    fun latencyStats_computesMedianP95P99AndClassifiesHonestly() {
+        val samples = DoubleArray(20) { (it + 1).toDouble() }
+        val (med, p95, p99) = TransparencyLatencyStats.summarizeArray(samples, samples.size)
         assertTrue(med in 9.0..11.0)
         assertTrue(p95 >= med)
         assertTrue(p99 >= p95)
-        assertEquals(TransparencyLatencyClass.LOW_LATENCY_VERIFIED, TransparencyLatencyStats.classify(15.0))
-        assertEquals(TransparencyLatencyClass.HIGH_LATENCY, TransparencyLatencyStats.classify(85.0))
-        assertEquals(TransparencyLatencyClass.NOT_MEASURED, TransparencyLatencyStats.classify(0.0))
+        assertEquals(
+            TransparencyLatencyClass.SOFTWARE_PIPELINE_CYCLE_ESTIMATE,
+            TransparencyLatencyStats.classifySoftwareCycle(15.0),
+        )
+        assertEquals(
+            TransparencyLatencyClass.HIGH_SOFTWARE_CYCLE,
+            TransparencyLatencyStats.classifySoftwareCycle(85.0),
+        )
+        assertEquals(
+            TransparencyLatencyClass.UNVERIFIED,
+            TransparencyLatencyStats.classifySoftwareCycle(0.0),
+        )
     }
 }

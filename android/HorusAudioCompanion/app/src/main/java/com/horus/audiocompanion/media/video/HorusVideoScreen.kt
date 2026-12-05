@@ -48,7 +48,12 @@ fun HorusVideoPlayerScreen(
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var speed by remember { mutableFloatStateOf(1.0f) }
-    var brightness by remember { mutableFloatStateOf(-1.0f) }
+    val initialWindowBrightness = remember(context) {
+        (context as? Activity)?.window?.attributes?.screenBrightness ?: -1.0f
+    }
+    var brightness by remember { mutableFloatStateOf(initialWindowBrightness) }
+    var isSeekingPreview by remember { mutableStateOf(false) }
+    var seekPreviewMs by remember { mutableLongStateOf(0L) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var gestureHudText by remember { mutableStateOf<String?>(null) }
     var viewportSize by remember { mutableStateOf(IntSize(1080, 720)) }
@@ -110,11 +115,11 @@ fun HorusVideoPlayerScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            // Restore system brightness when leaving video screen
+            // Restore exact prior window brightness without touching a destroyed window
             val act = context as? Activity
-            if (act != null) {
+            if (act != null && !act.isDestroyed && !act.isFinishing) {
                 val lp = act.window.attributes
-                lp.screenBrightness = -1.0f
+                lp.screenBrightness = initialWindowBrightness
                 act.window.attributes = lp
             }
         }
@@ -204,7 +209,8 @@ fun HorusVideoPlayerScreen(
                                         viewportSize.width.toFloat(),
                                         durationMs,
                                     )
-                                    runCatching { mediaPlayer?.seekTo(target.toInt()) }
+                                    isSeekingPreview = true
+                                    seekPreviewMs = target
                                     positionMs = target
                                     gestureHudText = "Seek: ${target / 1000}s"
                                 } else if (isLeftSide) {
@@ -225,7 +231,13 @@ fun HorusVideoPlayerScreen(
                                     gestureHudText = "Volume: $nextVol%"
                                 }
                             },
-                            onDragEnd = { gestureHudText = null },
+                            onDragEnd = {
+                                if (isSeekingPreview) {
+                                    runCatching { mediaPlayer?.seekTo(seekPreviewMs.toInt()) }
+                                    isSeekingPreview = false
+                                }
+                                gestureHudText = null
+                            },
                         )
                     },
             )
@@ -352,10 +364,16 @@ fun HorusVideoPlayerScreen(
                         )
                     }
                     Slider(
-                        value = positionMs.coerceIn(0L, durationMs.coerceAtLeast(1L)).toFloat(),
+                        value = (if (isSeekingPreview) seekPreviewMs else positionMs)
+                            .coerceIn(0L, durationMs.coerceAtLeast(1L)).toFloat(),
                         onValueChange = { target ->
-                            positionMs = target.toLong()
-                            runCatching { mediaPlayer?.seekTo(positionMs.toInt()) }
+                            isSeekingPreview = true
+                            seekPreviewMs = target.toLong()
+                        },
+                        onValueChangeFinished = {
+                            positionMs = seekPreviewMs
+                            runCatching { mediaPlayer?.seekTo(seekPreviewMs.toInt()) }
+                            isSeekingPreview = false
                         },
                         valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(),
                         modifier = Modifier.weight(1f),

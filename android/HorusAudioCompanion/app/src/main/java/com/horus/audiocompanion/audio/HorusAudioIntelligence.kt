@@ -13,7 +13,8 @@ enum class AudioSceneClass {
 
 data class SceneAnalysisResult(
     val scene: AudioSceneClass,
-    val confidence: Float,
+    /** Deterministic non-probabilistic heuristic score in [0.0, 1.0]. NOT calibrated ML probability. */
+    val ruleScore: Float,
     val recommendedProfile: SoundProfile?,
     val clippingRiskDetected: Boolean,
     val modelVersion: String,
@@ -25,100 +26,120 @@ data class SceneAnalysisResult(
  * Never runs on the realtime audio callback; always supports deterministic rule fallback.
  */
 interface HorusAudioIntelligence {
-    fun analyzePcmSnapshot(monoOrInterleaved: FloatArray, sampleRate: Int): SceneAnalysisResult
+    fun analyzePcmSnapshot(
+        samples: FloatArray,
+        sampleRate: Int,
+        channelCount: Int = 1,
+    ): SceneAnalysisResult
 }
 
 /**
  * Deterministic, zero-dependency, offline rule-based audio intelligence fallback.
- * Uses RMS, peak crest factor, zero-crossing rate, and clipping anomaly detection.
- * Returns UNKNOWN when confidence < 0.70f and never auto-enables loud gain.
+ * - Evaluates each channel independently for ZCR (never crossing L->R sample boundaries).
+ * - Uses sampleRate to compute physical zero-crossing frequency in Hz.
+ * - Reports non-probabilistic `ruleScore` (never calibrated probability).
  */
 class DeterministicRuleAudioIntelligence : HorusAudioIntelligence {
-    override fun analyzePcmSnapshot(monoOrInterleaved: FloatArray, sampleRate: Int): SceneAnalysisResult {
-        if (monoOrInterleaved.isEmpty() || sampleRate <= 0) {
+    override fun analyzePcmSnapshot(
+        samples: FloatArray,
+        sampleRate: Int,
+        channelCount: Int,
+    ): SceneAnalysisResult {
+        val ch = channelCount.coerceIn(1, 2)
+        if (samples.size < ch || sampleRate <= 0) {
             return SceneAnalysisResult(
                 scene = AudioSceneClass.UNKNOWN,
-                confidence = 0.0f,
+                ruleScore = 0.0f,
                 recommendedProfile = null,
                 clippingRiskDetected = false,
-                modelVersion = "horus-rules-v1.0",
+                modelVersion = "horus-rules-v2.0",
                 explanation = "Empty or invalid snapshot",
             )
         }
 
+        val frameCount = samples.size / ch
         var sumSq = 0.0
         var peak = 0.0f
-        var zcr = 0
-        var prev = 0.0f
         var clippedCount = 0
-        var validCount = 0
+        var validSamples = 0
+        var zcrCrossings = 0
+        var zcrIntervals = 0
 
-        for (i in monoOrInterleaved.indices) {
-            val s = monoOrInterleaved[i]
-            if (!s.isFinite()) continue
-            validCount++
-            val a = abs(s)
-            if (a > peak) peak = a
-            if (a >= 0.99f) clippedCount++
-            sumSq += (s * s).toDouble()
-            if (i > 0 && ((prev >= 0f && s < 0f) || (prev < 0f && s >= 0f))) {
-                zcr++
+        for (c in 0 until ch) {
+            var hasPrev = false
+            var prev = 0.0f
+            for (f in 0 until frameCount) {
+                val s = samples[f * ch + c]
+                if (!s.isFinite()) continue
+                validSamples++
+                val a = abs(s)
+                if (a > peak) peak = a
+                if (a >= 0.99f) clippedCount++
+                sumSq += (s * s).toDouble()
+                if (hasPrev) {
+                    zcrIntervals++
+                    if ((prev >= 0f && s < 0f) || (prev < 0f && s >= 0f)) {
+                        zcrCrossings++
+                    }
+                }
+                prev = s
+                hasPrev = true
             }
-            prev = s
         }
 
-        if (validCount == 0) {
+        if (validSamples == 0) {
             return SceneAnalysisResult(
                 scene = AudioSceneClass.UNKNOWN,
-                confidence = 0.0f,
+                ruleScore = 0.0f,
                 recommendedProfile = null,
                 clippingRiskDetected = false,
-                modelVersion = "horus-rules-v1.0",
+                modelVersion = "horus-rules-v2.0",
                 explanation = "No finite samples",
             )
         }
 
-        val rms = sqrt(sumSq / validCount).toFloat()
-        val clippingRisk = clippedCount > (validCount / 50).coerceAtLeast(1)
+        val rms = sqrt(sumSq / validSamples).toFloat()
+        val clippingRisk = clippedCount > (validSamples / 50).coerceAtLeast(1)
 
         if (rms < 0.01f) {
             return SceneAnalysisResult(
                 scene = AudioSceneClass.SILENCE_OR_IDLE,
-                confidence = 0.92f,
+                ruleScore = 0.92f,
                 recommendedProfile = null,
                 clippingRiskDetected = false,
-                modelVersion = "horus-rules-v1.0",
+                modelVersion = "horus-rules-v2.0",
                 explanation = "Low signal energy (RMS=${"%.4f".format(rms)})",
             )
         }
 
-        val zcrRatio = zcr.toFloat() / validCount.toFloat()
+        val zcrPerFrame = if (zcrIntervals > 0) zcrCrossings.toDouble() / zcrIntervals.toDouble() else 0.0
+        val estimatedFreqHz = (zcrPerFrame * sampleRate) / 2.0
         val crest = peak / rms.coerceAtLeast(1e-5f)
 
         return when {
-            zcrRatio < 0.04f && crest < 4.0f -> SceneAnalysisResult(
+            estimatedFreqHz < 250.0 && crest < 4.0f -> SceneAnalysisResult(
                 scene = AudioSceneClass.BASS_HEAVY,
-                confidence = 0.76f,
+                ruleScore = 0.76f,
                 recommendedProfile = SoundProfile.BALANCED,
                 clippingRiskDetected = clippingRisk,
-                modelVersion = "horus-rules-v1.0",
-                explanation = "Low ZCR (${"%.3f".format(zcrRatio)}) indicates low-frequency dominant content",
+                modelVersion = "horus-rules-v2.0",
+                explanation = "Low ZCR freq (${"%.1f".format(estimatedFreqHz)} Hz @ ${sampleRate}Hz)",
             )
-            zcrRatio in 0.04f..0.18f && crest >= 3.0f -> SceneAnalysisResult(
+            estimatedFreqHz in 250.0..3200.0 && crest >= 3.0f -> SceneAnalysisResult(
                 scene = AudioSceneClass.VOICE_SPEECH,
-                confidence = 0.78f,
+                ruleScore = 0.78f,
                 recommendedProfile = SoundProfile.VOCAL,
                 clippingRiskDetected = clippingRisk,
-                modelVersion = "horus-rules-v1.0",
-                explanation = "Speech-band ZCR & crest factor (${"%.2f".format(crest)})",
+                modelVersion = "horus-rules-v2.0",
+                explanation = "Speech-band ZCR freq (${"%.1f".format(estimatedFreqHz)} Hz, crest=${"%.2f".format(crest)})",
             )
             else -> SceneAnalysisResult(
                 scene = AudioSceneClass.DYNAMIC_MUSIC,
-                confidence = 0.72f,
+                ruleScore = 0.72f,
                 recommendedProfile = SoundProfile.BALANCED,
                 clippingRiskDetected = clippingRisk,
-                modelVersion = "horus-rules-v1.0",
-                explanation = "Broadband music spectrum (crest=${"%.2f".format(crest)})",
+                modelVersion = "horus-rules-v2.0",
+                explanation = "Broadband music spectrum (${"%.1f".format(estimatedFreqHz)} Hz, crest=${"%.2f".format(crest)})",
             )
         }
     }

@@ -55,7 +55,7 @@ class HorusDesktopApp:
         self._closing = False
         self.root.protocol("WM_DELETE_WINDOW", self.shutdown)
 
-        self.registry = DeviceAdapterRegistry(allow_code_adapters=True)
+        self.registry = DeviceAdapterRegistry(allow_code_adapters=False)
         devices_dir = PROJECT_ROOT / "devices"
         if devices_dir.exists():
             self.registry.discover_packs(devices_dir)

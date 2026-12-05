@@ -26,6 +26,19 @@ class HorusVideoControllerTest {
     }
 
     @Test
+    fun srtParser_rejectsOversizedAndMalformedInputsSafely() {
+        val oversized = "a".repeat(SrtVttSubtitleParser.MAX_SUBTITLE_BYTES + 10)
+        assertEquals(0, SrtVttSubtitleParser.parse(oversized).size)
+
+        val negativeOrInvalid = """
+            1
+            00:00:08,000 --> 00:00:02,000
+            Reversed timestamps should be skipped
+        """.trimIndent()
+        assertEquals(0, SrtVttSubtitleParser.parse(negativeOrInvalid).size)
+    }
+
+    @Test
     fun mxGestureMath_clampsSeekBrightnessAndVolume() {
         assertEquals(45_000L, MxGestureMath.computeSeekPositionMs(0L, 500f, 1000f, 120_000L))
         assertEquals(0L, MxGestureMath.computeSeekPositionMs(10_000L, -500f, 1000f, 120_000L))

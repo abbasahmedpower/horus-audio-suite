@@ -4,27 +4,82 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Random
 import kotlin.math.abs
 
 class AcousticLocatorEngineTest {
     @Test
-    fun stateMachine_enforcesLifecycleAndReleaseGuard() {
+    fun stateMachine_enforcesClosedTransitionGraphForAllPairs() {
+        val allStates = LocatorLifecycleState.entries
+        for (from in allStates) {
+            val legal = LocatorStateMachine.LEGAL_TRANSITIONS[from].orEmpty()
+            for (to in allStates) {
+                val sm = LocatorStateMachine()
+                // Drive sm into `from` via valid path
+                when (from) {
+                    LocatorLifecycleState.IDLE -> Unit
+                    LocatorLifecycleState.CHECKING_ROUTE -> sm.transition(LocatorLifecycleState.CHECKING_ROUTE)
+                    LocatorLifecycleState.REQUESTING_FOCUS -> {
+                        sm.transition(LocatorLifecycleState.CHECKING_ROUTE)
+                        sm.transition(LocatorLifecycleState.REQUESTING_FOCUS)
+                    }
+                    LocatorLifecycleState.STARTING -> {
+                        sm.transition(LocatorLifecycleState.CHECKING_ROUTE)
+                        sm.transition(LocatorLifecycleState.REQUESTING_FOCUS)
+                        sm.transition(LocatorLifecycleState.STARTING)
+                    }
+                    LocatorLifecycleState.PLAYING -> {
+                        sm.transition(LocatorLifecycleState.CHECKING_ROUTE)
+                        sm.transition(LocatorLifecycleState.REQUESTING_FOCUS)
+                        sm.transition(LocatorLifecycleState.STARTING)
+                        sm.transition(LocatorLifecycleState.PLAYING)
+                    }
+                    LocatorLifecycleState.STOPPING -> {
+                        sm.transition(LocatorLifecycleState.CHECKING_ROUTE)
+                        sm.transition(LocatorLifecycleState.STOPPING)
+                    }
+                    LocatorLifecycleState.COMPLETED -> {
+                        sm.transition(LocatorLifecycleState.CHECKING_ROUTE)
+                        sm.transition(LocatorLifecycleState.REQUESTING_FOCUS)
+                        sm.transition(LocatorLifecycleState.STARTING)
+                        sm.transition(LocatorLifecycleState.PLAYING)
+                        sm.transition(LocatorLifecycleState.COMPLETED)
+                    }
+                    LocatorLifecycleState.BLOCKED -> sm.transition(LocatorLifecycleState.BLOCKED)
+                    LocatorLifecycleState.ERROR -> sm.transition(LocatorLifecycleState.ERROR)
+                    LocatorLifecycleState.RELEASED -> sm.markReleased()
+                }
+
+                val ok = sm.transition(to)
+                assertEquals("Transition $from -> $to mismatch", to in legal, ok)
+                if (!ok) {
+                    assertTrue(
+                        sm.lastError == LocatorErrorCode.INVALID_STATE_TRANSITION ||
+                            sm.lastError == LocatorErrorCode.ALREADY_RELEASED,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun stateMachine_survives1000RandomizedLifecycleSequences() {
+        val rng = Random(42L)
         val sm = LocatorStateMachine()
-        assertEquals(LocatorLifecycleState.IDLE, sm.state)
-        assertTrue(sm.canStart())
-
-        assertTrue(sm.transition(LocatorLifecycleState.CHECKING_ROUTE))
-        assertFalse(sm.canStart())
-
-        assertTrue(sm.transition(LocatorLifecycleState.PLAYING))
-        assertFalse(sm.canStart())
-
-        assertTrue(sm.transition(LocatorLifecycleState.COMPLETED))
-        assertTrue(sm.canStart())
-
+        val states = LocatorLifecycleState.entries.filter { it != LocatorLifecycleState.RELEASED }
+        for (step in 0 until 1000) {
+            val target = states[rng.nextInt(states.size)]
+            val before = sm.state
+            val ok = sm.transition(target)
+            if (ok) {
+                assertEquals(target, sm.state)
+            } else {
+                assertEquals(before, sm.state)
+            }
+        }
         sm.markReleased()
         assertFalse(sm.canStart())
-        assertFalse(sm.transition(LocatorLifecycleState.PLAYING))
+        assertFalse(sm.transition(LocatorLifecycleState.CHECKING_ROUTE))
     }
 
     @Test
