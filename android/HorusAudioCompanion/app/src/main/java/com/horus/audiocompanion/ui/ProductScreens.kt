@@ -2,6 +2,7 @@ package com.horus.audiocompanion.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -18,6 +19,8 @@ import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
 import com.horus.audiocompanion.bluetooth.HorusConnectionState
 import com.horus.audiocompanion.bluetooth.IdentityConfidence
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
+import com.horus.audiocompanion.data.LocalAudioTrack
+import com.horus.audiocompanion.viewmodel.LibraryUiState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -262,6 +265,11 @@ fun SoundProductScreen(
 @Composable
 fun PlayerScreen(
     playerState: MusicPlayerUiState,
+    libraryState: LibraryUiState,
+    onRequestAudioPermission: () -> Unit,
+    onScanLibrary: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onPlayLibraryTrack: (LocalAudioTrack) -> Unit,
     onImportMusic: () -> Unit,
     onPlayTrack: (Int) -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -330,29 +338,101 @@ fun PlayerScreen(
             }
         }
 
-        Button(onClick = onImportMusic, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.LibraryMusic, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.add_local_music))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!libraryState.hasAudioPermission) {
+                Button(onClick = onRequestAudioPermission, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Default.FolderOpen, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.scan_device_library))
+                }
+            } else {
+                Button(onClick = onScanLibrary, modifier = Modifier.weight(1f), enabled = !libraryState.isScanning) {
+                    Icon(Icons.Default.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(if (libraryState.isScanning) R.string.scanning_library else R.string.rescan_library))
+                }
+            }
+            OutlinedButton(onClick = onImportMusic, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.LibraryMusic, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.add_local_music))
+            }
+        }
+
+        if (libraryState.hasAudioPermission) {
+            OutlinedTextField(
+                value = libraryState.searchQuery,
+                onValueChange = onSearchQueryChange,
+                label = { Text(stringResource(R.string.search_library_hint)) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            itemsIndexed(playerState.playlist) { idx, item ->
-                Card(
-                    onClick = { onPlayTrack(idx) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+            if (playerState.playlist.isNotEmpty()) {
+                item {
+                    Text(
+                        stringResource(R.string.queue_section_title, playerState.playlist.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                itemsIndexed(playerState.playlist) { idx, item ->
+                    Card(
+                        onClick = { onPlayTrack(idx) },
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(item.title, fontWeight = if (idx == playerState.currentIndex) FontWeight.Bold else FontWeight.Normal)
-                            Text(item.artist, style = MaterialTheme.typography.bodySmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.title, fontWeight = if (idx == playerState.currentIndex) FontWeight.Bold else FontWeight.Normal)
+                                Text(item.artist, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(formatMs(item.durationMs), style = MaterialTheme.typography.labelSmall)
                         }
-                        Text(formatMs(item.durationMs), style = MaterialTheme.typography.labelSmall)
                     }
+                }
+            }
+
+            if (libraryState.filteredTracks.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(R.string.device_library_section_title, libraryState.filteredTracks.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                items(libraryState.filteredTracks, key = { it.id }) { track ->
+                    Card(
+                        onClick = { onPlayLibraryTrack(track) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(track.title, fontWeight = FontWeight.Medium)
+                                Text("${track.artist} • ${track.folderName}", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(formatMs(track.durationMs), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            } else if (libraryState.hasAudioPermission && libraryState.hasScannedOnce && !libraryState.isScanning) {
+                item {
+                    Text(
+                        stringResource(R.string.no_library_tracks_found),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
                 }
             }
         }

@@ -98,4 +98,32 @@
     <string name="conn_unknown_error">خطأ غير معروف</string>
     <string name="freshness_fresh">مباشر / حديث</string>
     <string name="freshness_stale">آخر قراءة معروفة (قديمة)</string>
+
+    <!-- V3 HORUS MaxBoost & Local Audio Library -->
+    <string name="quickboost_title">MaxBoost</string>
+    <string name="quickboost_subtitle">محرك حورس الصوتي</string>
+    <string name="quickboost_settings_cd">إعدادات MaxBoost</string>
+    <string name="quickboost_close_cd">تصغير اللوحة</string>
+    <string name="quickboost_more_settings">فتح الإعدادات الكاملة</string>
+    <string name="overlay_toggle_title">لوحة MaxBoost العائمة</string>
+    <string name="overlay_toggle_desc">شريط تحكم عائم اختياري فوق التطبيقات (معطل افتراضياً).</string>
+    <string name="overlay_grant_permission">منح إذن الظهور فوق التطبيقات</string>
+    <string name="volume_boost_label">تعزيز الصوت</string>
+    <string name="volume_boost_scope_tag">معالج مشغل حورس (حد أقصى +12 dB ومحدد -1 dBFS)</string>
+    <string name="dsp_state_active">نشط: يعالج صوت مشغل حورس مع حماية المحدد.</string>
+    <string name="dsp_state_ready_idle">جاهز لمشغل حورس. لا يُطبق على التطبيقات الخارجية (مثل Spotify وYouTube).</string>
+    <string name="dsp_state_disabled">تعزيز الصوت متوقف (0.0 dB).</string>
+    <string name="dsp_state_external_blocked">غير مطبق على صوت التطبيقات الخارجية (حدود نظام أندرويد).</string>
+    <string name="system_sound_label">صوت النظام</string>
+    <string name="system_volume_fixed_notice">جهاز إخراج بمستوى صوت ثابت؛ استخدم أزرار الجهاز الفعلية.</string>
+    <string name="system_volume_step_notice">درجة صوت الوسائط %1$d / %2$d (ضمن حدود النظام)</string>
+    <string name="open_full_horus_app">فتح حورس</string>
+    <string name="open_horus_player">فتح مشغل الصوت المحلي</string>
+    <string name="scan_device_library">فحص المكتبة</string>
+    <string name="rescan_library">إعادة الفحص</string>
+    <string name="scanning_library">جاري الفحص…</string>
+    <string name="search_library_hint">ابحث عن أغنية أو فنان أو ألبوم أو مجلد</string>
+    <string name="queue_section_title">قائمة التشغيل (%1$d)</string>
+    <string name="device_library_section_title">مكتبة الصوت المحلية (%1$d)</string>
+    <string name="no_library_tracks_found">لم يتم العثور على ملفات موسيقى في وحدة التخزين.</string>
 </resources>

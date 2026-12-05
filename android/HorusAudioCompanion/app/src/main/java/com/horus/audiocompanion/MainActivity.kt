@@ -3,8 +3,10 @@ package com.horus.audiocompanion
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,11 +17,17 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.horus.audiocompanion.data.LocalAudioLibraryFilter
 import com.horus.audiocompanion.service.HorusAudioService
+import com.horus.audiocompanion.service.QuickBoostOverlayService
 import com.horus.audiocompanion.ui.HorusApp
+import com.horus.audiocompanion.ui.HorusSection
+import com.horus.audiocompanion.ui.QuickBoostScreen
 import com.horus.audiocompanion.ui.theme.HorusAudioTheme
 import com.horus.audiocompanion.viewmodel.DspViewModel
 import com.horus.audiocompanion.viewmodel.HorusViewModel
+import com.horus.audiocompanion.viewmodel.MaxBoostViewModel
 import com.horus.audiocompanion.viewmodel.MultipointViewModel
 import com.horus.audiocompanion.viewmodel.PlayerViewModel
 import dagger.hilt.android.AndroidEntryPoint
@@ -30,8 +38,10 @@ class MainActivity : ComponentActivity() {
     private val dspVm: DspViewModel by viewModels()
     private val multipointVm: MultipointViewModel by viewModels()
     private val playerVm: PlayerViewModel by viewModels()
+    private val maxBoostVm: MaxBoostViewModel by viewModels()
 
     private var hasBluetoothPermissions by mutableStateOf(false)
+    private var showQuickBoost by mutableStateOf(true)
     private var pendingBenchmarkJson: String? = null
 
     private val safMusicLauncher = registerForActivityResult(
@@ -61,6 +71,31 @@ class MainActivity : ComponentActivity() {
         if (hasBluetoothPermissions) {
             multipointVm.refreshObservedLink(true)
             horusVm.onLifecycleStart(true)
+        }
+    }
+
+    private val audioPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        playerVm.refreshAudioPermissionAndScan()
+    }
+
+    private val overlayPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        maxBoostVm.refreshSystemState()
+        if (Settings.canDrawOverlays(this)) {
+            setOverlayServiceRunning(true)
+            maxBoostVm.setOverlayEnabled(true)
+        }
+    }
+
+    private fun setOverlayServiceRunning(enabled: Boolean) {
+        val intent = Intent(this, QuickBoostOverlayService::class.java)
+        if (enabled && Settings.canDrawOverlays(this)) {
+            startService(intent)
+        } else {
+            stopService(intent)
         }
     }
 
@@ -102,7 +137,10 @@ class MainActivity : ComponentActivity() {
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 when (event) {
-                    Lifecycle.Event.ON_START -> horusVm.onLifecycleStart(checkBluetoothPermissionsGranted())
+                    Lifecycle.Event.ON_START -> {
+                        horusVm.onLifecycleStart(checkBluetoothPermissionsGranted())
+                        maxBoostVm.refreshSystemState()
+                    }
                     Lifecycle.Event.ON_STOP -> horusVm.onLifecycleStop()
                     else -> Unit
                 }
@@ -111,20 +149,55 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             HorusAudioTheme {
-                HorusApp(
-                    horusVm = horusVm,
-                    dspVm = dspVm,
-                    multipointVm = multipointVm,
-                    playerVm = playerVm,
-                    hasBluetoothPermissions = hasBluetoothPermissions,
-                    onToggleBackgroundMonitoring = ::setBackgroundMonitoring,
-                    onRequestPermissions = { permissionLauncher.launch(requiredPermissions()) },
-                    onImportMusic = { safMusicLauncher.launch(arrayOf("audio/*")) },
-                    onExportBenchmarkSaf = { json ->
-                        pendingBenchmarkJson = json
-                        safExportLauncher.launch("horus_benchmark_report.json")
-                    },
-                )
+                val quickBoostState by maxBoostVm.state.collectAsStateWithLifecycle()
+                if (showQuickBoost) {
+                    QuickBoostScreen(
+                        state = quickBoostState,
+                        onToggleVolumeBoost = maxBoostVm::setVolumeBoostEnabled,
+                        onVolumeBoostPercentChange = maxBoostVm::setVolumeBoostPercent,
+                        onSystemSoundPercentChange = maxBoostVm::setSystemSoundPercent,
+                        onOpenFullApp = { showQuickBoost = false },
+                        onOpenPlayer = {
+                            horusVm.selectTab(HorusSection.PLAYER.ordinal)
+                            showQuickBoost = false
+                        },
+                        onOpenSettings = {
+                            horusVm.selectTab(HorusSection.SETTINGS.ordinal)
+                            showQuickBoost = false
+                        },
+                        onToggleOverlay = { enable ->
+                            maxBoostVm.setOverlayEnabled(enable)
+                            setOverlayServiceRunning(enable)
+                        },
+                        onRequestOverlayPermission = {
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:$packageName"),
+                            )
+                            overlayPermissionLauncher.launch(intent)
+                        },
+                        onDismissPanel = { moveTaskToBack(true) },
+                    )
+                } else {
+                    HorusApp(
+                        horusVm = horusVm,
+                        dspVm = dspVm,
+                        multipointVm = multipointVm,
+                        playerVm = playerVm,
+                        hasBluetoothPermissions = hasBluetoothPermissions,
+                        onToggleBackgroundMonitoring = ::setBackgroundMonitoring,
+                        onRequestPermissions = { permissionLauncher.launch(requiredPermissions()) },
+                        onRequestAudioPermission = {
+                            audioPermissionLauncher.launch(LocalAudioLibraryFilter.requiredAudioPermission())
+                        },
+                        onOpenQuickBoost = { showQuickBoost = true },
+                        onImportMusic = { safMusicLauncher.launch(arrayOf("audio/*")) },
+                        onExportBenchmarkSaf = { json ->
+                            pendingBenchmarkJson = json
+                            safExportLauncher.launch("horus_benchmark_report.json")
+                        },
+                    )
+                }
             }
         }
     }

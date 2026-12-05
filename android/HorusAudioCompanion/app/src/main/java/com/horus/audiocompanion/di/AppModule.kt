@@ -6,9 +6,11 @@ import com.horus.audiocompanion.audio.AndroidAudioInspector
 import com.horus.audiocompanion.audio.HorusDspEngine
 import com.horus.audiocompanion.audio.HorusMusicPlayer
 import com.horus.audiocompanion.audio.HorusPcmPlayer
+import com.horus.audiocompanion.audio.MaxBoostController
 import com.horus.audiocompanion.bluetooth.BleScannerManager
 import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import com.horus.audiocompanion.data.HorusPreferencesRepository
+import com.horus.audiocompanion.data.LocalAudioLibraryRepository
 import com.horus.audiocompanion.multipoint.AndroidMultipointRepository
 import com.horus.audiocompanion.multipoint.MultipointStatusManager
 import dagger.Module
@@ -71,4 +73,17 @@ object AppModule {
     @Singleton
     fun providePreferencesRepository(@ApplicationContext context: Context): HorusPreferencesRepository =
         HorusPreferencesRepository(context)
+
+    @Provides
+    @Singleton
+    fun provideMaxBoostController(
+        @ApplicationContext context: Context,
+        musicPlayer: HorusMusicPlayer,
+        prefs: HorusPreferencesRepository,
+    ): MaxBoostController = MaxBoostController(context, musicPlayer, prefs)
+
+    @Provides
+    @Singleton
+    fun provideLocalAudioLibraryRepository(@ApplicationContext context: Context): LocalAudioLibraryRepository =
+        LocalAudioLibraryRepository(context)
 }

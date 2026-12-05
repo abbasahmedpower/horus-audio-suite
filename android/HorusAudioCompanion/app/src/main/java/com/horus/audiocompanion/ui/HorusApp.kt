@@ -35,6 +35,8 @@ fun HorusApp(
     hasBluetoothPermissions: Boolean,
     onToggleBackgroundMonitoring: (Boolean) -> Unit,
     onRequestPermissions: () -> Unit,
+    onRequestAudioPermission: () -> Unit,
+    onOpenQuickBoost: () -> Unit,
     onImportMusic: () -> Unit,
     onExportBenchmarkSaf: (String) -> Unit,
 ) {
@@ -43,6 +45,7 @@ fun HorusApp(
     val dspState by dspVm.uiState.collectAsStateWithLifecycle()
     val mpState by multipointVm.state.collectAsStateWithLifecycle()
     val playerState by playerVm.playerState.collectAsStateWithLifecycle()
+    val libraryState by playerVm.libraryState.collectAsStateWithLifecycle()
     val locatorState by playerVm.locatorState.collectAsStateWithLifecycle()
     val signalHistoryState = remember(dashState.signalHistory) { mutableStateOf(dashState.signalHistory) }
     val tabs = HorusSection.entries
@@ -56,6 +59,13 @@ fun HorusApp(
                     Column {
                         Text(stringResource(R.string.app_title), fontWeight = FontWeight.Bold)
                         Text(stringResource(R.string.developer_signature), style = MaterialTheme.typography.labelSmall)
+                    }
+                },
+                actions = {
+                    TextButton(onClick = onOpenQuickBoost) {
+                        Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.quickboost_title))
                     }
                 },
             )
@@ -115,6 +125,11 @@ fun HorusApp(
                     )
                     HorusSection.PLAYER -> PlayerScreen(
                         playerState = playerState,
+                        libraryState = libraryState,
+                        onRequestAudioPermission = onRequestAudioPermission,
+                        onScanLibrary = playerVm::scanDeviceLibrary,
+                        onSearchQueryChange = playerVm::updateSearchQuery,
+                        onPlayLibraryTrack = playerVm::playLibraryTrack,
                         onImportMusic = onImportMusic,
                         onPlayTrack = playerVm::playTrack,
                         onTogglePlayPause = playerVm::togglePlayPause,

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +26,9 @@ class HorusPreferencesRepository(private val context: Context) {
         val SELECTED_DEVICE_ADDR = stringPreferencesKey("selected_device_address")
         val SOUND_PROFILE = stringPreferencesKey("sound_profile")
         val CUSTOM_EQ_BANDS = stringPreferencesKey("custom_eq_bands")
+        val MAXBOOST_ENABLED = booleanPreferencesKey("maxboost_enabled")
+        val MAXBOOST_PERCENT = intPreferencesKey("maxboost_percent")
+        val OVERLAY_ENABLED = booleanPreferencesKey("overlay_enabled")
     }
 
     private val safeData: Flow<Preferences> = context.horusDataStore.data.catch { exc ->
@@ -49,6 +53,18 @@ class HorusPreferencesRepository(private val context: Context) {
         if (parts.size == 10 && parts.all { it.isFinite() }) parts.toFloatArray() else null
     }
 
+    val maxBoostEnabled: Flow<Boolean> = safeData.map {
+        it[Keys.MAXBOOST_ENABLED] ?: false
+    }
+
+    val maxBoostPercent: Flow<Int> = safeData.map {
+        (it[Keys.MAXBOOST_PERCENT] ?: 0).coerceIn(0, 100)
+    }
+
+    val overlayEnabled: Flow<Boolean> = safeData.map {
+        it[Keys.OVERLAY_ENABLED] ?: false
+    }
+
     suspend fun setOptInCrashReporting(enabled: Boolean) {
         context.horusDataStore.edit { it[Keys.OPT_IN_CRASH_REPORTING] = enabled }
     }
@@ -69,5 +85,17 @@ class HorusPreferencesRepository(private val context: Context) {
                 it[Keys.CUSTOM_EQ_BANDS] = bandsDb.joinToString(",")
             }
         }
+    }
+
+    suspend fun setMaxBoostEnabled(enabled: Boolean) {
+        context.horusDataStore.edit { it[Keys.MAXBOOST_ENABLED] = enabled }
+    }
+
+    suspend fun setMaxBoostPercent(percent: Int) {
+        context.horusDataStore.edit { it[Keys.MAXBOOST_PERCENT] = percent.coerceIn(0, 100) }
+    }
+
+    suspend fun setOverlayEnabled(enabled: Boolean) {
+        context.horusDataStore.edit { it[Keys.OVERLAY_ENABLED] = enabled }
     }
 }

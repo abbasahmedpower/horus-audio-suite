@@ -65,6 +65,11 @@ class HorusDesktopApp:
         self.battery_var = tk.StringVar(value="Left: --  |  Right: --  |  Case: Unavailable")
         self.preamp_var = tk.StringVar(value="Safe Preamp: 0.0 dB")
         self.preset_var = tk.StringVar(value="Balanced")
+        self.maxboost_enabled_var = tk.BooleanVar(value=False)
+        self.maxboost_percent_var = tk.IntVar(value=0)
+        self.maxboost_status_var = tk.StringVar(
+            value="HORUS Preview DSP: OFF (+0.0 dB) | System-wide Windows APO: NOT ACTIVE"
+        )
 
         self.eq_vars = [tk.DoubleVar(value=v) for v in PRESETS["Balanced"]]
         self.discovered_rows: list[dict[str, Any]] = []
@@ -105,6 +110,26 @@ class HorusDesktopApp:
         self._build_settings()
 
     def _build_home(self) -> None:
+        mb_frame = ttk.LabelFrame(self.tab_home, text="HORUS MaxBoost Quick Panel", padding=10)
+        mb_frame.pack(fill="x", pady=(0, 10))
+        mb_top = ttk.Frame(mb_frame)
+        mb_top.pack(fill="x")
+        ttk.Checkbutton(
+            mb_top,
+            text="Volume Boost (HORUS DSP +0..+12 dB, -1 dBFS limiter)",
+            variable=self.maxboost_enabled_var,
+            command=self._update_maxboost_state,
+        ).pack(side="left")
+        ttk.Scale(
+            mb_frame,
+            from_=0,
+            to=100,
+            orient="horizontal",
+            variable=self.maxboost_percent_var,
+            command=lambda _v: self._update_maxboost_state(),
+        ).pack(fill="x", pady=6)
+        ttk.Label(mb_frame, textvariable=self.maxboost_status_var).pack(anchor="w")
+
         ttk.Label(self.tab_home, textvariable=self.host_status_var, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=4)
         ttk.Label(self.tab_home, textvariable=self.battery_var, font=("Segoe UI", 13)).pack(anchor="w", pady=6)
         ttk.Label(self.tab_home, textvariable=self.ble_status_var).pack(anchor="w", pady=4)
@@ -119,6 +144,14 @@ class HorusDesktopApp:
             self.tab_home,
             text="Safety: Read-only passive observation. Never writes GATT, NVRAM, or firmware.",
         ).pack(anchor="w", pady=12)
+
+    def _update_maxboost_state(self) -> None:
+        pct = max(0, min(100, int(self.maxboost_percent_var.get())))
+        gain_db = (pct / 100.0) * 12.0 if self.maxboost_enabled_var.get() else 0.0
+        state_str = f"ACTIVE (+{gain_db:.1f} dB, {pct}%)" if self.maxboost_enabled_var.get() else "OFF (+0.0 dB)"
+        self.maxboost_status_var.set(
+            f"HORUS Preview DSP: {state_str} | System-wide Windows APO: NOT ACTIVE (export APO in Audio Studio)"
+        )
 
     def _build_devices(self) -> None:
         cols = ("name", "id_hash", "rssi", "left", "right", "case", "status")

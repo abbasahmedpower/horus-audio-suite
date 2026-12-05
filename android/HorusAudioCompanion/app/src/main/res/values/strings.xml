@@ -98,4 +98,32 @@
     <string name="conn_unknown_error">Unknown error</string>
     <string name="freshness_fresh">Live / Fresh</string>
     <string name="freshness_stale">Last known (Stale)</string>
+
+    <!-- V3 HORUS MaxBoost & Local Audio Library -->
+    <string name="quickboost_title">MaxBoost</string>
+    <string name="quickboost_subtitle">HORUS Audio Engine</string>
+    <string name="quickboost_settings_cd">MaxBoost Settings</string>
+    <string name="quickboost_close_cd">Minimize panel</string>
+    <string name="quickboost_more_settings">Open Full Settings</string>
+    <string name="overlay_toggle_title">Floating Quick Boost Overlay</string>
+    <string name="overlay_toggle_desc">Optional floating slider over other apps (disabled by default).</string>
+    <string name="overlay_grant_permission">Grant Overlay Permission</string>
+    <string name="volume_boost_label">Volume Boost</string>
+    <string name="volume_boost_scope_tag">HORUS Player DSP (+12 dB max, -1 dBFS limiter)</string>
+    <string name="dsp_state_active">Active: Processing HORUS Player audio with limiter protection.</string>
+    <string name="dsp_state_ready_idle">Ready for HORUS Player. Not applied to external apps (Spotify, YouTube, browsers).</string>
+    <string name="dsp_state_disabled">Volume Boost is OFF (0.0 dB).</string>
+    <string name="dsp_state_external_blocked">Not applied to external app playback (Android platform boundary).</string>
+    <string name="system_sound_label">System Sound</string>
+    <string name="system_volume_fixed_notice">Fixed-volume output device detected; use device hardware buttons.</string>
+    <string name="system_volume_step_notice">Media stream step %1$d / %2$d (OS bounds respected)</string>
+    <string name="open_full_horus_app">Open HORUS</string>
+    <string name="open_horus_player">Open Local Audio Player</string>
+    <string name="scan_device_library">Scan Library</string>
+    <string name="rescan_library">Rescan</string>
+    <string name="scanning_library">Scanning…</string>
+    <string name="search_library_hint">Search songs, artists, albums, folders</string>
+    <string name="queue_section_title">Playback Queue (%1$d)</string>
+    <string name="device_library_section_title">Device Audio Library (%1$d)</string>
+    <string name="no_library_tracks_found">No music tracks found on device storage.</string>
 </resources>

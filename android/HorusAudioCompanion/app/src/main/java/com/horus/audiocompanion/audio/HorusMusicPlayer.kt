@@ -53,6 +53,9 @@ data class MusicPlayerUiState(
     val activeProfile: SoundProfile = SoundProfile.BALANCED,
     val abCompareOriginal: Boolean = false,
     val customBandsDb: FloatArray = HorusDspPreset.OPEN_FIT_BALANCED.bandsDb.copyOf(),
+    val maxBoostEnabled: Boolean = false,
+    val maxBoostPercent: Int = 0,
+    val maxBoostGainDb: Float = 0.0f,
     val errorMessage: String? = null,
     val dspScopeLabel: String = "HORUS PLAYER DSP (App-Local Audio)",
 )
@@ -202,6 +205,17 @@ class HorusMusicPlayer(private val context: Context) {
         }
     }
 
+    fun setPlaylistAndPlay(items: List<MusicTrackItem>, startIndex: Int) {
+        if (items.isEmpty() || startIndex !in items.indices) return
+        _state.value = _state.value.copy(
+            playlist = items,
+            currentIndex = startIndex,
+            durationMs = items[startIndex].durationMs,
+            errorMessage = null,
+        )
+        playIndex(startIndex)
+    }
+
     fun selectProfile(profile: SoundProfile) {
         _state.value = _state.value.copy(activeProfile = profile, abCompareOriginal = profile.isBypass)
         applyActiveDsp()
@@ -221,18 +235,30 @@ class HorusMusicPlayer(private val context: Context) {
         }
     }
 
+    fun setMaxBoost(enabled: Boolean, percent: Int) {
+        val clampedPercent = percent.coerceIn(0, 100)
+        val gainDb = if (enabled) MaxBoostMath.sliderPercentToGainDb(clampedPercent) else 0.0f
+        _state.value = _state.value.copy(
+            maxBoostEnabled = enabled,
+            maxBoostPercent = clampedPercent,
+            maxBoostGainDb = gainDb,
+        )
+        applyActiveDsp()
+    }
+
     private fun applyActiveDsp() {
         val s = _state.value
+        val boostDb = if (s.maxBoostEnabled) MaxBoostMath.sliderPercentToGainDb(s.maxBoostPercent) else 0.0f
         val bypass = s.abCompareOriginal || s.activeProfile.isBypass
         if (bypass) {
-            processor.updateFilters(FloatArray(10) { 0f }, preampDb = 0f, digitalGainDb = 0f)
+            processor.updateFilters(FloatArray(10) { 0f }, preampDb = 0f, digitalGainDb = boostDb)
         } else {
             val bands = when (s.activeProfile) {
                 SoundProfile.CUSTOM -> s.customBandsDb
                 else -> s.activeProfile.preset?.bandsDb ?: HorusDspPreset.OPEN_FIT_BALANCED.bandsDb
             }
             val (_, safePreamp) = HorusDspMath.computeEqSafePreampDb(bands, headroomDb = 1.0f)
-            processor.updateFilters(bands, preampDb = safePreamp, digitalGainDb = 0.0f)
+            processor.updateFilters(bands, preampDb = safePreamp, digitalGainDb = boostDb)
         }
     }
 
