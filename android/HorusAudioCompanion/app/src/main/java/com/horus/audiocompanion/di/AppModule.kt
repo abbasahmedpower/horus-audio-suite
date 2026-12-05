@@ -1,10 +1,13 @@
 package com.horus.audiocompanion.di
 
 import android.content.Context
+import com.horus.audiocompanion.audio.AcousticLocatorEngine
 import com.horus.audiocompanion.audio.AndroidAudioInspector
 import com.horus.audiocompanion.audio.HorusDspEngine
+import com.horus.audiocompanion.audio.HorusMusicPlayer
 import com.horus.audiocompanion.audio.HorusPcmPlayer
 import com.horus.audiocompanion.bluetooth.BleScannerManager
+import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import com.horus.audiocompanion.data.HorusPreferencesRepository
 import com.horus.audiocompanion.multipoint.AndroidMultipointRepository
 import com.horus.audiocompanion.multipoint.MultipointStatusManager
@@ -20,11 +23,29 @@ import javax.inject.Singleton
 object AppModule {
     @Provides
     @Singleton
-    fun provideBleScannerManager(@ApplicationContext context: Context): BleScannerManager = BleScannerManager(context)
+    fun provideAuthoritativeDeviceRepository(@ApplicationContext context: Context): AuthoritativeDeviceRepository =
+        AuthoritativeDeviceRepository(context)
+
+    @Provides
+    @Singleton
+    fun provideBleScannerManager(
+        @ApplicationContext context: Context,
+        authoritativeRepo: AuthoritativeDeviceRepository,
+    ): BleScannerManager = BleScannerManager(context, authoritativeRepo)
 
     @Provides
     @Singleton
     fun provideHorusPcmPlayer(): HorusPcmPlayer = HorusPcmPlayer()
+
+    @Provides
+    @Singleton
+    fun provideHorusMusicPlayer(@ApplicationContext context: Context): HorusMusicPlayer =
+        HorusMusicPlayer(context)
+
+    @Provides
+    @Singleton
+    fun provideAcousticLocatorEngine(@ApplicationContext context: Context): AcousticLocatorEngine =
+        AcousticLocatorEngine(context)
 
     @Provides
     @Singleton

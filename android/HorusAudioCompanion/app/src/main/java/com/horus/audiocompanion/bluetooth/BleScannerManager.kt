@@ -18,6 +18,9 @@ import android.os.ParcelUuid
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
+import androidx.glance.appwidget.updateAll
+import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
+import com.horus.audiocompanion.widget.HorusBudsWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,6 +55,12 @@ data class BleDeviceTelemetry(
     val batterySource: String,
     val batteryConfidence: String,
     val fastPair: FastPairPayload?,
+    val identity: IdentityAssessment = IdentityAssessment(
+        confidence = IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE,
+        displayTitle = name,
+        modelNumber = null,
+        reasons = emptyList(),
+    ),
 )
 
 object BleScannerPolicy {
@@ -108,10 +117,15 @@ object BleScannerPolicy {
  * - BluetoothAdapter ACTION_STATE_CHANGED receiver
  * - Bounded LRU eviction + EMA RSSI smoothing
  */
-class BleScannerManager(private val context: Context) {
+class BleScannerManager(
+    private val context: Context,
+    private val authoritativeRepo: AuthoritativeDeviceRepository? = null,
+) {
     private val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val adapter: BluetoothAdapter? = btManager?.adapter
     private val fastPairParcelUuid = ParcelUuid(UUID.fromString(FastPairDecoder.FAST_PAIR_SERVICE_UUID))
+    @Volatile
+    private var lastWidgetUpdateElapsedMs: Long = 0L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val stateMutex = Mutex()
@@ -191,6 +205,19 @@ class BleScannerManager(private val context: Context) {
             val name = result.scanRecord?.deviceName ?: "Unknown ($addr)"
             val svcBytes = result.scanRecord?.getServiceData(fastPairParcelUuid)
             val decoded = svcBytes?.let { FastPairDecoder.decode(it) }
+            val mfgData = result.scanRecord?.manufacturerSpecificData
+            val mfgIds = mutableSetOf<Int>()
+            if (mfgData != null) {
+                for (i in 0 until mfgData.size()) {
+                    mfgIds.add(mfgData.keyAt(i))
+                }
+            }
+            val identity = DeviceIdentityEvaluator.assess(
+                deviceName = result.scanRecord?.deviceName,
+                hasFastPairServiceUuid = svcBytes != null,
+                fastPairModelIdHex = decoded?.modelIdHex,
+                manufacturerIds = mfgIds,
+            )
 
             scope.launch {
                 stateMutex.withLock {
@@ -223,8 +250,35 @@ class BleScannerManager(private val context: Context) {
                         batterySource = if (hasValidBattery) "Fast Pair 0xFE2C" else prev?.batterySource ?: "None",
                         batteryConfidence = if (hasValidBattery) "Observed" else "Not Verified",
                         fastPair = if (hasValidBattery) decoded else prev?.fastPair,
+                        identity = identity,
                     )
                     _devices.value = current
+
+                    if (hasValidBattery || identity.confidence == IdentityConfidence.CONFIRMED_REDMI_BUDS_4_LITE) {
+                        val nowWallMs = System.currentTimeMillis()
+                        authoritativeRepo?.updateSnapshot { snap ->
+                            snap.copy(
+                                deviceName = identity.displayTitle,
+                                modelNumber = identity.modelNumber ?: snap.modelNumber,
+                                identityConfidence = identity.confidence,
+                                connectionState = HorusConnectionState.IDENTIFIED,
+                                leftPercent = decoded?.left?.levelPercent ?: snap.leftPercent,
+                                leftCharging = decoded?.left?.charging ?: snap.leftCharging,
+                                rightPercent = decoded?.right?.levelPercent ?: snap.rightPercent,
+                                rightCharging = decoded?.right?.charging ?: snap.rightCharging,
+                                casePercent = decoded?.caseSlot?.levelPercent ?: snap.casePercent,
+                                caseCharging = decoded?.caseSlot?.charging ?: snap.caseCharging,
+                                freshness = freshness,
+                                batterySource = if (hasValidBattery) "Fast Pair 0xFE2C" else snap.batterySource,
+                                lastUpdatedEpochMs = if (hasValidBattery) nowWallMs else snap.lastUpdatedEpochMs,
+                                lastError = null,
+                            )
+                        }
+                        if (nowElapsed - lastWidgetUpdateElapsedMs > 15_000L) {
+                            lastWidgetUpdateElapsedMs = nowElapsed
+                            runCatching { HorusBudsWidget().updateAll(context) }
+                        }
+                    }
                 }
             }
         }
@@ -239,10 +293,22 @@ class BleScannerManager(private val context: Context) {
     fun startScan(timeoutMs: Long = 30_000L, scanMode: Int = ScanSettings.SCAN_MODE_LOW_POWER) {
         if (!hasScanPermission()) {
             _scanError.value = "Missing Bluetooth scan permission"
+            authoritativeRepo?.updateSnapshot {
+                it.copy(
+                    connectionState = HorusConnectionState.PERMISSION_REQUIRED,
+                    lastError = "Bluetooth permission required",
+                )
+            }
             return
         }
         if (!isBluetoothEnabled()) {
             _scanError.value = "Bluetooth adapter is disabled"
+            authoritativeRepo?.updateSnapshot {
+                it.copy(
+                    connectionState = HorusConnectionState.BLUETOOTH_DISABLED,
+                    lastError = "Bluetooth is turned off",
+                )
+            }
             return
         }
         val scanner = adapter?.bluetoothLeScanner ?: run {

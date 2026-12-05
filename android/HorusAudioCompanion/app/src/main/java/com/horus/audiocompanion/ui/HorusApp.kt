@@ -15,13 +15,14 @@ import com.horus.audiocompanion.R
 import com.horus.audiocompanion.viewmodel.DspViewModel
 import com.horus.audiocompanion.viewmodel.HorusViewModel
 import com.horus.audiocompanion.viewmodel.MultipointViewModel
+import com.horus.audiocompanion.viewmodel.PlayerViewModel
 
 enum class HorusSection(val labelRes: Int) {
-    DASHBOARD(R.string.tab_dashboard),
-    EQ_STUDIO(R.string.tab_eq_studio),
-    MULTIPOINT(R.string.tab_multipoint),
-    BLE_SCAN(R.string.tab_ble_scan),
-    INFO(R.string.tab_about),
+    HOME(R.string.tab_home),
+    SOUND(R.string.tab_sound),
+    PLAYER(R.string.tab_player),
+    FIND_BUDS(R.string.tab_find_buds),
+    SETTINGS(R.string.tab_settings),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -30,16 +31,22 @@ fun HorusApp(
     horusVm: HorusViewModel,
     dspVm: DspViewModel,
     multipointVm: MultipointViewModel,
+    playerVm: PlayerViewModel,
     hasBluetoothPermissions: Boolean,
     onToggleBackgroundMonitoring: (Boolean) -> Unit,
     onRequestPermissions: () -> Unit,
+    onImportMusic: () -> Unit,
     onExportBenchmarkSaf: (String) -> Unit,
 ) {
     val dashState by horusVm.uiState.collectAsStateWithLifecycle()
+    val authSnap by horusVm.authoritativeSnapshot.collectAsStateWithLifecycle()
     val dspState by dspVm.uiState.collectAsStateWithLifecycle()
     val mpState by multipointVm.state.collectAsStateWithLifecycle()
+    val playerState by playerVm.playerState.collectAsStateWithLifecycle()
+    val locatorState by playerVm.locatorState.collectAsStateWithLifecycle()
     val signalHistoryState = remember(dashState.signalHistory) { mutableStateOf(dashState.signalHistory) }
     val tabs = HorusSection.entries
+    val selectedIndex = dashState.selectedTab.coerceIn(0, tabs.lastIndex)
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -57,14 +64,14 @@ fun HorusApp(
             NavigationBar {
                 tabs.forEachIndexed { idx, tab ->
                     val icon = when (tab) {
-                        HorusSection.DASHBOARD -> Icons.Default.GraphicEq
-                        HorusSection.EQ_STUDIO -> Icons.Default.Equalizer
-                        HorusSection.MULTIPOINT -> Icons.Default.Hub
-                        HorusSection.BLE_SCAN -> Icons.Default.Bluetooth
-                        HorusSection.INFO -> Icons.Default.Info
+                        HorusSection.HOME -> Icons.Default.Home
+                        HorusSection.SOUND -> Icons.Default.Equalizer
+                        HorusSection.PLAYER -> Icons.Default.MusicNote
+                        HorusSection.FIND_BUDS -> Icons.Default.LocationSearching
+                        HorusSection.SETTINGS -> Icons.Default.Settings
                     }
                     NavigationBarItem(
-                        selected = dashState.selectedTab == idx,
+                        selected = selectedIndex == idx,
                         onClick = { horusVm.selectTab(idx) },
                         icon = { Icon(icon, contentDescription = stringResource(tab.labelRes)) },
                         label = { Text(stringResource(tab.labelRes)) },
@@ -90,50 +97,82 @@ fun HorusApp(
                 }
             }
 
-            dashState.scanError?.let { err ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Text(err, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
-                }
-            }
-
-            AnimatedContent(targetState = tabs[dashState.selectedTab], label = "horus_tab") { section ->
+            AnimatedContent(targetState = tabs[selectedIndex], label = "horus_tab") { section ->
                 when (section) {
-                    HorusSection.DASHBOARD -> DashboardScreen(
-                        state = dashState,
-                        signalHistoryState = signalHistoryState,
-                        onToggleBgMonitoring = {
-                            horusVm.setBackgroundMonitoring(it)
-                            onToggleBackgroundMonitoring(it)
-                        },
-                        onToggleCrashReporting = horusVm::setOptInCrashReporting,
-                    )
-                    HorusSection.EQ_STUDIO -> EqStudioScreen(
-                        state = dspState,
-                        onSelectMode = dspVm::setSelectionMode,
-                        onSelectPreset = dspVm::selectPreset,
-                        onUpdateBand = dspVm::updateBand,
-                        onSetDigitalGain = dspVm::setDigitalGain,
-                        onSetAdaptive = dspVm::setAdaptiveRules,
-                        onPlayStop = dspVm::onPlayStopClicked,
-                        onConfirmHighGain = dspVm::confirmHighGainAndPlay,
-                        onDismissWarning = dspVm::dismissWarning,
-                        onExportBenchmarkSaf = { onExportBenchmarkSaf(dspVm.buildBenchmarkJson(dashState.selectedDevice)) },
-                    )
-                    HorusSection.MULTIPOINT -> MultipointScreen(
-                        state = mpState,
-                        hasConnectPermission = hasBluetoothPermissions,
-                        onRefreshLink = multipointVm::refreshObservedLink,
-                        onToggleCallPriority = multipointVm::toggleCallPriority,
-                    )
-                    HorusSection.BLE_SCAN -> BleScanScreen(
-                        devices = dashState.allDevices,
-                        selectedAddress = dashState.selectedAddress,
+                    HorusSection.HOME -> HomeProductScreen(
+                        snap = authSnap,
                         isScanning = dashState.isScanning,
-                        hasBluetoothPermissions = hasBluetoothPermissions,
-                        onToggleScan = horusVm::toggleScan,
-                        onSelectDevice = horusVm::selectDevice,
+                        onRefresh = { horusVm.manualRefresh(hasBluetoothPermissions) },
+                        onOpenSound = { horusVm.selectTab(HorusSection.SOUND.ordinal) },
+                        onOpenPlayer = { horusVm.selectTab(HorusSection.PLAYER.ordinal) },
+                        onOpenFindMyBuds = { horusVm.selectTab(HorusSection.FIND_BUDS.ordinal) },
                     )
-                    HorusSection.INFO -> InfoScreen()
+                    HorusSection.SOUND -> SoundProductScreen(
+                        playerState = playerState,
+                        onSelectProfile = playerVm::selectSoundProfile,
+                        onToggleAbOriginal = playerVm::toggleAbOriginal,
+                        onUpdateCustomBand = playerVm::updateCustomBand,
+                    )
+                    HorusSection.PLAYER -> PlayerScreen(
+                        playerState = playerState,
+                        onImportMusic = onImportMusic,
+                        onPlayTrack = playerVm::playTrack,
+                        onTogglePlayPause = playerVm::togglePlayPause,
+                        onSeek = playerVm::seekTo,
+                        onNext = playerVm::nextTrack,
+                        onPrevious = playerVm::previousTrack,
+                        onToggleRepeat = playerVm::toggleRepeat,
+                        onToggleShuffle = playerVm::toggleShuffle,
+                    )
+                    HorusSection.FIND_BUDS -> FindMyBudsScreen(
+                        locatorState = locatorState,
+                        onSelectChannel = playerVm::selectLocatorChannel,
+                        onRefreshRoute = { playerVm.refreshLocatorRoute() },
+                        onStart = playerVm::startLocator,
+                        onStop = playerVm::stopLocator,
+                    )
+                    HorusSection.SETTINGS -> {
+                        var devTab by remember { mutableIntStateOf(0) }
+                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TabRow(selectedTabIndex = devTab) {
+                                Tab(selected = devTab == 0, onClick = { devTab = 0 }, text = { Text("Monitor") })
+                                Tab(selected = devTab == 1, onClick = { devTab = 1 }, text = { Text("BLE Scan") })
+                                Tab(selected = devTab == 2, onClick = { devTab = 2 }, text = { Text("Multipoint") })
+                                Tab(selected = devTab == 3, onClick = { devTab = 3 }, text = { Text("About") })
+                            }
+                            when (devTab) {
+                                0 -> DashboardScreen(
+                                    state = dashState,
+                                    signalHistoryState = signalHistoryState,
+                                    onToggleBgMonitoring = {
+                                        horusVm.setBackgroundMonitoring(it)
+                                        onToggleBackgroundMonitoring(it)
+                                    },
+                                    onToggleCrashReporting = horusVm::setOptInCrashReporting,
+                                )
+                                1 -> BleScanScreen(
+                                    devices = dashState.allDevices,
+                                    selectedAddress = dashState.selectedAddress,
+                                    isScanning = dashState.isScanning,
+                                    hasBluetoothPermissions = hasBluetoothPermissions,
+                                    onToggleScan = horusVm::toggleScan,
+                                    onSelectDevice = horusVm::selectDevice,
+                                )
+                                2 -> MultipointScreen(
+                                    state = mpState,
+                                    hasConnectPermission = hasBluetoothPermissions,
+                                    onRefreshLink = multipointVm::refreshObservedLink,
+                                    onToggleCallPriority = multipointVm::toggleCallPriority,
+                                )
+                                else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = { onExportBenchmarkSaf(dspVm.buildBenchmarkJson(dashState.selectedDevice)) }) {
+                                        Text(stringResource(R.string.eq_export_btn))
+                                    }
+                                    InfoScreen()
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

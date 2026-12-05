@@ -9,18 +9,34 @@ import android.os.Build
 import android.os.IBinder
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.bluetooth.BleScannerManager
+import com.horus.audiocompanion.bluetooth.MonitoringStatus
+import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /**
  * ForegroundService started ONLY when the user explicitly enables Background Monitoring.
- * Owns its BleScannerManager instance and stops scanning cleanly onDestroy().
+ * Reflects actual bounded scan state honestly in both notification and AuthoritativeDeviceRepository.
  */
+@AndroidEntryPoint
 class HorusAudioService : Service() {
     companion object {
         const val CHANNEL_ID = "horus_audio_fg_channel"
         const val NOTIFICATION_ID = 4041
     }
 
-    private var scanner: BleScannerManager? = null
+    @Inject lateinit var scanner: BleScannerManager
+    @Inject lateinit var authoritativeRepo: AuthoritativeDeviceRepository
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var observerJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -32,38 +48,72 @@ class HorusAudioService : Service() {
             )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
-        scanner = BleScannerManager(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val active = scanner?.let {
-            if (it.hasScanPermission() && it.isBluetoothEnabled()) {
-                it.startScan(timeoutMs = 120_000L)
-                true
-            } else {
+        val started = when {
+            !scanner.hasScanPermission() -> {
+                authoritativeRepo.updateSnapshot { it.copy(monitoringStatus = MonitoringStatus.PERMISSION_REQUIRED) }
                 false
             }
-        } ?: false
-
-        val statusText = if (active) {
-            "Passive BLE 0xFE2C Monitoring Active"
-        } else {
-            "Waiting for Bluetooth / Scan Permission"
+            !scanner.isBluetoothEnabled() -> {
+                authoritativeRepo.updateSnapshot { it.copy(monitoringStatus = MonitoringStatus.MONITORING_UNAVAILABLE) }
+                false
+            }
+            else -> {
+                authoritativeRepo.updateSnapshot { it.copy(monitoringStatus = MonitoringStatus.MONITORING_TEMPORARILY_ACTIVE) }
+                scanner.startScan(timeoutMs = 30_000L)
+                true
+            }
         }
 
-        val notification = Notification.Builder(this, CHANNEL_ID)
+        val initialText = if (started) {
+            "Scanning passively for Fast Pair 0xFE2C (30s window)"
+        } else {
+            "Monitoring paused — Bluetooth or permission unavailable"
+        }
+        startForeground(NOTIFICATION_ID, buildNotification(initialText))
+
+        observerJob?.cancel()
+        observerJob = serviceScope.launch {
+            combine(scanner.isScanning, authoritativeRepo.snapshot) { isScanning, snap ->
+                val text = when {
+                    isScanning -> "Passive BLE 0xFE2C scan active (bounded)"
+                    snap.leftPercent != null || snap.rightPercent != null ->
+                        "Idle (last reading L:${snap.leftPercent ?: "--"}% R:${snap.rightPercent ?: "--"}%). Tap Refresh in app."
+                    else -> "Waiting for manual refresh (no continuous polling)"
+                }
+                val newMon = when {
+                    isScanning -> MonitoringStatus.MONITORING_TEMPORARILY_ACTIVE
+                    !scanner.hasScanPermission() -> MonitoringStatus.PERMISSION_REQUIRED
+                    !scanner.isBluetoothEnabled() -> MonitoringStatus.MONITORING_UNAVAILABLE
+                    snap.lastUpdatedEpochMs != null -> MonitoringStatus.LAST_OBSERVATION_RECEIVED
+                    else -> MonitoringStatus.WAITING_FOR_ADVERTISEMENT
+                }
+                if (snap.monitoringStatus != newMon) {
+                    authoritativeRepo.updateSnapshot { it.copy(monitoringStatus = newMon) }
+                }
+                text
+            }.collect { msg ->
+                getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification(msg))
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun buildNotification(statusText: String): Notification =
+        Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(statusText)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)
             .build()
-        startForeground(NOTIFICATION_ID, notification)
-        return START_NOT_STICKY
-    }
 
     override fun onDestroy() {
-        scanner?.stopScan()
-        scanner = null
+        observerJob?.cancel()
+        scanner.stopScan()
+        authoritativeRepo.updateSnapshot { it.copy(monitoringStatus = MonitoringStatus.MONITORING_STOPPED) }
+        serviceScope.cancel()
         super.onDestroy()
     }
 

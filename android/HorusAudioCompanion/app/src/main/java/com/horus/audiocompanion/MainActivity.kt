@@ -21,6 +21,7 @@ import com.horus.audiocompanion.ui.theme.HorusAudioTheme
 import com.horus.audiocompanion.viewmodel.DspViewModel
 import com.horus.audiocompanion.viewmodel.HorusViewModel
 import com.horus.audiocompanion.viewmodel.MultipointViewModel
+import com.horus.audiocompanion.viewmodel.PlayerViewModel
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -28,9 +29,18 @@ class MainActivity : ComponentActivity() {
     private val horusVm: HorusViewModel by viewModels()
     private val dspVm: DspViewModel by viewModels()
     private val multipointVm: MultipointViewModel by viewModels()
+    private val playerVm: PlayerViewModel by viewModels()
 
     private var hasBluetoothPermissions by mutableStateOf(false)
     private var pendingBenchmarkJson: String? = null
+
+    private val safMusicLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            playerVm.importMusicUris(uris)
+        }
+    }
 
     private val safExportLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -105,9 +115,11 @@ class MainActivity : ComponentActivity() {
                     horusVm = horusVm,
                     dspVm = dspVm,
                     multipointVm = multipointVm,
+                    playerVm = playerVm,
                     hasBluetoothPermissions = hasBluetoothPermissions,
                     onToggleBackgroundMonitoring = ::setBackgroundMonitoring,
                     onRequestPermissions = { permissionLauncher.launch(requiredPermissions()) },
+                    onImportMusic = { safMusicLauncher.launch(arrayOf("audio/*")) },
                     onExportBenchmarkSaf = { json ->
                         pendingBenchmarkJson = json
                         safExportLauncher.launch("horus_benchmark_report.json")

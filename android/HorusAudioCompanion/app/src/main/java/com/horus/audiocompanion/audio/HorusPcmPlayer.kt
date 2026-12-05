@@ -37,7 +37,7 @@ data class PcmMeteringSnapshot(
  * Note: Sample-Peak Limiter is NOT a lookahead true-peak brickwall limiter.
  */
 class SoftwarePcmProcessor(
-    private val sampleRate: Int = 48000,
+    private var sampleRate: Int = 48000,
     private val limiterCeilingDb: Float = -1.0f,
 ) {
     private val z1L = DoubleArray(10)
@@ -52,12 +52,27 @@ class SoftwarePcmProcessor(
 
     private var envelope = 0.0f
     private var gainLinear = 1.0f
-    private val attackCoeff = exp(-1.0 / (sampleRate * 0.002))
-    private val releaseCoeff = exp(-1.0 / (sampleRate * 0.120))
+    private var wetMix = 1.0f
+    private var attackCoeff = exp(-1.0 / (sampleRate * 0.002))
+    private var releaseCoeff = exp(-1.0 / (sampleRate * 0.120))
     private val ceilingLinear = 10.0f.pow(limiterCeilingDb / 20.0f)
 
     init {
         updateFilters(HorusDspPreset.OPEN_FIT_BALANCED.bandsDb, -2.5f, 0.0f)
+    }
+
+    @Synchronized
+    fun setSampleRate(newSampleRate: Int) {
+        val sr = newSampleRate.coerceIn(16000, 192000)
+        if (sr != sampleRate) {
+            sampleRate = sr
+            attackCoeff = exp(-1.0 / (sampleRate * 0.002))
+            releaseCoeff = exp(-1.0 / (sampleRate * 0.120))
+            z1L.fill(0.0)
+            z2L.fill(0.0)
+            z1R.fill(0.0)
+            z2R.fill(0.0)
+        }
     }
 
     /** Precompute biquad coefficients ONLY when preset/gain changes (zero hot-path allocations). */
@@ -84,20 +99,37 @@ class SoftwarePcmProcessor(
     }
 
     @Synchronized
-    fun processStereoInterleaved(buffer: FloatArray, bypass: Boolean = false): PcmMeteringSnapshot {
+    fun processStereoInterleaved(buffer: FloatArray, bypass: Boolean = false): PcmMeteringSnapshot =
+        processStereoInterleavedRange(buffer, buffer.size, bypass)
+
+    @Synchronized
+    fun processStereoInterleavedRange(
+        buffer: FloatArray,
+        length: Int,
+        bypass: Boolean = false,
+    ): PcmMeteringSnapshot {
         val t0 = System.nanoTime()
         var inPeak = 0f
         var outPeak = 0f
         var maxGrDb = 0f
         var clipped = false
+        val targetMix = if (bypass) 0.0f else 1.0f
+        val mixStep = 1.0f / 64.0f
+        val limit = length.coerceAtMost(buffer.size)
 
         var i = 0
-        while (i + 1 < buffer.size) {
+        while (i + 1 < limit) {
             val rawL = if (buffer[i].isFinite()) buffer[i] else 0f
             val rawR = if (buffer[i + 1].isFinite()) buffer[i + 1] else 0f
             inPeak = max(inPeak, max(abs(rawL), abs(rawR)))
 
-            if (bypass) {
+            if (wetMix < targetMix) {
+                wetMix = (wetMix + mixStep).coerceAtMost(targetMix)
+            } else if (wetMix > targetMix) {
+                wetMix = (wetMix - mixStep).coerceAtLeast(targetMix)
+            }
+
+            if (wetMix == 0.0f && bypass) {
                 outPeak = max(outPeak, max(abs(rawL), abs(rawR)))
                 i += 2
                 continue
@@ -129,8 +161,10 @@ class SoftwarePcmProcessor(
                 maxGrDb = max(maxGrDb, gr)
             }
 
-            val outL = l.toFloat() * limGain
-            val outR = r.toFloat() * limGain
+            val wetL = l.toFloat() * limGain
+            val wetR = r.toFloat() * limGain
+            val outL = rawL * (1.0f - wetMix) + wetL * wetMix
+            val outR = rawR * (1.0f - wetMix) + wetR * wetMix
             if (abs(outL) > 1.0f || abs(outR) > 1.0f) clipped = true
 
             buffer[i] = outL.coerceIn(-1.0f, 1.0f)

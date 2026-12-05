@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
 import com.horus.audiocompanion.bluetooth.BleDeviceTelemetry
 import com.horus.audiocompanion.bluetooth.BleScannerManager
+import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
+import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import com.horus.audiocompanion.data.HorusPreferencesRepository
 import com.horus.audiocompanion.engine.BatteryEtaEstimate
 import com.horus.audiocompanion.engine.BatteryPredictor
@@ -48,7 +50,17 @@ class HorusViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val scanner: BleScannerManager,
     private val prefs: HorusPreferencesRepository,
+    private val authoritativeRepo: AuthoritativeDeviceRepository,
 ) : ViewModel() {
+    val authoritativeSnapshot: StateFlow<AuthoritativeBatterySnapshot> = authoritativeRepo.snapshot
+
+    fun manualRefresh(hasPermissions: Boolean) {
+        if (!hasPermissions) {
+            authoritativeRepo.updateSnapshot { it.copy(lastError = "Bluetooth permission required") }
+            return
+        }
+        scanner.startScan(timeoutMs = 8_000L)
+    }
     companion object {
         private const val KEY_TAB = "selected_tab"
         private const val KEY_ADDR = "selected_address"

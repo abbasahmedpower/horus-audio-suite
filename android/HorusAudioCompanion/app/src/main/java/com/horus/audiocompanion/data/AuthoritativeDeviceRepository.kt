@@ -1,0 +1,118 @@
+package com.horus.audiocompanion.data
+
+import android.content.Context
+import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
+import com.horus.audiocompanion.bluetooth.HorusConnectionState
+import com.horus.audiocompanion.bluetooth.IdentityConfidence
+import com.horus.audiocompanion.bluetooth.MonitoringStatus
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class AuthoritativeBatterySnapshot(
+    val deviceName: String = "No device selected",
+    val modelNumber: String? = null,
+    val identityConfidence: IdentityConfidence = IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE,
+    val connectionState: HorusConnectionState = HorusConnectionState.DISCONNECTED,
+    val monitoringStatus: MonitoringStatus = MonitoringStatus.MONITORING_STOPPED,
+    val leftPercent: Int? = null,
+    val leftCharging: Boolean = false,
+    val rightPercent: Int? = null,
+    val rightCharging: Boolean = false,
+    val casePercent: Int? = null,
+    val caseCharging: Boolean = false,
+    val freshness: BatteryFreshnessStatus = BatteryFreshnessStatus.UNAVAILABLE,
+    val batterySource: String = "None",
+    val lastUpdatedEpochMs: Long? = null,
+    val lastError: String? = null,
+)
+
+/**
+ * Single authoritative source of truth shared across Main App, Background Service, and Glance Widget.
+ * Persists last known valid readings and never overwrites valid previous data with fake live values.
+ */
+class AuthoritativeDeviceRepository(private val context: Context) {
+    companion object {
+        private const val PREFS = "horus_authoritative_state"
+        private const val K_NAME = "dev_name"
+        private const val K_MODEL = "dev_model"
+        private const val K_CONF = "dev_conf"
+        private const val K_CONN = "conn_state"
+        private const val K_MON = "mon_status"
+        private const val K_LEFT = "left_pct"
+        private const val K_LEFT_CHG = "left_chg"
+        private const val K_RIGHT = "right_pct"
+        private const val K_RIGHT_CHG = "right_chg"
+        private const val K_CASE = "case_pct"
+        private const val K_CASE_CHG = "case_chg"
+        private const val K_FRESH = "freshness"
+        private const val K_SRC = "source"
+        private const val K_TS = "last_ts"
+        private const val K_ERR = "last_err"
+    }
+
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val _snapshot = MutableStateFlow(loadPersisted())
+    val snapshot: StateFlow<AuthoritativeBatterySnapshot> = _snapshot.asStateFlow()
+
+    private fun loadPersisted(): AuthoritativeBatterySnapshot {
+        val left = if (prefs.contains(K_LEFT)) prefs.getInt(K_LEFT, -1).takeIf { it in 0..100 } else null
+        val right = if (prefs.contains(K_RIGHT)) prefs.getInt(K_RIGHT, -1).takeIf { it in 0..100 } else null
+        val caseVal = if (prefs.contains(K_CASE)) prefs.getInt(K_CASE, -1).takeIf { it in 0..100 } else null
+        val ts = if (prefs.contains(K_TS)) prefs.getLong(K_TS, 0L).takeIf { it > 0L } else null
+        val conf = runCatching {
+            IdentityConfidence.valueOf(prefs.getString(K_CONF, IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE.name)!!)
+        }.getOrDefault(IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE)
+        val conn = runCatching {
+            HorusConnectionState.valueOf(prefs.getString(K_CONN, HorusConnectionState.DISCONNECTED.name)!!)
+        }.getOrDefault(HorusConnectionState.DISCONNECTED)
+        val mon = runCatching {
+            MonitoringStatus.valueOf(prefs.getString(K_MON, MonitoringStatus.MONITORING_STOPPED.name)!!)
+        }.getOrDefault(MonitoringStatus.MONITORING_STOPPED)
+        val fresh = runCatching {
+            BatteryFreshnessStatus.valueOf(prefs.getString(K_FRESH, BatteryFreshnessStatus.UNAVAILABLE.name)!!)
+        }.getOrDefault(BatteryFreshnessStatus.UNAVAILABLE)
+
+        return AuthoritativeBatterySnapshot(
+            deviceName = prefs.getString(K_NAME, "No device selected") ?: "No device selected",
+            modelNumber = prefs.getString(K_MODEL, null),
+            identityConfidence = conf,
+            connectionState = conn,
+            monitoringStatus = mon,
+            leftPercent = left,
+            leftCharging = prefs.getBoolean(K_LEFT_CHG, false),
+            rightPercent = right,
+            rightCharging = prefs.getBoolean(K_RIGHT_CHG, false),
+            casePercent = caseVal,
+            caseCharging = prefs.getBoolean(K_CASE_CHG, false),
+            freshness = fresh,
+            batterySource = prefs.getString(K_SRC, "None") ?: "None",
+            lastUpdatedEpochMs = ts,
+            lastError = prefs.getString(K_ERR, null),
+        )
+    }
+
+    @Synchronized
+    fun updateSnapshot(transform: (AuthoritativeBatterySnapshot) -> AuthoritativeBatterySnapshot) {
+        val next = transform(_snapshot.value)
+        _snapshot.value = next
+        val ed = prefs.edit()
+            .putString(K_NAME, next.deviceName)
+            .putString(K_MODEL, next.modelNumber)
+            .putString(K_CONF, next.identityConfidence.name)
+            .putString(K_CONN, next.connectionState.name)
+            .putString(K_MON, next.monitoringStatus.name)
+            .putBoolean(K_LEFT_CHG, next.leftCharging)
+            .putBoolean(K_RIGHT_CHG, next.rightCharging)
+            .putBoolean(K_CASE_CHG, next.caseCharging)
+            .putString(K_FRESH, next.freshness.name)
+            .putString(K_SRC, next.batterySource)
+            .putString(K_ERR, next.lastError)
+
+        if (next.leftPercent != null) ed.putInt(K_LEFT, next.leftPercent) else ed.remove(K_LEFT)
+        if (next.rightPercent != null) ed.putInt(K_RIGHT, next.rightPercent) else ed.remove(K_RIGHT)
+        if (next.casePercent != null) ed.putInt(K_CASE, next.casePercent) else ed.remove(K_CASE)
+        if (next.lastUpdatedEpochMs != null) ed.putLong(K_TS, next.lastUpdatedEpochMs) else ed.remove(K_TS)
+        ed.apply()
+    }
+}

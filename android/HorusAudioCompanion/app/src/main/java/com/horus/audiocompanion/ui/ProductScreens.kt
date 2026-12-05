@@ -1,0 +1,411 @@
+package com.horus.audiocompanion.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.horus.audiocompanion.R
+import com.horus.audiocompanion.audio.*
+import com.horus.audiocompanion.bluetooth.IdentityConfidence
+import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun HomeProductScreen(
+    snap: AuthoritativeBatterySnapshot,
+    isScanning: Boolean,
+    onRefresh: () -> Unit,
+    onOpenSound: () -> Unit,
+    onOpenPlayer: () -> Unit,
+    onOpenFindMyBuds: () -> Unit,
+) {
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+    val updatedText = snap.lastUpdatedEpochMs?.let { timeFmt.format(Date(it)) }
+        ?: stringResource(R.string.never_updated)
+
+    val confidenceLabel = when (snap.identityConfidence) {
+        IdentityConfidence.CONFIRMED_REDMI_BUDS_4_LITE -> stringResource(R.string.id_confirmed_redmi)
+        IdentityConfidence.PROBABLE_REDMI_BUDS_4_LITE -> stringResource(R.string.id_probable_redmi)
+        IdentityConfidence.UNKNOWN_XIAOMI_DEVICE -> stringResource(R.string.id_unknown_xiaomi)
+        IdentityConfidence.CONFLICTING_IDENTITY -> stringResource(R.string.id_conflicting)
+        IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE -> stringResource(R.string.id_unknown_bt)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(snap.deviceName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(confidenceLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        FilledTonalButton(onClick = onRefresh, enabled = !isScanning) {
+                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh_action))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isScanning) stringResource(R.string.scanning_label) else stringResource(R.string.refresh_action))
+                        }
+                    }
+                    Text("${stringResource(R.string.connection_state_label)}: ${snap.connectionState.name}", style = MaterialTheme.typography.bodyMedium)
+                    Text("${stringResource(R.string.last_updated_label)}: $updatedText", style = MaterialTheme.typography.bodySmall)
+                    snap.lastError?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BatterySlotCard(
+                    title = stringResource(R.string.left_earbud),
+                    percent = snap.leftPercent,
+                    charging = snap.leftCharging,
+                    modifier = Modifier.weight(1f),
+                )
+                BatterySlotCard(
+                    title = stringResource(R.string.right_earbud),
+                    percent = snap.rightPercent,
+                    charging = snap.rightCharging,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        item {
+            BatterySlotCard(
+                title = stringResource(R.string.charging_case),
+                percent = snap.casePercent,
+                charging = snap.caseCharging,
+                unavailableHint = stringResource(R.string.case_unavailable_hint),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpenSound, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.tab_sound))
+                }
+                OutlinedButton(onClick = onOpenPlayer, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.tab_player))
+                }
+                OutlinedButton(onClick = onOpenFindMyBuds, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.tab_find_buds))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatterySlotCard(
+    title: String,
+    percent: Int?,
+    charging: Boolean,
+    modifier: Modifier = Modifier,
+    unavailableHint: String? = null,
+) {
+    Card(modifier = modifier) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = percent?.let { "$it%" } ?: stringResource(R.string.unavailable_label),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            if (percent != null) {
+                Text(
+                    text = if (charging) stringResource(R.string.charging_label) else stringResource(R.string.discharging_label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else if (unavailableHint != null) {
+                Text(unavailableHint, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+fun SoundProductScreen(
+    playerState: MusicPlayerUiState,
+    onSelectProfile: (SoundProfile) -> Unit,
+    onToggleAbOriginal: (Boolean) -> Unit,
+    onUpdateCustomBand: (Int, Float) -> Unit,
+) {
+    var showAdvancedEq by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(playerState.dspScopeLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.sound_profiles_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.ab_compare_label))
+                        Switch(checked = playerState.abCompareOriginal, onCheckedChange = onToggleAbOriginal)
+                    }
+                    Text(
+                        text = "${stringResource(R.string.active_profile_label)}: ${if (playerState.abCompareOriginal) "Original (Bypass)" else playerState.activeProfile.displayName}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SoundProfile.entries.forEach { profile ->
+                    val selected = !playerState.abCompareOriginal && playerState.activeProfile == profile ||
+                        (playerState.abCompareOriginal && profile == SoundProfile.ORIGINAL)
+                    Card(
+                        onClick = { onSelectProfile(profile) },
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text(profile.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(profile.calibrationStatus, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (selected) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.advanced_eq_label), style = MaterialTheme.typography.titleMedium)
+                Switch(checked = showAdvancedEq, onCheckedChange = { showAdvancedEq = it })
+            }
+        }
+
+        if (showAdvancedEq) {
+            itemsIndexed(HorusDspMath.BAND_FREQUENCIES_HZ.toList()) { idx, freq ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("${freq.toInt()} Hz: ${"%.1f".format(playerState.customBandsDb[idx])} dB", style = MaterialTheme.typography.bodySmall)
+                    Slider(
+                        value = playerState.customBandsDb[idx],
+                        onValueChange = { onUpdateCustomBand(idx, it) },
+                        valueRange = -12f..12f,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PlayerScreen(
+    playerState: MusicPlayerUiState,
+    onImportMusic: () -> Unit,
+    onPlayTrack: (Int) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onToggleRepeat: () -> Unit,
+    onToggleShuffle: () -> Unit,
+) {
+    val currentTrack = playerState.playlist.getOrNull(playerState.currentIndex)
+
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(playerState.dspScopeLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    currentTrack?.title ?: stringResource(R.string.no_track_selected),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(currentTrack?.artist ?: stringResource(R.string.import_music_hint), style = MaterialTheme.typography.bodySmall)
+
+                val dur = playerState.durationMs.coerceAtLeast(1L).toFloat()
+                Slider(
+                    value = playerState.positionMs.coerceIn(0L, playerState.durationMs.coerceAtLeast(1L)).toFloat(),
+                    onValueChange = { onSeek(it.toLong()) },
+                    valueRange = 0f..dur,
+                    enabled = currentTrack != null,
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatMs(playerState.positionMs), style = MaterialTheme.typography.labelSmall)
+                    Text(formatMs(playerState.durationMs), style = MaterialTheme.typography.labelSmall)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onToggleShuffle) {
+                        Icon(
+                            Icons.Default.Shuffle,
+                            contentDescription = stringResource(R.string.shuffle_label),
+                            tint = if (playerState.shuffleEnabled) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                        )
+                    }
+                    IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.prev_label)) }
+                    FilledIconButton(onClick = onTogglePlayPause) {
+                        Icon(
+                            if (playerState.isPlaying && !playerState.isPaused) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = stringResource(R.string.play_pause_label),
+                        )
+                    }
+                    IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next_label)) }
+                    IconButton(onClick = onToggleRepeat) {
+                        Icon(
+                            Icons.Default.Repeat,
+                            contentDescription = stringResource(R.string.repeat_label),
+                            tint = if (playerState.repeatEnabled) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                        )
+                    }
+                }
+                playerState.errorMessage?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+
+        Button(onClick = onImportMusic, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.LibraryMusic, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.add_local_music))
+        }
+
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            itemsIndexed(playerState.playlist) { idx, item ->
+                Card(
+                    onClick = { onPlayTrack(idx) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.title, fontWeight = if (idx == playerState.currentIndex) FontWeight.Bold else FontWeight.Normal)
+                            Text(item.artist, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text(formatMs(item.durationMs), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FindMyBudsScreen(
+    locatorState: AcousticLocatorUiState,
+    onSelectChannel: (LocatorChannel) -> Unit,
+    onRefreshRoute: () -> Unit,
+    onStart: (Boolean) -> Unit,
+    onStop: () -> Unit,
+) {
+    var consented by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.find_buds_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.find_buds_subtitle), style = MaterialTheme.typography.bodySmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(locatorState.routeDescription, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    IconButton(onClick = onRefreshRoute) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh_action)) }
+                }
+                Text(stringResource(R.string.find_buds_channel_caveat), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LocatorChannel.entries.forEach { ch ->
+                FilterChip(
+                    selected = locatorState.selectedChannel == ch,
+                    onClick = { onSelectChannel(ch) },
+                    label = { Text(ch.name) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = consented, onCheckedChange = { consented = it })
+            Text(stringResource(R.string.find_buds_safety_consent), style = MaterialTheme.typography.bodySmall)
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = { onStart(consented) },
+                enabled = consented && !locatorState.isPlaying,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    if (locatorState.isPlaying) "${stringResource(R.string.locating_active)} (${locatorState.remainingSeconds}s)"
+                    else stringResource(R.string.start_locating),
+                )
+            }
+            OutlinedButton(
+                onClick = onStop,
+                enabled = locatorState.isPlaying,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(stringResource(R.string.stop_locating))
+            }
+        }
+
+        locatorState.lastStopReason?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+private fun formatMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return "%d:%02d".format(min, sec)
+}

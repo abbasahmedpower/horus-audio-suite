@@ -21,6 +21,7 @@ data class FastPairPayload(
     val mode: String,
     val status: FastPairParseStatus,
     val errorReason: String? = null,
+    val modelIdHex: String? = null,
     val left: BatterySlot? = null,
     val right: BatterySlot? = null,
     val caseSlot: BatterySlot? = null,
@@ -49,7 +50,8 @@ object FastPairDecoder {
             )
         }
         if (data.size == 3) {
-            return FastPairPayload(rawHex = hex, mode = "Discoverable", status = FastPairParseStatus.NO_BATTERY_TLV)
+            val modelId = data.joinToString("") { "%02x".format(it) }
+            return FastPairPayload(rawHex = hex, mode = "Discoverable", status = FastPairParseStatus.NO_BATTERY_TLV, modelIdHex = modelId)
         }
 
         var left: BatterySlot? = null

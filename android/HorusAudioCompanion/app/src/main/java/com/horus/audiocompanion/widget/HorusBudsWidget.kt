@@ -33,33 +33,34 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.horus.audiocompanion.MainActivity
+import com.horus.audiocompanion.bluetooth.BleScannerManager
+import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
+import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-object WidgetStateStore {
-    private const val PREFS = "horus_widget_prefs"
-
-    fun updateTelemetry(context: Context, left: Int?, right: Int?, rssiDbm: Int?, dspStatus: String) {
-        val lr = "L: ${left?.let { "$it%" } ?: "N/A"} | R: ${right?.let { "$it%" } ?: "N/A"}"
-        val rssi = rssiDbm?.let { "BLE RSSI: $it dBm" } ?: "BLE RSSI: Not Available"
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("lr_battery", lr)
-            .putString("ble_rssi", rssi)
-            .putString("dsp_status", dspStatus)
-            .apply()
-    }
-
-    fun getSnapshot(context: Context): Triple<String, String, String> {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val lr = p.getString("lr_battery", "L: N/A | R: N/A") ?: "L: N/A | R: N/A"
-        val rssi = p.getString("ble_rssi", "BLE RSSI: Not Available") ?: "BLE RSSI: Not Available"
-        val dsp = p.getString("dsp_status", "DSP: Idle") ?: "DSP: Idle"
-        return Triple(lr, rssi, dsp)
-    }
-}
-
+/**
+ * Widget Refresh Action:
+ * Attempts a real bounded BLE scan when permissions and Bluetooth allow.
+ * Preserves previous valid battery values on failure and updates status honestly.
+ */
 class RefreshWidgetAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val repo = AuthoritativeDeviceRepository(context)
+        val scanner = BleScannerManager(context, repo)
+        if (!scanner.hasScanPermission()) {
+            repo.updateSnapshot { it.copy(lastError = "Permission required in app to refresh") }
+        } else if (!scanner.isBluetoothEnabled()) {
+            repo.updateSnapshot { it.copy(lastError = "Bluetooth is turned off") }
+        } else {
+            scanner.startScan(timeoutMs = 8_000L)
+            delay(8_200L)
+            scanner.stopScan()
+        }
         HorusBudsWidget().update(context, glanceId)
     }
 }
@@ -79,35 +80,48 @@ class WidgetRefreshWorker @AssistedInject constructor(
 
 class HorusBudsWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val (lr, rssi, dspStatus) = WidgetStateStore.getSnapshot(context)
-        provideContent { WidgetContent(lr, rssi, dspStatus) }
+        val snap = AuthoritativeDeviceRepository(context).snapshot.value
+        provideContent { WidgetContent(snap) }
     }
 
     @Composable
-    private fun WidgetContent(lr: String, rssi: String, dspStatus: String) {
+    private fun WidgetContent(snap: AuthoritativeBatterySnapshot) {
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val updatedStr = snap.lastUpdatedEpochMs?.let { "Updated ${timeFmt.format(Date(it))}" } ?: "No observation yet"
+        val lrText = "L: ${snap.leftPercent?.let { "$it%" } ?: "--"}   R: ${snap.rightPercent?.let { "$it%" } ?: "--"}"
+        val caseText = snap.casePercent?.let { "Case: $it%" } ?: "Case: Unavailable"
+        val statusLine = snap.lastError ?: "${snap.connectionState.name} • $updatedStr"
+
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(ColorProvider(Color(0xFF090B10)))
+                .background(ColorProvider(Color(0xFF0A0D14)))
                 .padding(12.dp)
                 .clickable(actionStartActivity<MainActivity>()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(modifier = GlanceModifier.fillMaxWidth()) {
                 Text(
-                    text = "HORUS Audio Suite",
+                    text = snap.deviceName,
                     style = TextStyle(color = ColorProvider(Color(0xFFD4AF37)), fontWeight = FontWeight.Bold, fontSize = 14.sp),
                 )
             }
             Spacer(modifier = GlanceModifier.height(4.dp))
-            Text(text = lr, style = TextStyle(color = ColorProvider(Color(0xFFDEE2EC)), fontSize = 13.sp))
-            Text(text = rssi, style = TextStyle(color = ColorProvider(Color(0xFF00E5FF)), fontSize = 11.sp))
+            Text(
+                text = "$lrText  |  $caseText",
+                style = TextStyle(color = ColorProvider(Color(0xFFF3F6FC)), fontWeight = FontWeight.Medium, fontSize = 15.sp),
+            )
+            Spacer(modifier = GlanceModifier.height(4.dp))
+            Text(
+                text = statusLine,
+                style = TextStyle(color = ColorProvider(Color(0xFF9AA4B2)), fontSize = 11.sp),
+            )
             Spacer(modifier = GlanceModifier.height(6.dp))
             Row(modifier = GlanceModifier.fillMaxWidth()) {
                 Text(
-                    text = "$dspStatus  [Refresh]",
+                    text = "Refresh",
                     modifier = GlanceModifier.clickable(actionRunCallback<RefreshWidgetAction>()),
-                    style = TextStyle(color = ColorProvider(Color(0xFF10B981)), fontSize = 11.sp),
+                    style = TextStyle(color = ColorProvider(Color(0xFF38BDF8)), fontWeight = FontWeight.Bold, fontSize = 12.sp),
                 )
             }
         }
