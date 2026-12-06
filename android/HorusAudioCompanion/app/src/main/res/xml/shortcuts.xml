@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="boost"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_boost"
+        android:shortcutLongLabel="@string/shortcut_boost">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.horus.audiocompanion"
+            android:targetClass="com.horus.audiocompanion.QuickPanelActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="player"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_player"
+        android:shortcutLongLabel="@string/shortcut_player">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.horus.audiocompanion"
+            android:targetClass="com.horus.audiocompanion.MainActivity">
+            <extra android:name="horus_target_tab" android:value="player" />
+            <extra android:name="horus_skip_quick_boost" android:value="true" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="video"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_video"
+        android:shortcutLongLabel="@string/shortcut_video">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.horus.audiocompanion"
+            android:targetClass="com.horus.audiocompanion.MainActivity">
+            <extra android:name="horus_target_tab" android:value="video" />
+            <extra android:name="horus_skip_quick_boost" android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

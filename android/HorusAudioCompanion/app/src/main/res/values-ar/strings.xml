@@ -130,4 +130,14 @@
     <string name="eq_undo">تراجع</string>
     <string name="eq_restore_saved">استعادة</string>
     <string name="video_player_short">فيديو</string>
+    <string name="quick_panel_title">حورس ماكس بوست</string>
+    <string name="quick_panel_volume_boost">تعزيز الصوت</string>
+    <string name="quick_panel_system_sound">صوت النظام</string>
+    <string name="quick_panel_status_prefix">حالة المحرك</string>
+    <string name="quick_panel_enter">دخول</string>
+    <string name="action_close">إغلاق</string>
+    <string name="nav_settings">الإعدادات</string>
+    <string name="shortcut_boost">ماكس بوست</string>
+    <string name="shortcut_player">مشغل الموسيقى</string>
+    <string name="shortcut_video">مشغل الفيديو</string>
 </resources>

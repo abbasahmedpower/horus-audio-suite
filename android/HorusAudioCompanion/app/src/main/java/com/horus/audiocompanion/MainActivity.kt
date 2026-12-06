@@ -180,6 +180,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra(QuickPanelActivity.EXTRA_SKIP_QUICK_BOOST, false) == true) {
+            showQuickBoost = false
+        }
         hasBluetoothPermissions = checkBluetoothPermissionsGranted()
         if (hasBluetoothPermissions) multipointVm.refreshObservedLink(true)
 
