@@ -27,6 +27,7 @@ import com.horus.audiocompanion.media.video.HorusVideoPlayerScreen
 import com.horus.audiocompanion.media.video.SrtVttSubtitleParser
 import com.horus.audiocompanion.media.video.SubtitleCue
 import com.horus.audiocompanion.service.HorusAudioService
+import com.horus.audiocompanion.service.HorusBoosterForegroundService
 import com.horus.audiocompanion.service.QuickBoostOverlayService
 import com.horus.audiocompanion.ui.HorusApp
 import com.horus.audiocompanion.ui.HorusSection
@@ -122,6 +123,12 @@ class MainActivity : ComponentActivity() {
         playerVm.refreshAudioPermissionAndScan()
     }
 
+    private val micPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        // Diagnostics / POC uses ContextCompat.checkSelfPermission on next run
+    }
+
     private val overlayPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
@@ -192,10 +199,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             HorusAudioTheme {
                 val quickBoostState by maxBoostVm.state.collectAsStateWithLifecycle()
+                val sessionBrainState by maxBoostVm.sessionBrainState.collectAsStateWithLifecycle()
                 if (showVideoPlayer) {
                     HorusVideoPlayerScreen(
                         videoUri = selectedVideoUri,
                         subtitleCues = videoSubtitleCues,
+                        horusAudioProcessor = playerVm.media3AudioProcessor,
                         systemVolumePercent = quickBoostState.systemSoundPercent,
                         onSystemVolumeChange = maxBoostVm::setSystemSoundPercent,
                         onPickVideo = { safVideoLauncher.launch(arrayOf("video/*")) },
@@ -208,9 +217,19 @@ class MainActivity : ComponentActivity() {
                 } else if (showQuickBoost) {
                     QuickBoostScreen(
                         state = quickBoostState,
-                        onToggleVolumeBoost = maxBoostVm::setVolumeBoostEnabled,
+                        sessionBrainState = sessionBrainState,
+                        onToggleVolumeBoost = { enabled ->
+                            maxBoostVm.setVolumeBoostEnabled(enabled)
+                            val svc = Intent(this@MainActivity, HorusBoosterForegroundService::class.java)
+                            if (enabled) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+                            } else {
+                                stopService(svc)
+                            }
+                        },
                         onVolumeBoostPercentChange = maxBoostVm::setVolumeBoostPercent,
                         onSystemSoundPercentChange = maxBoostVm::setSystemSoundPercent,
+                        onProbeTier3 = { maxBoostVm.probeTier3GlobalSessionZero() },
                         onOpenFullApp = { showQuickBoost = false },
                         onOpenPlayer = {
                             horusVm.selectTab(HorusSection.PLAYER.ordinal)
@@ -239,11 +258,15 @@ class MainActivity : ComponentActivity() {
                         dspVm = dspVm,
                         multipointVm = multipointVm,
                         playerVm = playerVm,
+                        sessionBrainState = sessionBrainState,
                         hasBluetoothPermissions = hasBluetoothPermissions,
                         onToggleBackgroundMonitoring = ::setBackgroundMonitoring,
                         onRequestPermissions = { permissionLauncher.launch(requiredPermissions()) },
                         onRequestAudioPermission = {
                             audioPermissionLauncher.launch(LocalAudioLibraryFilter.requiredAudioPermission())
+                        },
+                        onRequestMicPermission = {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         },
                         onOpenQuickBoost = { showQuickBoost = true },
                         onOpenVideoPlayer = {

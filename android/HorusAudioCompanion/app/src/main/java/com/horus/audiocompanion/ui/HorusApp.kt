@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horus.audiocompanion.R
+import com.horus.audiocompanion.audio.SessionBrainUiState
 import com.horus.audiocompanion.viewmodel.DspViewModel
 import com.horus.audiocompanion.viewmodel.HorusViewModel
 import com.horus.audiocompanion.viewmodel.MultipointViewModel
@@ -32,10 +33,12 @@ fun HorusApp(
     dspVm: DspViewModel,
     multipointVm: MultipointViewModel,
     playerVm: PlayerViewModel,
+    sessionBrainState: SessionBrainUiState,
     hasBluetoothPermissions: Boolean,
     onToggleBackgroundMonitoring: (Boolean) -> Unit,
     onRequestPermissions: () -> Unit,
     onRequestAudioPermission: () -> Unit,
+    onRequestMicPermission: () -> Unit,
     onOpenQuickBoost: () -> Unit,
     onOpenVideoPlayer: () -> Unit,
     onImportMusic: () -> Unit,
@@ -163,7 +166,8 @@ fun HorusApp(
                                 Tab(selected = devTab == 0, onClick = { devTab = 0 }, text = { Text("Monitor") })
                                 Tab(selected = devTab == 1, onClick = { devTab = 1 }, text = { Text("BLE Scan") })
                                 Tab(selected = devTab == 2, onClick = { devTab = 2 }, text = { Text("Multipoint") })
-                                Tab(selected = devTab == 3, onClick = { devTab = 3 }, text = { Text("About") })
+                                Tab(selected = devTab == 3, onClick = { devTab = 3 }, text = { Text("Diag/POC") })
+                                Tab(selected = devTab == 4, onClick = { devTab = 4 }, text = { Text("About") })
                             }
                             when (devTab) {
                                 0 -> DashboardScreen(
@@ -188,6 +192,10 @@ fun HorusApp(
                                     hasConnectPermission = hasBluetoothPermissions,
                                     onRefreshLink = multipointVm::refreshObservedLink,
                                     onToggleCallPriority = multipointVm::toggleCallPriority,
+                                )
+                                3 -> DiagnosticsScreen(
+                                    sessionBrainState = sessionBrainState,
+                                    onRequestMicPermission = onRequestMicPermission,
                                 )
                                 else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = { onExportBenchmarkSaf(dspVm.buildBenchmarkJson(dashState.selectedDevice)) }) {
