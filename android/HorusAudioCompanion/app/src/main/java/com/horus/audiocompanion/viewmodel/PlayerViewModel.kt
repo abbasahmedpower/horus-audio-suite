@@ -5,16 +5,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.horus.audiocompanion.audio.AcousticLocatorEngine
 import com.horus.audiocompanion.audio.AcousticLocatorUiState
+import com.horus.audiocompanion.audio.AudioSessionCoordinator
+import com.horus.audiocompanion.audio.HorusAudioStreamType
 import com.horus.audiocompanion.audio.HorusDspPreset
 import com.horus.audiocompanion.audio.HorusMusicPlayer
 import com.horus.audiocompanion.audio.LocatorChannel
 import com.horus.audiocompanion.audio.LocatorMode
 import com.horus.audiocompanion.audio.MusicPlayerUiState
 import com.horus.audiocompanion.audio.SoundProfile
+import com.horus.audiocompanion.data.AudioLibraryCategory
 import com.horus.audiocompanion.data.HorusPreferencesRepository
 import com.horus.audiocompanion.data.LocalAudioLibraryFilter
 import com.horus.audiocompanion.data.LocalAudioLibraryRepository
 import com.horus.audiocompanion.data.LocalAudioTrack
+import com.horus.audiocompanion.data.LocalVideoItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,8 +30,11 @@ import javax.inject.Inject
 data class LibraryUiState(
     val tracks: List<LocalAudioTrack> = emptyList(),
     val filteredTracks: List<LocalAudioTrack> = emptyList(),
+    val selectedCategory: AudioLibraryCategory = AudioLibraryCategory.ALL_AUDIO,
+    val videos: List<LocalVideoItem> = emptyList(),
     val searchQuery: String = "",
     val hasAudioPermission: Boolean = false,
+    val hasVideoPermission: Boolean = false,
     val isScanning: Boolean = false,
     val hasScannedOnce: Boolean = false,
 )
@@ -38,16 +45,22 @@ class PlayerViewModel @Inject constructor(
     private val locator: AcousticLocatorEngine,
     private val prefs: HorusPreferencesRepository,
     private val libraryRepo: LocalAudioLibraryRepository,
+    private val sessionCoordinator: AudioSessionCoordinator,
 ) : ViewModel() {
     val playerState: StateFlow<MusicPlayerUiState> = musicPlayer.state
     val locatorState: StateFlow<AcousticLocatorUiState> = locator.state
 
     private val _libraryState = MutableStateFlow(
-        LibraryUiState(hasAudioPermission = libraryRepo.hasReadAudioPermission()),
+        LibraryUiState(
+            hasAudioPermission = libraryRepo.hasReadAudioPermission(),
+            hasVideoPermission = libraryRepo.hasAnyVideoPermission(),
+        ),
     )
     val libraryState: StateFlow<LibraryUiState> = _libraryState.asStateFlow()
 
     init {
+        sessionCoordinator.registerStopHandler(HorusAudioStreamType.HORUS_MUSIC) { musicPlayer.stop() }
+        sessionCoordinator.registerStopHandler(HorusAudioStreamType.FIND_MY_BUDS) { locator.requestStop("Yielded to new HORUS session") }
         viewModelScope.launch {
             val savedProfile = prefs.soundProfileName.first()?.let { name ->
                 runCatching { SoundProfile.valueOf(name) }.getOrNull()
@@ -57,6 +70,27 @@ class PlayerViewModel @Inject constructor(
         }
         if (libraryRepo.hasReadAudioPermission()) {
             scanDeviceLibrary()
+        }
+        if (libraryRepo.hasAnyVideoPermission()) {
+            scanDeviceVideos()
+        }
+    }
+
+    fun onVideoPlaybackStarted() {
+        sessionCoordinator.acquireSession(HorusAudioStreamType.HORUS_VIDEO)
+    }
+
+    fun onVideoPlaybackClosed() {
+        sessionCoordinator.releaseSession(HorusAudioStreamType.HORUS_VIDEO, 0L)
+    }
+
+    fun scanDeviceVideos() {
+        viewModelScope.launch {
+            val granted = libraryRepo.hasAnyVideoPermission()
+            _libraryState.value = _libraryState.value.copy(hasVideoPermission = granted)
+            if (!granted) return@launch
+            val foundVideos = libraryRepo.scanDeviceVideos()
+            _libraryState.value = _libraryState.value.copy(videos = foundVideos)
         }
     }
 
@@ -77,25 +111,34 @@ class PlayerViewModel @Inject constructor(
                 return@launch
             }
             val found = libraryRepo.scanDeviceLibrary()
-            val query = _libraryState.value.searchQuery
-            _libraryState.value = _libraryState.value.copy(
+            val cur = _libraryState.value
+            _libraryState.value = cur.copy(
                 tracks = found,
-                filteredTracks = LocalAudioLibraryFilter.filterTracks(found, query),
+                filteredTracks = LocalAudioLibraryFilter.filterTracks(found, cur.searchQuery, cur.selectedCategory),
                 isScanning = false,
                 hasScannedOnce = true,
             )
         }
     }
 
+    fun selectAudioCategory(category: AudioLibraryCategory) {
+        val current = _libraryState.value
+        _libraryState.value = current.copy(
+            selectedCategory = category,
+            filteredTracks = LocalAudioLibraryFilter.filterTracks(current.tracks, current.searchQuery, category),
+        )
+    }
+
     fun updateSearchQuery(query: String) {
         val current = _libraryState.value
         _libraryState.value = current.copy(
             searchQuery = query,
-            filteredTracks = LocalAudioLibraryFilter.filterTracks(current.tracks, query),
+            filteredTracks = LocalAudioLibraryFilter.filterTracks(current.tracks, query, current.selectedCategory),
         )
     }
 
     fun playLibraryTrack(track: LocalAudioTrack) {
+        sessionCoordinator.acquireSession(HorusAudioStreamType.HORUS_MUSIC)
         val visible = _libraryState.value.filteredTracks.ifEmpty { _libraryState.value.tracks }
         val items = visible.map { it.toMusicTrackItem() }
         val idx = visible.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
@@ -103,7 +146,10 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun importMusicUris(uris: List<Uri>) = musicPlayer.addTracksFromUris(uris)
-    fun playTrack(index: Int) = musicPlayer.playIndex(index)
+    fun playTrack(index: Int) {
+        sessionCoordinator.acquireSession(HorusAudioStreamType.HORUS_MUSIC)
+        musicPlayer.playIndex(index)
+    }
     fun togglePlayPause() = musicPlayer.togglePlayPause()
     fun seekTo(ms: Long) = musicPlayer.seekTo(ms)
     fun nextTrack() = musicPlayer.nextTrack()

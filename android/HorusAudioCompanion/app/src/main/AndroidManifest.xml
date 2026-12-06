@@ -17,8 +17,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
-    <!-- Local Music Library (MediaStore.Audio, scoped strictly to audio, requested in-context only) -->
+    <!-- Local Music & Video Library (MediaStore, scoped strictly to audio/video, requested in-context only) -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Optional Quick Boost floating overlay (disabled by default; user opt-in in Settings) -->

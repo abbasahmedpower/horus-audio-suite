@@ -39,4 +39,30 @@ class HorusPcmProcessorDspTest {
         processor.processStereoInterleaved(buf)
         assertTrue(buf.all { it.isFinite() && abs(it) <= 1.0f })
     }
+
+    @Test
+    fun processor_eqBypassPreservesMaxBoostWhileDryBypassIsIdentity() {
+        val sr = 48000
+        val frames = 512
+        val input = FloatArray(frames * 2) { f ->
+            (0.10f * sin(2.0 * PI * 1000.0 * (f / 2) / sr)).toFloat()
+        }
+
+        // Case 1: eqBypass = true (e.g. SoundProfile.ORIGINAL or A/B EQ), MaxBoost = +12 dB -> MUST boost!
+        val p1 = SoftwarePcmProcessor(sampleRate = sr, limiterCeilingDb = -1.0f)
+        p1.updateFilters(FloatArray(10) { 0f }, preampDb = 0f, digitalGainDb = 12.0f)
+        val boosted = input.copyOf()
+        p1.processStereoInterleaved(boosted, bypass = false, eqBypass = true, safetyLimiterEnabled = true)
+        val inPeak = input.maxOf { abs(it) }
+        val boostPeak = boosted.maxOf { abs(it) }
+        assertTrue("Expected MaxBoost to raise peak when EQ is bypassed ($boostPeak vs $inPeak)", boostPeak > inPeak * 2.5f)
+
+        // Case 2: full dry bypass = true -> after 64-frame click-free crossfade ramp, output equals dry input
+        val p2 = SoftwarePcmProcessor(sampleRate = sr, limiterCeilingDb = -1.0f)
+        p2.updateFilters(FloatArray(10) { 0f }, preampDb = 0f, digitalGainDb = 12.0f)
+        val dry = input.copyOf()
+        p2.processStereoInterleaved(dry, bypass = true)
+        val settledDryPeak = dry.drop(128).maxOf { abs(it) }
+        assertEquals(inPeak, settledDryPeak, 1e-4f)
+    }
 }

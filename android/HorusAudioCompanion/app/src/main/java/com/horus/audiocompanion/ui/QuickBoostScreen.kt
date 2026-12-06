@@ -1,5 +1,6 @@
 package com.horus.audiocompanion.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +17,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,17 +62,29 @@ fun QuickBoostScreen(
                 IconButton(onClick = { showQuickSettings = !showQuickSettings }) {
                     Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.quickboost_settings_cd))
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = stringResource(R.string.quickboost_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.horus_logo),
+                        contentDescription = stringResource(R.string.app_title),
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp)),
                     )
-                    Text(
-                        text = stringResource(R.string.quickboost_subtitle),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    Column(horizontalAlignment = Alignment.Start) {
+                        Text(
+                            text = stringResource(R.string.quickboost_title),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = stringResource(R.string.quickboost_subtitle),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 IconButton(onClick = onDismissPanel) {
                     Icon(Icons.Default.Close, contentDescription = stringResource(R.string.quickboost_close_cd))
@@ -180,16 +195,23 @@ fun QuickBoostScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Bottom,
                     ) {
-                        Text(
-                            text = "${state.volumeBoostPercent}%",
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Column {
+                            Text(
+                                text = "${state.volumeBoostPercent}%",
+                                style = MaterialTheme.typography.displaySmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = if (state.volumeBoostEnabled) "Effective: +${"%.1f".format(Locale.US, state.appliedGainDb)} dB"
+                                else "Configured (OFF • Effective: +0.0 dB)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         Text(
                             text = String.format(
                                 Locale.US,
-                                "+%.1f dB • Limiter %.1f dBFS",
-                                state.appliedGainDb,
+                                "Limiter %.1f dBFS",
                                 state.limiterCeilingDb,
                             ),
                             style = MaterialTheme.typography.labelMedium,

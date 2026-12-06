@@ -48,6 +48,12 @@ class HorusDesktopApp:
         self.root.title("HORUS Audio Suite — Desktop")
         self.root.geometry("920x640")
         self.root.minsize(760, 520)
+        ico_path = PROJECT_ROOT / "docs" / "branding" / "horus_app_icon.ico"
+        if ico_path.exists():
+            try:
+                self.root.iconbitmap(str(ico_path))
+            except Exception:
+                pass
 
         self.dark_mode = tk.BooleanVar(value=True)
         self.lang_ar = tk.BooleanVar(value=False)

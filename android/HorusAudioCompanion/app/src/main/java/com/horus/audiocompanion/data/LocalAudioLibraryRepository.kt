@@ -11,6 +11,14 @@ import com.horus.audiocompanion.audio.MusicTrackItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+enum class AudioLibraryCategory {
+    ALL_AUDIO,
+    MUSIC,
+    PODCASTS,
+    AUDIOBOOKS,
+    RECORDINGS,
+}
+
 data class LocalAudioTrack(
     val id: Long,
     val uriString: String,
@@ -20,6 +28,7 @@ data class LocalAudioTrack(
     val durationMs: Long,
     val mimeType: String,
     val folderName: String,
+    val category: AudioLibraryCategory = AudioLibraryCategory.MUSIC,
 ) {
     fun toMusicTrackItem(): MusicTrackItem = MusicTrackItem(
         uriString = uriString,
@@ -29,11 +38,30 @@ data class LocalAudioTrack(
     )
 }
 
+data class LocalVideoItem(
+    val id: Long,
+    val uriString: String,
+    val title: String,
+    val durationMs: Long,
+    val mimeType: String,
+    val folderName: String,
+    val sizeBytes: Long,
+)
+
 object LocalAudioLibraryFilter {
-    fun filterTracks(tracks: List<LocalAudioTrack>, query: String): List<LocalAudioTrack> {
+    fun filterTracks(
+        tracks: List<LocalAudioTrack>,
+        query: String,
+        category: AudioLibraryCategory = AudioLibraryCategory.ALL_AUDIO,
+    ): List<LocalAudioTrack> {
+        val byCat = if (category == AudioLibraryCategory.ALL_AUDIO) {
+            tracks
+        } else {
+            tracks.filter { it.category == category }
+        }
         val trimmed = query.trim().lowercase()
-        if (trimmed.isEmpty()) return tracks
-        return tracks.filter { t ->
+        if (trimmed.isEmpty()) return byCat
+        return byCat.filter { t ->
             t.title.lowercase().contains(trimmed) ||
                 t.artist.lowercase().contains(trimmed) ||
                 t.album.lowercase().contains(trimmed) ||
@@ -46,11 +74,34 @@ object LocalAudioLibraryFilter {
     } else {
         Manifest.permission.READ_EXTERNAL_STORAGE
     }
+
+    fun requiredVideoPermissions(): Array<String> = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+        )
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
+        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
 }
 
 class LocalAudioLibraryRepository(private val context: Context) {
     fun hasReadAudioPermission(): Boolean {
         val perm = LocalAudioLibraryFilter.requiredAudioPermission()
+        return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun hasAnyVideoPermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
+        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_VIDEO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
         return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
     }
 
@@ -71,12 +122,15 @@ class LocalAudioLibraryRepository(private val context: Context) {
             add(MediaStore.Audio.Media.ALBUM)
             add(MediaStore.Audio.Media.DURATION)
             add(MediaStore.Audio.Media.MIME_TYPE)
+            add(MediaStore.Audio.Media.IS_MUSIC)
+            add(MediaStore.Audio.Media.IS_PODCAST)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Audio.Media.RELATIVE_PATH)
+                add(MediaStore.Audio.Media.IS_AUDIOBOOK)
             }
         }.toTypedArray()
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        val selection = "${MediaStore.Audio.Media.DURATION} > 0"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
 
         runCatching {
@@ -87,6 +141,13 @@ class LocalAudioLibraryRepository(private val context: Context) {
                 val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                 val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+                val musicCol = cursor.getColumnIndex(MediaStore.Audio.Media.IS_MUSIC)
+                val podcastCol = cursor.getColumnIndex(MediaStore.Audio.Media.IS_PODCAST)
+                val bookCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.IS_AUDIOBOOK)
+                } else {
+                    -1
+                }
                 val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
                 } else {
@@ -101,8 +162,14 @@ class LocalAudioLibraryRepository(private val context: Context) {
                     val artist = cursor.getString(artistCol)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
                     val album = cursor.getString(albumCol)?.takeIf { it.isNotBlank() } ?: "Unknown Album"
                     val mime = cursor.getString(mimeCol) ?: "audio/*"
-                    val relPath = if (relCol >= 0) (cursor.getString(relCol) ?: "Music/") else "Music/"
-                    val folder = relPath.trimEnd('/').substringAfterLast('/', "Music")
+                    val relPath = if (relCol >= 0) (cursor.getString(relCol) ?: "Audio/") else "Audio/"
+                    val folder = relPath.trimEnd('/').substringAfterLast('/', "Audio")
+                    val cat = when {
+                        podcastCol >= 0 && cursor.getInt(podcastCol) != 0 -> AudioLibraryCategory.PODCASTS
+                        bookCol >= 0 && cursor.getInt(bookCol) != 0 -> AudioLibraryCategory.AUDIOBOOKS
+                        musicCol >= 0 && cursor.getInt(musicCol) != 0 -> AudioLibraryCategory.MUSIC
+                        else -> AudioLibraryCategory.RECORDINGS
+                    }
                     val contentUri = ContentUris.withAppendedId(collection, id)
                     tracks.add(
                         LocalAudioTrack(
@@ -114,11 +181,66 @@ class LocalAudioLibraryRepository(private val context: Context) {
                             durationMs = dur,
                             mimeType = mime,
                             folderName = folder,
+                            category = cat,
                         ),
                     )
                 }
             }
         }
         tracks
+    }
+
+    suspend fun scanDeviceVideos(): List<LocalVideoItem> = withContext(Dispatchers.IO) {
+        if (!hasAnyVideoPermission()) return@withContext emptyList()
+        val videos = mutableListOf<LocalVideoItem>()
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        }
+        val projection = buildList {
+            add(MediaStore.Video.Media._ID)
+            add(MediaStore.Video.Media.TITLE)
+            add(MediaStore.Video.Media.DURATION)
+            add(MediaStore.Video.Media.MIME_TYPE)
+            add(MediaStore.Video.Media.SIZE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Video.Media.RELATIVE_PATH)
+            }
+        }.toTypedArray()
+
+        runCatching {
+            context.contentResolver.query(
+                collection,
+                projection,
+                "${MediaStore.Video.Media.DURATION} > 0",
+                null,
+                "${MediaStore.Video.Media.DATE_MODIFIED} DESC",
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
+                val durCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+                val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
+                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
+                val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
+                } else {
+                    -1
+                }
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    val dur = cursor.getLong(durCol).coerceAtLeast(0L)
+                    if (dur == 0L) continue
+                    val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "Video #$id"
+                    val mime = cursor.getString(mimeCol) ?: "video/*"
+                    val size = cursor.getLong(sizeCol).coerceAtLeast(0L)
+                    val relPath = if (relCol >= 0) (cursor.getString(relCol) ?: "Movies/") else "Movies/"
+                    val folder = relPath.trimEnd('/').substringAfterLast('/', "Movies")
+                    val uri = ContentUris.withAppendedId(collection, id)
+                    videos.add(LocalVideoItem(id, uri.toString(), title, dur, mime, folder, size))
+                }
+            }
+        }
+        videos
     }
 }

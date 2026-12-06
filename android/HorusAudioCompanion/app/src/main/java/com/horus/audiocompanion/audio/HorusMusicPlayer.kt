@@ -53,6 +53,7 @@ data class MusicPlayerUiState(
     val shuffleEnabled: Boolean = false,
     val activeProfile: SoundProfile = SoundProfile.BALANCED,
     val abCompareOriginal: Boolean = false,
+    val fullChainDryBypass: Boolean = false,
     val customBandsDb: FloatArray = HorusDspPreset.OPEN_FIT_BALANCED.bandsDb.copyOf(),
     val canUndoEq: Boolean = false,
     val maxBoostEnabled: Boolean = false,
@@ -281,7 +282,7 @@ class HorusMusicPlayer(private val context: Context) {
 
     fun setMaxBoost(enabled: Boolean, percent: Int) {
         val clampedPercent = percent.coerceIn(0, 100)
-        val gainDb = if (enabled) MaxBoostMath.sliderPercentToGainDb(clampedPercent) else 0.0f
+        val gainDb = if (enabled && !_state.value.fullChainDryBypass) MaxBoostMath.sliderPercentToGainDb(clampedPercent) else 0.0f
         _state.value = _state.value.copy(
             maxBoostEnabled = enabled,
             maxBoostPercent = clampedPercent,
@@ -290,11 +291,16 @@ class HorusMusicPlayer(private val context: Context) {
         applyActiveDsp()
     }
 
+    fun setFullChainDryBypass(dryBypass: Boolean) {
+        _state.value = _state.value.copy(fullChainDryBypass = dryBypass)
+        applyActiveDsp()
+    }
+
     private fun applyActiveDsp() {
         val s = _state.value
-        val boostDb = if (s.maxBoostEnabled) MaxBoostMath.sliderPercentToGainDb(s.maxBoostPercent) else 0.0f
-        val bypass = s.abCompareOriginal || s.activeProfile.isBypass
-        if (bypass) {
+        val boostDb = if (s.maxBoostEnabled && !s.fullChainDryBypass) MaxBoostMath.sliderPercentToGainDb(s.maxBoostPercent) else 0.0f
+        val eqBypass = s.abCompareOriginal || s.activeProfile.isBypass || s.fullChainDryBypass
+        if (eqBypass) {
             processor.updateFilters(FloatArray(10) { 0f }, preampDb = 0f, digitalGainDb = boostDb)
         } else {
             val bands = when (s.activeProfile) {
@@ -528,6 +534,10 @@ class HorusMusicPlayer(private val context: Context) {
                 var floatScratch = FloatArray(4096)
                 val pcmWriter = PcmOutputWriter(channels = 2)
                 var lastUiPositionEmitMs = 0L
+                var clockBaseMs = 0L
+                var headOffsetFrames = 0L
+                var lastRawHead = 0L
+                var headWrapHigh = 0L
 
                 while (!cancelFlag.get() && sessionGen.get() == mySessionId && !sawOutputEos) {
                     if (paused) {
@@ -548,6 +558,9 @@ class HorusMusicPlayer(private val context: Context) {
                         extractor.seekTo(pendingSeek, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                         codec.flush()
                         runCatching { track?.flush() }
+                        clockBaseMs = pendingSeek / 1000L
+                        val rawNow = (track?.playbackHeadPosition?.toLong() ?: 0L) and 0xFFFFFFFFL
+                        headOffsetFrames = headWrapHigh + rawNow
                         sawInputEos = false
                     }
 
@@ -633,8 +646,15 @@ class HorusMusicPlayer(private val context: Context) {
                                 }
                             }
 
-                            val bypass = _state.value.abCompareOriginal || _state.value.activeProfile.isBypass
-                            processor.processStereoInterleavedRange(floatScratch, stereoFloats, bypass = bypass)
+                            val sSnap = _state.value
+                            val eqBypass = sSnap.abCompareOriginal || sSnap.activeProfile.isBypass
+                            processor.processStereoInterleavedRange(
+                                floatScratch,
+                                stereoFloats,
+                                bypass = sSnap.fullChainDryBypass,
+                                eqBypass = eqBypass,
+                                safetyLimiterEnabled = true,
+                            )
                             if (!cancelFlag.get() && !paused) {
                                 val currentTrack = track
                                 if (currentTrack != null) {
@@ -647,12 +667,19 @@ class HorusMusicPlayer(private val context: Context) {
                                     if (writeRes is PcmWriteOutcome.Failed) {
                                         throw IllegalStateException(writeRes.reason)
                                     }
-                                }
-                                val posMs = info.presentationTimeUs / 1000L
-                                val nowMs = System.currentTimeMillis()
-                                if (sessionGen.get() == mySessionId && nowMs - lastUiPositionEmitMs >= 250L) {
-                                    lastUiPositionEmitMs = nowMs
-                                    _state.value = _state.value.copy(positionMs = posMs)
+                                    // Rendered-output AudioTrack playback-head clock with 32-bit wraparound protection
+                                    val rawHead = currentTrack.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                                    if (rawHead < lastRawHead) {
+                                        headWrapHigh += 0x100000000L
+                                    }
+                                    lastRawHead = rawHead
+                                    val renderedFrames = ((headWrapHigh + rawHead) - headOffsetFrames).coerceAtLeast(0L)
+                                    val renderedPosMs = clockBaseMs + (renderedFrames * 1000L) / sampleRate.coerceAtLeast(1)
+                                    val nowMs = System.currentTimeMillis()
+                                    if (sessionGen.get() == mySessionId && nowMs - lastUiPositionEmitMs >= 250L) {
+                                        lastUiPositionEmitMs = nowMs
+                                        _state.value = _state.value.copy(positionMs = renderedPosMs)
+                                    }
                                 }
                             }
                         }

@@ -3,6 +3,7 @@ package com.horus.audiocompanion.di
 import android.content.Context
 import com.horus.audiocompanion.audio.AcousticLocatorEngine
 import com.horus.audiocompanion.audio.AndroidAudioInspector
+import com.horus.audiocompanion.audio.AudioSessionCoordinator
 import com.horus.audiocompanion.audio.HorusDspEngine
 import com.horus.audiocompanion.audio.HorusMusicPlayer
 import com.horus.audiocompanion.audio.HorusPcmPlayer
@@ -92,4 +93,8 @@ object AppModule {
     @Singleton
     fun provideTransparencyMonitorEngine(@ApplicationContext context: Context): TransparencyMonitorEngine =
         TransparencyMonitorEngine(context)
+
+    @Provides
+    @Singleton
+    fun provideAudioSessionCoordinator(): AudioSessionCoordinator = AudioSessionCoordinator()
 }

@@ -200,7 +200,10 @@ class MainActivity : ComponentActivity() {
                         onSystemVolumeChange = maxBoostVm::setSystemSoundPercent,
                         onPickVideo = { safVideoLauncher.launch(arrayOf("video/*")) },
                         onPickSubtitle = { safSubtitleLauncher.launch(arrayOf("*/*")) },
-                        onBack = { showVideoPlayer = false },
+                        onBack = {
+                            playerVm.onVideoPlaybackClosed()
+                            showVideoPlayer = false
+                        },
                     )
                 } else if (showQuickBoost) {
                     QuickBoostScreen(
@@ -243,7 +246,10 @@ class MainActivity : ComponentActivity() {
                             audioPermissionLauncher.launch(LocalAudioLibraryFilter.requiredAudioPermission())
                         },
                         onOpenQuickBoost = { showQuickBoost = true },
-                        onOpenVideoPlayer = { showVideoPlayer = true },
+                        onOpenVideoPlayer = {
+                            playerVm.onVideoPlaybackStarted()
+                            showVideoPlayer = true
+                        },
                         onImportMusic = { safMusicLauncher.launch(arrayOf("audio/*")) },
                         onExportBenchmarkSaf = { json ->
                             pendingBenchmarkJson = json

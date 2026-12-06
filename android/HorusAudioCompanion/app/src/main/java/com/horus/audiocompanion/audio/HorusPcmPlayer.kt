@@ -123,13 +123,20 @@ class SoftwarePcmProcessor(
         filterSnapshot = FilterSnapshot(nb0, nb1, nb2, na1, na2, 10.0f.pow((preampDb + digitalGainDb) / 20.0f))
     }
 
-    fun processStereoInterleaved(buffer: FloatArray, bypass: Boolean = false): PcmMeteringSnapshot =
-        processStereoInterleavedRange(buffer, buffer.size, bypass)
+    fun processStereoInterleaved(
+        buffer: FloatArray,
+        bypass: Boolean = false,
+        eqBypass: Boolean = false,
+        safetyLimiterEnabled: Boolean = true,
+    ): PcmMeteringSnapshot =
+        processStereoInterleavedRange(buffer, buffer.size, bypass, eqBypass, safetyLimiterEnabled)
 
     fun processStereoInterleavedRange(
         buffer: FloatArray,
         length: Int,
         bypass: Boolean = false,
+        eqBypass: Boolean = false,
+        safetyLimiterEnabled: Boolean = true,
     ): PcmMeteringSnapshot {
         val t0 = System.nanoTime()
         var inPeak = 0f
@@ -170,28 +177,34 @@ class SoftwarePcmProcessor(
 
             var l = (rawL * gainLinear).toDouble()
             var r = (rawR * gainLinear).toDouble()
-            for (b in 0 until 10) {
-                val yL = b0[b] * l + z1L[b]
-                z1L[b] = b1[b] * l - a1[b] * yL + z2L[b]
-                z2L[b] = b2[b] * l - a2[b] * yL
-                l = yL
+            if (!eqBypass) {
+                for (b in 0 until 10) {
+                    val yL = b0[b] * l + z1L[b]
+                    z1L[b] = b1[b] * l - a1[b] * yL + z2L[b]
+                    z2L[b] = b2[b] * l - a2[b] * yL
+                    l = yL
 
-                val yR = b0[b] * r + z1R[b]
-                z1R[b] = b1[b] * r - a1[b] * yR + z2R[b]
-                z2R[b] = b2[b] * r - a2[b] * yR
-                r = yR
+                    val yR = b0[b] * r + z1R[b]
+                    z1R[b] = b1[b] * r - a1[b] * yR + z2R[b]
+                    z2R[b] = b2[b] * r - a2[b] * yR
+                    r = yR
+                }
             }
 
-            val absMax = max(abs(l.toFloat()), abs(r.toFloat()))
-            val coeff = if (absMax > envelope) attackCoeff else releaseCoeff
-            envelope = (coeff * envelope + (1.0 - coeff) * absMax).toFloat()
-            // Instantaneous peak ceiling guard prevents sample-0 transient clipping before envelope settles
-            val effectivePeak = max(envelope, absMax)
-
-            val limGain = if (effectivePeak > ceilingLinear) ceilingLinear / effectivePeak else 1.0f
-            if (limGain < 1.0f) {
-                val gr = -20.0f * log10(max(limGain, 1e-6f))
-                maxGrDb = max(maxGrDb, gr)
+            val limGain = if (safetyLimiterEnabled) {
+                val absMax = max(abs(l.toFloat()), abs(r.toFloat()))
+                val coeff = if (absMax > envelope) attackCoeff else releaseCoeff
+                envelope = (coeff * envelope + (1.0 - coeff) * absMax).toFloat()
+                // Instantaneous sample-peak ceiling guard (NOT oversampled true-peak)
+                val effectivePeak = max(envelope, absMax)
+                val lg = if (effectivePeak > ceilingLinear) ceilingLinear / effectivePeak else 1.0f
+                if (lg < 1.0f) {
+                    val gr = -20.0f * log10(max(lg, 1e-6f))
+                    maxGrDb = max(maxGrDb, gr)
+                }
+                lg
+            } else {
+                1.0f
             }
 
             val wetL = l.toFloat() * limGain
