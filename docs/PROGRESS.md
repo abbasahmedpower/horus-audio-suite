@@ -1,5 +1,6 @@
 # HORUS Audio Suite — Execution Progress
 
+- [v8-M0] DONE — Baseline verified (`docs/BASELINE_V8.md`), branch `work/horus-v8-master` created from `horus/unified-rebuild` (`757c052`), `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (`21` suites, `63` tests, `0` failures). `adb` devices: `0` attached (`NEEDS_DEVICE` for phone tests).
 - [STEP 0] DONE — Audit completion (`AUDIT_REPORT.md`), `HorusLog`, `DiagnosticsScreen` — `9dd8552`
 - [STEP 1] NEEDS_DEVICE — `HorusBoostPoc` (`LoudnessEnhancer(0)` + `Visualizer(0)` verification) & `DEVICE_MATRIX.md` — `9dd8552`
 - [STEP 2] DONE — Single Media3/PCM DSP core (`HorusMedia3AudioProcessorTest`, `HorusPcmProcessorDspTest`, `MaxBoostControllerTest` passing)
