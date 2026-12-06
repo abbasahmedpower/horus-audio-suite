@@ -5,6 +5,8 @@
 - [v8-M2] DONE (JVM & build verified; `NEEDS_DEVICE` for live YouTube/Spotify RMS verification) — `VERSION=7.1.0`, `MODIFY_AUDIO_SETTINGS`, piecewise `+6/+12/+20 dB` `HorusBoostPolicy`, `oem_quirks.json`, `HorusSessionBrain` wired into `HorusVolumeBoostEngine`, global session-0 mix support, `:app:assembleDebug :app:testDebugUnitTest` passed.
 - [v8-M3] DONE (Build/Lint verified; `NEEDS_DEVICE` for QS media card / lockscreen / AVRCP) — Added `HorusPlaybackService` (`MediaSessionService` + `ExoPlayer` + `HorusMedia3AudioProcessor`), registered in `AndroidManifest.xml` with `mediaPlayback` FGS.
 - [v8-M4] DONE (Build/Lint verified; `NEEDS_DEVICE` for on-device visual launch) — Added `Theme.Horus` / `Theme.Horus.Splash` (`androidx.core:core-splashscreen`), `QuickPanelActivity` translucent floating MaxBoost card as `MAIN/LAUNCHER`, `shortcuts.xml`, EN/AR strings parity, and `MainActivity` Enter transition.
+- [v8-M10] DONE (Release/Debug APKs + AAB + SHA256SUMS + `docs/FINAL_REPORT_AR.md`; `NEEDS_DEVICE` for physical phone instrumentation) — Built `HORUS-v7.1.0-debug.apk`, `HORUS-v7.1.0-release-unsigned.apk`, `HORUS-v7.1.0-release.aab` with R8 & `lintVitalRelease` passing.
+- [v8-M5..M9] PENDING — Remaining UI/MediaStore/Video/Design-System sweep items documented honestly in `docs/FINAL_REPORT_AR.md`.
 - [STEP 0] DONE — Audit completion (`AUDIT_REPORT.md`), `HorusLog`, `DiagnosticsScreen` — `9dd8552`
 - [STEP 1] NEEDS_DEVICE — `HorusBoostPoc` (`LoudnessEnhancer(0)` + `Visualizer(0)` verification) & `DEVICE_MATRIX.md` — `9dd8552`
 - [STEP 2] DONE — Single Media3/PCM DSP core (`HorusMedia3AudioProcessorTest`, `HorusPcmProcessorDspTest`, `MaxBoostControllerTest` passing)
