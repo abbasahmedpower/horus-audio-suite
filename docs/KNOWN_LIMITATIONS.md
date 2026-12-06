@@ -1,10 +1,7 @@
-# HORUS Audio Suite — Known Limitations & Safety Boundaries
+# HORUS Known Limitations
 
-1. **Android Non-Root DSP Scope:** `HorusPcmPlayer` processes PCM generated/played inside HORUS (`AudioTrack`). Android does not permit non-root apps to intercept or modify raw PCM of third-party apps (YouTube/Spotify) without a system audio session or root/Magisk module.
-2. **Passive Read-Only BLE Policy:** Undocumented Xiaomi GATT writes, native touch remapping commands, and DFU/NVRAM flashing are blocked.
-3. **Redmi Buds 4 Lite (`M2231E1`) Hardware Limits:**
-   - Fast Pair `0xFE2C` often reports `0x7F` (unavailable) for Case battery.
-   - Standard AVRCP media events do not distinguish Left vs Right earbud touch.
-   - Native earbud multipoint is unverified (`NOT_TESTED`); host-side orchestration is separate.
-4. **Rust Toolchain on Current Build Host:** `cargo +stable` reports `missing manifest in toolchain 'stable-x86_64-pc-windows-msvc'`; Rust crate tests are marked `NOT RUN` until the local `rustup` toolchain is repaired.
-5. **Physical Hardware Verification:** All live BLE/audio/battery behavior on physical `M2231E1` units requires on-device hardware testing beyond offline unit/conformance/simulation suites.
+1. **Android System-Wide Third-Party App Processing:** Standard third-party Android apps cannot arbitrarily DSP-process external apps (Spotify, YouTube, browsers, games) unless those apps broadcast `OPEN_AUDIO_EFFECT_CONTROL_SESSION` or the device ROM honors experimental `sessionId = 0` effects (`HorusBoostPoc` on physical device required to verify).
+2. **Active Noise Cancellation (ANC) Over Phone Microphone:** Physically infeasible due to Bluetooth A2DP/HFP latency (100–250+ ms vs < 1 ms acoustic phase requirement). `TransparencyMonitorEngine` is strictly labeled `EXPERIMENTAL` and `micToEarLatencyVerified = false`.
+3. **Redmi Buds 4 Lite Case Battery & Native Buzzer:** Passive BLE `0xFE2C` reports `Case = 0x7F` (`Unavailable`) and `gatt_dump.txt` shows no `0x180F` Battery Service. No undocumented GATT writes or vendor buzzer commands are used.
+4. **Media3 FFmpeg / `libass` Native Extensions:** Not bundled in current APK (requires NDK/LGPL dynamic build); platform `MediaCodec` + bounded Kotlin SRT/VTT/ASS parser are active.
+5. **Physical Android Device Validation (`adb`):** Blocked locally (no `adb` binary or Android phone attached to this PC).

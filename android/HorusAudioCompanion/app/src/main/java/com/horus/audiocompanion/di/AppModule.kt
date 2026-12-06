@@ -5,10 +5,15 @@ import com.horus.audiocompanion.audio.AcousticLocatorEngine
 import com.horus.audiocompanion.audio.AndroidAudioInspector
 import com.horus.audiocompanion.audio.AudioSessionCoordinator
 import com.horus.audiocompanion.audio.HorusDspEngine
+import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
 import com.horus.audiocompanion.audio.HorusMusicPlayer
 import com.horus.audiocompanion.audio.HorusPcmPlayer
+import com.horus.audiocompanion.audio.HorusSessionBrain
 import com.horus.audiocompanion.audio.MaxBoostController
 import com.horus.audiocompanion.audio.TransparencyMonitorEngine
+import com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory
+import com.horus.audiocompanion.audio.boost.HorusSystemVolumeController
+import com.horus.audiocompanion.audio.boost.HorusVolumeBoostEngine
 import com.horus.audiocompanion.bluetooth.BleScannerManager
 import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import com.horus.audiocompanion.data.HorusPreferencesRepository
@@ -43,8 +48,10 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideHorusMusicPlayer(@ApplicationContext context: Context): HorusMusicPlayer =
-        HorusMusicPlayer(context)
+    fun provideHorusMusicPlayer(
+        @ApplicationContext context: Context,
+        media3Processor: HorusMedia3AudioProcessor,
+    ): HorusMusicPlayer = HorusMusicPlayer(context, media3Processor)
 
     @Provides
     @Singleton
@@ -97,4 +104,26 @@ object AppModule {
     @Provides
     @Singleton
     fun provideAudioSessionCoordinator(): AudioSessionCoordinator = AudioSessionCoordinator()
+
+    @Provides
+    @Singleton
+    fun provideHorusMedia3AudioProcessor(): HorusMedia3AudioProcessor = HorusMedia3AudioProcessor()
+
+    @Provides
+    @Singleton
+    fun provideHorusSessionBrain(@ApplicationContext context: Context): HorusSessionBrain =
+        HorusSessionBrain(context)
+
+    @Provides
+    @Singleton
+    fun provideHorusVolumeBoostEngine(@ApplicationContext context: Context): HorusVolumeBoostEngine =
+        HorusVolumeBoostEngine(
+            effectFactory = AndroidLoudnessEnhancerFactory(),
+            ownPackageName = context.packageName,
+        )
+
+    @Provides
+    @Singleton
+    fun provideHorusSystemVolumeController(@ApplicationContext context: Context): HorusSystemVolumeController =
+        HorusSystemVolumeController(context)
 }

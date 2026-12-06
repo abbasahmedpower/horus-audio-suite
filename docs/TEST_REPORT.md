@@ -1,30 +1,55 @@
-# HORUS Audio Suite — Verification & Test Report (v4.0.0)
+# HORUS Audio Suite — Test & Verification Report
 
-## 1. Python Unit, Conformance & Integration Suite
-- **Environment:** Python 3.14.7 on Windows
-- **Command:** `python -m unittest discover -s tests -v`
-- **Result:** **PASS — 38 tests in 5.133s (`OK`)**
-- **Coverage:**
-  - `tests/test_fast_pair_conformance.py`: 11 shared vectors in `devices/shared/fixtures/fast_pair_conformance.json` (empty, short <3B, 3B discoverable, real Redmi `0xFE2C` capture, charging/full, `0x7F` unknown, >100% invalid, truncated LTV, battery LTV >3B, multi-TLV override).
-  - `tests/test_device_sdk.py`: schema validation + `GenericUnknownProtocolAdapter` fallback.
-  - `tests/test_device_packs_and_virtual_firmware.py`: auto-discovery of `redmi_buds_4_lite` and `mock_buds_pro` with zero Core edits; `create_device_pack.py` generator; `VirtualFirmwareLab` state transitions, fault injection, and read-only guard.
-  - `tests/test_safety.py`, `tests/test_bluetooth.py`, `tests/test_dsp.py`, `tests/test_latency.py`, `tests/unit/*`, `tests/integration/*`.
+Generated: 2026-12-06
+Branch: `horus/unified-rebuild`
 
-## 2. Android Gradle Test, Lint & R8 Release Build
-- **Environment:** `ANDROID_HOME=F:\Android\Sdk`, `GRADLE_USER_HOME=F:\.gradle`, AGP 8.7.2, Kotlin 2.1.20, Hilt 2.54
-- **Command:** `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease --no-daemon --console=plain --max-workers=2`
-- **Result:** **PASS — `BUILD SUCCESSFUL in 5m 45s`** (exit code `0`, 113 actionable tasks)
-- **Verified Tasks:**
-  - `:app:testDebugUnitTest` (includes `HorusEngineTest`, `FastPairDecoderTest`, `BleScannerManagerTest`) — **PASSED**
-  - `:app:lintDebug` & `:app:lintVitalRelease` — **PASSED (0 errors)**
-  - `:app:assembleDebug` — **PASSED**
-  - `:app:minifyReleaseWithR8` & `:app:assembleRelease` — **PASSED**
+## 1. Gradle Build, Unit Tests & Lint Verification
 
-## 3. Rust Workspace (`desktop/horus-desktop`)
-- **Command:** `cargo +stable test`
-- **Result:** **NOT RUN** — `rustup` on this build host failed with `error: missing manifest in toolchain 'stable-x86_64-pc-windows-msvc'`.
+### Command Executed
+```powershell
+$env:ANDROID_HOME = "F:\Android\Sdk"
+$env:ANDROID_SDK_ROOT = "F:\Android\Sdk"
+$env:GRADLE_USER_HOME = "F:\.gradle"
+$env:TEMP = "F:\Temp"
+$env:TMP = "F:\Temp"
+$env:JAVA_TOOL_OPTIONS = "-Djava.io.tmpdir=F:\Temp"
+Set-Location "d:\projects and VS\projects\buds-ble-lab\android\HorusAudioCompanion"
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon --console=plain --max-workers=1 "-Dorg.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m"
+```
 
-## 4. Release Package & Archive Content Audit
-- **Command:** `python scripts/package_release.py`
-- **Archive Audit:** **PASS (0 violations)**
-- **Output:** `D:\projects and VS\projects\buds-ble-lab-v4.0.0-release.zip` + `.zip.sha256`
+### Result
+- Exit Code: `0`
+- Gradle Summary: `BUILD SUCCESSFUL in 4m 17s` (`60 actionable tasks: 23 executed, 37 up-to-date`)
+- Lint Report: `android/HorusAudioCompanion/app/build/reports/lint-results-debug.html` (0 errors)
+
+### Unit Test Suites (`testDebugUnitTest` — 21 suites, 63 tests, 0 failures, 0 errors, 0 skipped)
+- `com.horus.audiocompanion.AcousticLocatorAndPlayerDspTest`: tests=4 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.audio.AcousticLocatorEngineTest`: tests=4 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.audio.AudioSessionCoordinatorTest`: tests=1 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.audio.AvSyncCompensationTest`: tests=1 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.audio.boost.HorusVolumeBoostEngineTest`: tests=3 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.audio.HorusAudioIntelligenceTest`: tests=3 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.audio.HorusMedia3AudioProcessorTest`: tests=1 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.audio.HorusPcmProcessorDspTest`: tests=3 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.audio.HorusSessionBrainTest`: tests=1 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.audio.MaxBoostControllerTest`: tests=4 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.audio.PcmOutputWriterTest`: tests=4 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.audio.TransparencyMonitorTest`: tests=3 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.AuthoritativeRepoMigrationTest`: tests=1 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.BleScannerManagerTest`: tests=3 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.data.LocalAudioLibraryTest`: tests=1 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.DeviceIdentityEvaluatorTest`: tests=3 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.FastPairDecoderTest`: tests=4 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.HorusEngineTest`: tests=8 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.HorusPerformanceBenchmarkTest`: tests=1 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.media.video.HorusVideoControllerTest`: tests=4 failures=0 errors=0 skipped=0
+- `com.horus.audiocompanion.MultipointStatusManagerTest`: tests=2 failures=0 errors=0 skipped=0
+
+## 2. Debug APK Artifact
+- Output Path: `dist/HORUS-MaxBoost-Android-v4.0.0-debug.apk`
+- Size: `73570312` bytes
+- SHA-256: `000CF339AEA229F978CDF20188977D4106ADA37A758C73CB30C77351C52AEAAB`
+
+## 3. Physical Hardware / On-Device Verification Status
+- `adb` is not installed locally and no physical Android device is attached in this environment.
+- Therefore, all real-device checks (`LoudnessEnhancer(0)` / `LoudnessEnhancer(sessionId)` on Xiaomi HyperOS + Redmi Buds 4 Lite M2231E1, `Visualizer(0)`, third-party `AudioPlaybackConfiguration` / `AudioSessionId` attachment, and Bluetooth A2DP acoustic measurement) remain **`NEEDS_DEVICE` / `UNVERIFIED`**.
