@@ -1,7 +1,7 @@
 # HORUS Audio Suite — Execution Progress
 
-- [STEP 0] IN_PROGRESS — Audit completion (`AUDIT_REPORT.md`), `HorusLog`, `DiagnosticsScreen`
-- [STEP 1] PENDING — `HorusBoostPoc` (`LoudnessEnhancer(0)` + `Visualizer(0)` verification) & `DEVICE_MATRIX.md`
+- [STEP 0] DONE — Audit completion (`AUDIT_REPORT.md`), `HorusLog`, `DiagnosticsScreen` — `9dd8552`
+- [STEP 1] NEEDS_DEVICE — `HorusBoostPoc` (`LoudnessEnhancer(0)` + `Visualizer(0)` verification) & `DEVICE_MATRIX.md` — `9dd8552`
 - [STEP 2] PENDING — Single Media3 DSP core + golden biquad/limiter tests
 - [STEP 3] PENDING — Boost domain (`BoostPolicy`), backends, profiles, system volume, `PlaybackWatcher`
 - [STEP 4] PENDING — MaxBoost-parity `BoostPanelActivity` + Tile + Widget + `mediaPlayback` FGS
