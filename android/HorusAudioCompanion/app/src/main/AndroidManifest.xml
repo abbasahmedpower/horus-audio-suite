@@ -12,10 +12,12 @@
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- Foreground Service for Xiaomi HyperOS & Vivo Funtouch OS background resilience -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- Local Music & Video Library (MediaStore, scoped strictly to audio/video, requested in-context only) -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -56,9 +58,24 @@
             android:foregroundServiceType="connectedDevice" />
 
         <service
+            android:name=".service.HorusBoosterForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
             android:name=".service.QuickBoostOverlayService"
             android:enabled="true"
             android:exported="false" />
+
+        <service
+            android:name=".service.HorusMediaNotificationListener"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".service.HorusTileService"

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "quirks": [
+    {
+      "manufacturer": "xiaomi",
+      "osFamily": "hyperos_miui",
+      "recreateGlobalEffectOnRouteChange": true,
+      "preferDynamicsProcessingLimiter": true,
+      "aggressivePriority": 100,
+      "notes": "Xiaomi HyperOS/MIUI may reclaim normal-priority session-0 LoudnessEnhancer on route transitions."
+    },
+    {
+      "manufacturer": "samsung",
+      "osFamily": "oneui",
+      "recreateGlobalEffectOnRouteChange": false,
+      "preferDynamicsProcessingLimiter": true,
+      "aggressivePriority": 64,
+      "notes": "Samsung OneUI SoundAlive may co-exist with DynamicsProcessing limiter stage on API 28+."
+    },
+    {
+      "manufacturer": "vivo",
+      "osFamily": "funtouch",
+      "recreateGlobalEffectOnRouteChange": true,
+      "preferDynamicsProcessingLimiter": false,
+      "aggressivePriority": 100,
+      "notes": "Vivo Funtouch OS benefits from re-attaching session-0 effect after route changes."
+    }
+  ]
+}

@@ -45,9 +45,14 @@ class HorusVolumeBoostEngineTest {
         assertEquals(0, HorusBoostPolicy.dbToMillibels(0.0f).millibels)
         assertEquals(3.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(50), BoostPolicyTier.DEFAULT_SAFE).db, 1e-5f)
         assertEquals(6.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.DEFAULT_SAFE).db, 1e-5f)
-        assertEquals(12.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.LAB).db, 1e-5f)
+        assertEquals(8.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(50), BoostPolicyTier.EXTENDED).db, 1e-5f)
+        assertEquals(12.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.EXTENDED).db, 1e-5f)
+        assertEquals(8.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(50), BoostPolicyTier.LAB).db, 1e-5f)
+        assertEquals(20.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.LAB).db, 1e-5f)
+        assertEquals(2000, HorusBoostPolicy.dbToMillibels(20.0f).millibels)
 
         assertNull(HorusBoostPolicy.validateGainDb(9.0f, BoostPolicyTier.DEFAULT_SAFE))
+        assertNull(HorusBoostPolicy.validateGainDb(21.0f, BoostPolicyTier.LAB))
         assertNull(HorusBoostPolicy.validateGainDb(-1.0f, BoostPolicyTier.LAB))
         assertNull(HorusBoostPolicy.validateGainDb(Float.NaN, BoostPolicyTier.LAB))
     }

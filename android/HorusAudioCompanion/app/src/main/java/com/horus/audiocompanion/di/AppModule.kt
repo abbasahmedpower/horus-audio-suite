@@ -111,8 +111,10 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideHorusSessionBrain(@ApplicationContext context: Context): HorusSessionBrain =
-        HorusSessionBrain(context)
+    fun provideHorusSessionBrain(
+        @ApplicationContext context: Context,
+        boostEngine: HorusVolumeBoostEngine,
+    ): HorusSessionBrain = HorusSessionBrain(context, boostEngine)
 
     @Provides
     @Singleton
@@ -120,6 +122,7 @@ object AppModule {
         HorusVolumeBoostEngine(
             effectFactory = AndroidLoudnessEnhancerFactory(),
             ownPackageName = context.packageName,
+            enableGlobalMixByDefault = true,
         )
 
     @Provides

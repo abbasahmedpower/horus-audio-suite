@@ -1,6 +1,8 @@
 # HORUS Audio Suite — Execution Progress
 
 - [v8-M0] DONE — Baseline verified (`docs/BASELINE_V8.md`), branch `work/horus-v8-master` created from `horus/unified-rebuild` (`757c052`), `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` passed (`21` suites, `63` tests, `0` failures). `adb` devices: `0` attached (`NEEDS_DEVICE` for phone tests).
+- [v8-M1] NEEDS_DEVICE — `HorusBoostProbeSuite` (T0–T5) & `docs/BOOST_DEVICE_MATRIX.md` ready; no phone attached via `adb` for live RMS measurement.
+- [v8-M2] DONE (JVM & build verified; `NEEDS_DEVICE` for live YouTube/Spotify RMS verification) — `VERSION=7.1.0`, `MODIFY_AUDIO_SETTINGS`, piecewise `+6/+12/+20 dB` `HorusBoostPolicy`, `oem_quirks.json`, `HorusSessionBrain` wired into `HorusVolumeBoostEngine`, global session-0 mix support, `:app:assembleDebug :app:testDebugUnitTest` passed.
 - [STEP 0] DONE — Audit completion (`AUDIT_REPORT.md`), `HorusLog`, `DiagnosticsScreen` — `9dd8552`
 - [STEP 1] NEEDS_DEVICE — `HorusBoostPoc` (`LoudnessEnhancer(0)` + `Visualizer(0)` verification) & `DEVICE_MATRIX.md` — `9dd8552`
 - [STEP 2] DONE — Single Media3/PCM DSP core (`HorusMedia3AudioProcessorTest`, `HorusPcmProcessorDspTest`, `MaxBoostControllerTest` passing)

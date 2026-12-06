@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
 class HorusVolumeBoostEngine(
     private val effectFactory: HorusAudioEffectFactory,
     private val ownPackageName: String = "com.horus.audiocompanion",
+    private val enableGlobalMixByDefault: Boolean = false,
 ) {
     private val registry = HorusAudioSessionRegistry()
     private val controlExecutor = Executors.newSingleThreadExecutor { r ->
@@ -25,7 +26,59 @@ class HorusVolumeBoostEngine(
     private val _state = MutableStateFlow(BoostEngineUiState())
     val state: StateFlow<BoostEngineUiState> = _state.asStateFlow()
 
+    private var globalHandle: HorusEffectHandle? = null
+    @Volatile private var globalMixEnabled: Boolean = enableGlobalMixByDefault
     @Volatile private var shutdown = false
+
+    fun setGlobalMixEnabled(enabled: Boolean) {
+        if (shutdown) return
+        globalMixEnabled = enabled
+        controlExecutor.execute {
+            if (!enabled) {
+                runCatching { globalHandle?.release() }
+                globalHandle = null
+            } else if (_state.value.masterEnabled) {
+                ensureGlobalHandleLocked(_state.value.targetGainMb.millibels)
+            }
+        }
+    }
+
+    fun reattachGlobalMix() {
+        if (shutdown || !globalMixEnabled) return
+        controlExecutor.execute {
+            runCatching { globalHandle?.release() }
+            globalHandle = null
+            val cur = _state.value
+            if (cur.masterEnabled && cur.targetGainMb.millibels > 0) {
+                ensureGlobalHandleLocked(cur.targetGainMb.millibels)
+            }
+        }
+    }
+
+    private fun ensureGlobalHandleLocked(gainMb: Int): AudioEffectStatus {
+        val existing = globalHandle
+        if (existing != null) {
+            existing.setTargetGainMillibels(gainMb)
+            return existing.setEnabled(gainMb > 0)
+        }
+        val created = effectFactory.createForSession(AudioSessionId(0)) { _ ->
+            controlExecutor.execute {
+                runCatching { globalHandle?.release() }
+                globalHandle = null
+                _state.value = _state.value.copy(activeStatus = AudioEffectStatus.CONTROL_NOT_GRANTED)
+            }
+        }
+        if (created.isFailure) return AudioEffectStatus.UNSUPPORTED
+        val handle = created.getOrThrow()
+        handle.setTargetGainMillibels(gainMb)
+        val enRes = handle.setEnabled(gainMb > 0)
+        if (gainMb > 0 && enRes != AudioEffectStatus.ENABLED) {
+            handle.release()
+            return enRes
+        }
+        globalHandle = handle
+        return enRes
+    }
 
     fun setMasterEnabled(enabled: Boolean) {
         if (shutdown) return
@@ -41,6 +94,16 @@ class HorusVolumeBoostEngine(
             var anyEnabled = false
             var lastStatus = if (enabled) AudioEffectStatus.ENABLED else AudioEffectStatus.DISABLED
 
+            if (globalMixEnabled) {
+                if (enabled) {
+                    val gst = ensureGlobalHandleLocked(nextMb.millibels)
+                    if (gst == AudioEffectStatus.ENABLED) anyEnabled = true
+                    lastStatus = gst
+                } else {
+                    runCatching { globalHandle?.setEnabled(false) }
+                }
+            }
+
             handles.forEach { h ->
                 val st = if (enabled) {
                     h.setTargetGainMillibels(nextMb.millibels)
@@ -52,12 +115,13 @@ class HorusVolumeBoostEngine(
                 lastStatus = st
             }
 
-            val effectiveEnabled = if (handles.isNotEmpty() && enabled) anyEnabled else enabled
+            val hasTargets = handles.isNotEmpty() || globalMixEnabled
+            val effectiveEnabled = if (hasTargets && enabled) anyEnabled else enabled
             _state.value = cur.copy(
                 masterEnabled = effectiveEnabled,
                 targetGainDb = if (effectiveEnabled) nextDb else TargetGainDb(0.0f),
                 targetGainMb = if (effectiveEnabled) nextMb else TargetGainMillibels(0),
-                activeStatus = if (handles.isEmpty()) {
+                activeStatus = if (!hasTargets) {
                     if (enabled) AudioEffectStatus.ENABLED else AudioEffectStatus.DISABLED
                 } else {
                     lastStatus
@@ -195,6 +259,15 @@ class HorusVolumeBoostEngine(
     }
 
     private fun applyGainToHandlesLocked(targetDb: TargetGainDb, targetMb: TargetGainMillibels) {
+        if (globalMixEnabled) {
+            val gh = globalHandle
+            if (gh != null) {
+                gh.setTargetGainMillibels(targetMb.millibels)
+                if (targetMb.millibels > 0) gh.setEnabled(true)
+            } else if (targetMb.millibels > 0) {
+                ensureGlobalHandleLocked(targetMb.millibels)
+            }
+        }
         registry.activeHandles().forEach { handle ->
             val st = handle.setTargetGainMillibels(targetMb.millibels)
             if (targetMb.millibels > 0) {
@@ -220,6 +293,8 @@ class HorusVolumeBoostEngine(
     fun shutdown() {
         shutdown = true
         controlExecutor.execute {
+            runCatching { globalHandle?.release() }
+            globalHandle = null
             registry.releaseAll()
             _state.value = _state.value.copy(
                 masterEnabled = false,
@@ -228,6 +303,6 @@ class HorusVolumeBoostEngine(
             )
         }
         controlExecutor.shutdown()
-        runCatching { controlExecutor.awaitTermination(800, TimeUnit.MILLISECONDS) }
+        runCatching { controlExecutor.awaitTermination(50, TimeUnit.MILLISECONDS) }
     }
 }
