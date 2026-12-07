@@ -131,7 +131,10 @@ class PlaybackFocusController {
  * Local Music Player decoding SAF audio files (MP3/M4A/AAC/WAV/FLAC/OGG) via MediaExtractor + MediaCodec
  * into SoftwarePcmProcessor (HORUS DSP) and AudioTrack output.
  */
-class HorusMusicPlayer(private val context: Context) {
+class HorusMusicPlayer(
+    private val context: Context,
+    private val sharedMedia3Processor: HorusMedia3AudioProcessor? = null,
+) {
     private val _state = MutableStateFlow(MusicPlayerUiState())
     val state: StateFlow<MusicPlayerUiState> = _state.asStateFlow()
 
@@ -301,7 +304,9 @@ class HorusMusicPlayer(private val context: Context) {
         val boostDb = if (s.maxBoostEnabled && !s.fullChainDryBypass) MaxBoostMath.sliderPercentToGainDb(s.maxBoostPercent) else 0.0f
         val eqBypass = s.abCompareOriginal || s.activeProfile.isBypass || s.fullChainDryBypass
         if (eqBypass) {
-            processor.updateFilters(FloatArray(10) { 0f }, preampDb = 0f, digitalGainDb = boostDb)
+            val flat = FloatArray(10) { 0f }
+            processor.updateFilters(flat, preampDb = 0f, digitalGainDb = boostDb)
+            sharedMedia3Processor?.updateDsp(flat, 0f, boostDb, eqBypass = true, fullDryBypass = s.fullChainDryBypass)
         } else {
             val bands = when (s.activeProfile) {
                 SoundProfile.CUSTOM -> s.customBandsDb
@@ -309,6 +314,7 @@ class HorusMusicPlayer(private val context: Context) {
             }
             val (_, safePreamp) = HorusDspMath.computeEqSafePreampDb(bands, headroomDb = 1.0f)
             processor.updateFilters(bands, preampDb = safePreamp, digitalGainDb = boostDb)
+            sharedMedia3Processor?.updateDsp(bands, safePreamp, boostDb, eqBypass = false, fullDryBypass = s.fullChainDryBypass)
         }
     }
 

@@ -10,6 +10,8 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +43,8 @@ data class TransparencyUiState(
     val softwarePipelineP95Ms: Double = 0.0,
     val softwarePipelineP99Ms: Double = 0.0,
     val micToEarLatencyVerified: Boolean = false,
+    val noiseSuppressorActive: Boolean = false,
+    val aecActive: Boolean = false,
     val underruns: Long = 0L,
     val overruns: Long = 0L,
     val statusMessage: String = "Experimental Transparency Monitor is OFF (NOT hardware ANC; mic-to-ear latency UNVERIFIED).",
@@ -253,6 +257,16 @@ class TransparencyMonitorEngine(private val context: Context) {
 
                 activeRecord = rec
                 activeTrack = trk
+                val ns = if (NoiseSuppressor.isAvailable()) {
+                    runCatching { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull()
+                } else {
+                    null
+                }
+                val aec = if (AcousticEchoCanceler.isAvailable()) {
+                    runCatching { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull()
+                } else {
+                    null
+                }
                 val myGen = sessionGen.incrementAndGet()
                 val flag = AtomicBoolean(false)
                 cancelFlag = flag
@@ -265,6 +279,8 @@ class TransparencyMonitorEngine(private val context: Context) {
                     underruns = 0L,
                     overruns = 0L,
                     micToEarLatencyVerified = false,
+                    noiseSuppressorActive = ns?.enabled == true,
+                    aecActive = aec?.enabled == true,
                     statusMessage = "Experimental Transparency Monitor active -> ${headsetOut.productName} (mic-to-ear latency UNVERIFIED)",
                 )
 
@@ -337,6 +353,8 @@ class TransparencyMonitorEngine(private val context: Context) {
                             }
                         }
                     } finally {
+                        runCatching { ns?.release() }
+                        runCatching { aec?.release() }
                         runCatching { rec.stop(); rec.release() }
                         runCatching { trk.pause(); trk.flush(); trk.stop(); trk.release() }
                         if (activeRecord === rec) activeRecord = null

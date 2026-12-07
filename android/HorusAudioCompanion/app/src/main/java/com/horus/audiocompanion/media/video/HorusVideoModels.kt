@@ -1,5 +1,14 @@
 package com.horus.audiocompanion.media.video
 
+import android.media.MediaCodecList
+import kotlin.math.roundToInt
+
+enum class VideoDecoderPreference(val label: String) {
+    HW("HW (MediaCodec)"),
+    HW_PLUS("HW+ (Hybrid)"),
+    SW("SW (Software Fallback)"),
+}
+
 data class SubtitleCue(
     val startMs: Long,
     val endMs: Long,
@@ -13,12 +22,24 @@ data class VideoPlayerUiState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
-    val brightnessNormalized: Float = -1.0f, // -1f = system default
+    val decoderPreference: VideoDecoderPreference = VideoDecoderPreference.HW,
+    val subtitleDelayMs: Long = 0L,
+    val brightnessNormalized: Float = -1.0f,
     val subtitleCues: List<SubtitleCue> = emptyList(),
     val activeSubtitleText: String? = null,
     val errorMessage: String? = null,
-    val audioPathLabel: String = "Platform MediaPlayer Audio Path (not HORUS Music DSP)",
+    val audioPathLabel: String = "HORUS Media3 Unified DSP",
 )
+
+object DeviceCodecInspector {
+    fun listSupportedVideoDecoders(): List<String> = runCatching {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            .filter { !it.isEncoder }
+            .flatMap { info -> info.supportedTypes.filter { it.startsWith("video/") } }
+            .distinct()
+            .sorted()
+    }.getOrDefault(emptyList())
+}
 
 object MxGestureMath {
     fun computeSeekPositionMs(
@@ -29,7 +50,7 @@ object MxGestureMath {
     ): Long {
         if (durationMs <= 0L || viewportWidthPx <= 1f) return startPositionMs.coerceAtLeast(0L)
         val fraction = dragDeltaPx / viewportWidthPx
-        val deltaMs = (fraction * 90_000f).toLong() // full screen width = 90s scrub
+        val deltaMs = (fraction * 90_000f).toLong()
         return (startPositionMs + deltaMs).coerceIn(0L, durationMs)
     }
 
@@ -42,11 +63,15 @@ object MxGestureMath {
 
     fun computeVolumePercent(startPercent: Int, dragDeltaYPx: Float, viewportHeightPx: Float): Int {
         if (viewportHeightPx <= 1f) return startPercent.coerceIn(0, 100)
-        val delta = ((-dragDeltaYPx / viewportHeightPx) * 100f).toInt()
+        val delta = ((-dragDeltaYPx / viewportHeightPx) * 100f).roundToInt()
         return (startPercent + delta).coerceIn(0, 100)
     }
 }
 
+/**
+ * Bounded subtitle parser supporting SRT, WebVTT, and ASS/SSA Dialogue lines.
+ * Preserves Arabic/RTL Unicode shaping cleanly and enforces size/cue caps.
+ */
 object SrtVttSubtitleParser {
     const val MAX_SUBTITLE_BYTES = 2 * 1024 * 1024
     const val MAX_CUES = 10_000
@@ -55,6 +80,10 @@ object SrtVttSubtitleParser {
     private val TIME_LINE_REGEX = Regex(
         """(\d{1,2}:)?(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{1,2}:)?(\d{2}):(\d{2})[,.](\d{3})""",
     )
+    private val ASS_DIALOGUE_REGEX = Regex(
+        """^Dialogue:\s*\d+,(\d+:\d{2}:\d{2}\.\d{2}),(\d+:\d{2}:\d{2}\.\d{2}),[^,]*,[^,]*,\d+,\d+,\d+,[^,]*,(.*)$""",
+    )
+    private val ASS_OVERRIDE_TAG_REGEX = Regex("""\{[^}]*\}""")
 
     fun parse(rawContent: String): List<SubtitleCue> {
         if (rawContent.isBlank() || rawContent.length > MAX_SUBTITLE_BYTES) return emptyList()
@@ -62,19 +91,22 @@ object SrtVttSubtitleParser {
         val cues = mutableListOf<SubtitleCue>()
         var i = 0
         while (i < lines.size && cues.size < MAX_CUES) {
-            val match = TIME_LINE_REGEX.find(lines[i].trim())
-            if (match != null) {
+            val trimmed = lines[i].trim()
+            val srtMatch = TIME_LINE_REGEX.find(trimmed)
+            val assMatch = if (srtMatch == null) ASS_DIALOGUE_REGEX.find(trimmed) else null
+
+            if (srtMatch != null) {
                 val startMs = parseTimestampMs(
-                    match.groupValues[1],
-                    match.groupValues[2],
-                    match.groupValues[3],
-                    match.groupValues[4],
+                    srtMatch.groupValues[1],
+                    srtMatch.groupValues[2],
+                    srtMatch.groupValues[3],
+                    srtMatch.groupValues[4],
                 )
                 val endMs = parseTimestampMs(
-                    match.groupValues[5],
-                    match.groupValues[6],
-                    match.groupValues[7],
-                    match.groupValues[8],
+                    srtMatch.groupValues[5],
+                    srtMatch.groupValues[6],
+                    srtMatch.groupValues[7],
+                    srtMatch.groupValues[8],
                 )
                 i++
                 val textLines = mutableListOf<String>()
@@ -86,6 +118,19 @@ object SrtVttSubtitleParser {
                 if (text.isNotEmpty() && endMs >= startMs) {
                     cues.add(SubtitleCue(startMs, endMs, text))
                 }
+            } else if (assMatch != null) {
+                val startMs = parseAssTimeMs(assMatch.groupValues[1])
+                val endMs = parseAssTimeMs(assMatch.groupValues[2])
+                val cleanText = assMatch.groupValues[3]
+                    .replace(ASS_OVERRIDE_TAG_REGEX, "")
+                    .replace("\\N", "\n")
+                    .replace("\\n", "\n")
+                    .trim()
+                    .take(MAX_CUE_TEXT_LEN)
+                if (cleanText.isNotEmpty() && endMs >= startMs) {
+                    cues.add(SubtitleCue(startMs, endMs, cleanText))
+                }
+                i++
             } else {
                 i++
             }
@@ -93,8 +138,10 @@ object SrtVttSubtitleParser {
         return cues
     }
 
-    fun findActiveCue(cues: List<SubtitleCue>, positionMs: Long): String? =
-        cues.firstOrNull { positionMs in it.startMs..it.endMs }?.text
+    fun findActiveCue(cues: List<SubtitleCue>, positionMs: Long, delayMs: Long = 0L): String? {
+        val effectivePos = positionMs - delayMs
+        return cues.firstOrNull { effectivePos in it.startMs..it.endMs }?.text
+    }
 
     private fun parseTimestampMs(hoursGroup: String, minStr: String, secStr: String, msStr: String): Long {
         val hours = hoursGroup.trimEnd(':').toLongOrNull() ?: 0L
@@ -102,5 +149,15 @@ object SrtVttSubtitleParser {
         val secs = secStr.toLongOrNull() ?: 0L
         val ms = msStr.toLongOrNull() ?: 0L
         return ((hours * 3600L) + (mins * 60L) + secs) * 1000L + ms
+    }
+
+    private fun parseAssTimeMs(ts: String): Long {
+        val parts = ts.split(":", ".")
+        if (parts.size != 4) return 0L
+        val h = parts[0].toLongOrNull() ?: 0L
+        val m = parts[1].toLongOrNull() ?: 0L
+        val s = parts[2].toLongOrNull() ?: 0L
+        val cs = parts[3].toLongOrNull() ?: 0L
+        return ((h * 3600L) + (m * 60L) + s) * 1000L + cs * 10L
     }
 }

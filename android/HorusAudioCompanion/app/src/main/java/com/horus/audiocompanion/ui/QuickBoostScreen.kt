@@ -25,14 +25,17 @@ import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.MaxBoostDspState
 import com.horus.audiocompanion.audio.MaxBoostUiState
+import com.horus.audiocompanion.audio.SessionBrainUiState
 import java.util.Locale
 
 @Composable
 fun QuickBoostScreen(
     state: MaxBoostUiState,
+    sessionBrainState: SessionBrainUiState,
     onToggleVolumeBoost: (Boolean) -> Unit,
     onVolumeBoostPercentChange: (Int) -> Unit,
     onSystemSoundPercentChange: (Int) -> Unit,
+    onProbeTier3: () -> Unit,
     onOpenFullApp: () -> Unit,
     onOpenPlayer: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -305,6 +308,43 @@ fun QuickBoostScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+
+            // Card 3: Truthful Session Brain (Tier 1..4)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "Session Brain (Active OS Streams: ${sessionBrainState.activePlaybackCount})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(sessionBrainState.tier1Status, style = MaterialTheme.typography.bodySmall)
+                    Text(sessionBrainState.tier3ProbeStatus, style = MaterialTheme.typography.bodySmall)
+                    Text(sessionBrainState.tier4RootStatus, style = MaterialTheme.typography.bodySmall)
+                    if (sessionBrainState.externalSessions.isEmpty()) {
+                        Text(
+                            "Tier 2 (External Apps): No third-party app has announced OPEN_AUDIO_EFFECT_CONTROL_SESSION.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        sessionBrainState.externalSessions.forEach { ext ->
+                            Text(
+                                "• ${ext.packageName} (#${ext.audioSessionId}): ${ext.result.name} — ${ext.reason}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    OutlinedButton(onClick = onProbeTier3, modifier = Modifier.fillMaxWidth()) {
+                        Text("Probe Tier 3 (Session-0 Global Mix)")
+                    }
                 }
             }
 

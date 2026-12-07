@@ -47,4 +47,19 @@ class HorusVideoControllerTest {
         assertEquals(80, MxGestureMath.computeVolumePercent(50, -300f, 1000f))
         assertEquals(0, MxGestureMath.computeVolumePercent(20, 500f, 1000f))
     }
+
+    @Test
+    fun assParser_parsesArabicAndDelayCorrectly() {
+        val ass = """
+            [Events]
+            Dialogue: 0,0:00:02.00,0:00:05.00,Default,,0,0,0,,{\pos(100,200)}مرحبا بكم في حورس
+        """.trimIndent()
+        val cues = SrtVttSubtitleParser.parse(ass)
+        assertEquals(1, cues.size)
+        assertEquals("مرحبا بكم في حورس", cues[0].text)
+        assertEquals("مرحبا بكم في حورس", SrtVttSubtitleParser.findActiveCue(cues, 3000L, delayMs = 0L))
+        // With +1500ms delay, 3000ms maps to 1500ms (before 2000ms cue start)
+        assertNull(SrtVttSubtitleParser.findActiveCue(cues, 3000L, delayMs = 1500L))
+        assertEquals("مرحبا بكم في حورس", SrtVttSubtitleParser.findActiveCue(cues, 4000L, delayMs = 1500L))
+    }
 }

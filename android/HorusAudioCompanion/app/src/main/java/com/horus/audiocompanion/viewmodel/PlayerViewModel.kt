@@ -8,6 +8,7 @@ import com.horus.audiocompanion.audio.AcousticLocatorUiState
 import com.horus.audiocompanion.audio.AudioSessionCoordinator
 import com.horus.audiocompanion.audio.HorusAudioStreamType
 import com.horus.audiocompanion.audio.HorusDspPreset
+import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
 import com.horus.audiocompanion.audio.HorusMusicPlayer
 import com.horus.audiocompanion.audio.LocatorChannel
 import com.horus.audiocompanion.audio.LocatorMode
@@ -46,6 +47,7 @@ class PlayerViewModel @Inject constructor(
     private val prefs: HorusPreferencesRepository,
     private val libraryRepo: LocalAudioLibraryRepository,
     private val sessionCoordinator: AudioSessionCoordinator,
+    val media3AudioProcessor: HorusMedia3AudioProcessor,
 ) : ViewModel() {
     val playerState: StateFlow<MusicPlayerUiState> = musicPlayer.state
     val locatorState: StateFlow<AcousticLocatorUiState> = locator.state
