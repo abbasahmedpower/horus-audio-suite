@@ -235,11 +235,11 @@ class MainActivity : ComponentActivity() {
                         onProbeTier3 = { maxBoostVm.probeTier3GlobalSessionZero() },
                         onOpenFullApp = { showQuickBoost = false },
                         onOpenPlayer = {
-                            horusVm.selectTab(HorusSection.PLAYER.ordinal)
+                            horusVm.selectTab(HorusSection.MUSIC.ordinal)
                             showQuickBoost = false
                         },
                         onOpenSettings = {
-                            horusVm.selectTab(HorusSection.SETTINGS.ordinal)
+                            horusVm.selectTab(HorusSection.DEVICES.ordinal)
                             showQuickBoost = false
                         },
                         onToggleOverlay = { enable ->

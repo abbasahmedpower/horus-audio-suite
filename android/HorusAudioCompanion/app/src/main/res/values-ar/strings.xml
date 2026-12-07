@@ -140,4 +140,14 @@
     <string name="shortcut_boost">ماكس بوست</string>
     <string name="shortcut_player">مشغل الموسيقى</string>
     <string name="shortcut_video">مشغل الفيديو</string>
+    <string name="tab_studio">الاستوديو</string>
+    <string name="tab_music">الموسيقى</string>
+    <string name="tab_video">الفيديو</string>
+    <string name="tab_devices">الأجهزة</string>
+    <string name="devices_advanced_title">خيارات متقدمة (المراقبة، BLE، تعدد النقاط، التشخيص)</string>
+    <string name="settings_title">الإعدادات</string>
+    <string name="feedback_btn">إرسال ملاحظات (abbasahmedower@gmail.com)</string>
+    <string name="share_app_btn">مشاركة حورس 8.1.0</string>
+    <string name="check_updates_btn">فحص التحديثات من GitHub</string>
+    <string name="about_github_btn">فتح مستودع GitHub</string>
 </resources>

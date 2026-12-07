@@ -62,17 +62,67 @@ enum class AudioEffectCapability {
 
 enum class BoostPolicyTier(val maxGainDb: Float, val label: String) {
     DEFAULT_SAFE(6.0f, "Standard (0..+6 dB)"),
-    EXTENDED(12.0f, "Extended (0..+12 dB)"),
-    LAB(20.0f, "Max (0..+20 dB)"),
+    EXTENDED(20.0f, "Extended (0..+20 dB)"),
+    LAB(36.0f, "Max (0..+36 dB)"),
 }
 
+data class BoostApplyState(
+    val audioSessionId: Int,
+    val enabled: Boolean,
+    val requestedGainDb: Float,
+    val targetGainMb: Int,
+    val highBoostWarningShown: Boolean,
+    val message: String,
+)
+
 /**
- * Pure domain math & policy validation for HORUS Global Boost Engine 3.0.
- * Hard ceiling is +20.0 dB (2000 mB); never uses raw 0..10000 mB as an unquestioned policy.
+ * Pure domain math & policy validation for HORUS Audio Suite 8.1.0.
+ * Practical requested range: 0.0..+36.0 dB (0.1 dB steps); > +20.0 dB requires explicit user confirmation.
  */
 object HorusBoostPolicy {
-    const val HARD_CEILING_DB = 20.0f
+    const val HARD_CEILING_DB = 36.0f
+    const val WARNING_GATE_DB = 20.0f
+    const val LIMITER_CEILING_DBTP = -1.0f
     private const val KNEE_DB = 8.0f
+
+    fun applyBoost(
+        audioSessionId: Int,
+        enabled: Boolean,
+        gainDb: Float,
+        userConfirmedHighGain: Boolean,
+    ): BoostApplyState {
+        val coercedDb = if (gainDb.isFinite()) gainDb.coerceIn(0.0f, HARD_CEILING_DB) else 0.0f
+        if (audioSessionId <= 0) {
+            return BoostApplyState(
+                audioSessionId = audioSessionId,
+                enabled = false,
+                requestedGainDb = coercedDb,
+                targetGainMb = 0,
+                highBoostWarningShown = false,
+                message = "No active audio session (start HORUS audio or video first).",
+            )
+        }
+        if (enabled && coercedDb > WARNING_GATE_DB && !userConfirmedHighGain) {
+            return BoostApplyState(
+                audioSessionId = audioSessionId,
+                enabled = false,
+                requestedGainDb = coercedDb,
+                targetGainMb = 0,
+                highBoostWarningShown = true,
+                message = "High gain (> +20.0 dB) requires explicit hearing-safety confirmation.",
+            )
+        }
+        val mb = (coercedDb * 100.0f).roundToInt()
+        val effectiveEnabled = enabled && mb > 0
+        return BoostApplyState(
+            audioSessionId = audioSessionId,
+            enabled = effectiveEnabled,
+            requestedGainDb = coercedDb,
+            targetGainMb = if (effectiveEnabled) mb else 0,
+            highBoostWarningShown = false,
+            message = if (effectiveEnabled) "Applied +${"%.1f".format(coercedDb)} dB ($mb mB) to session $audioSessionId" else "Disabled",
+        )
+    }
 
     fun dbToMillibels(gainDb: Float): TargetGainMillibels {
         require(gainDb.isFinite()) { "Gain dB must be finite" }

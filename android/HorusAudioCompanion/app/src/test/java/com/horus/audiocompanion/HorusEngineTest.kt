@@ -31,7 +31,8 @@ class HorusEngineTest {
         val (summedPeak, preamp) = HorusDspMath.computeSafePreampDb(bands, requestedDigitalGainDb = 6.0f, headroomDb = 1.0f)
         assertTrue(summedPeak > 1.5f)
         assertEquals(-(summedPeak + 6.0f + 1.0f), preamp, 0.01f)
-        assertEquals(12.0f, HorusDspMath.clampDigitalGainDb(25.0f), 0.001f)
+        assertEquals(25.0f, HorusDspMath.clampDigitalGainDb(25.0f), 0.001f)
+        assertEquals(36.0f, HorusDspMath.clampDigitalGainDb(40.0f), 0.001f)
     }
 
     @Test(expected = IllegalArgumentException::class)

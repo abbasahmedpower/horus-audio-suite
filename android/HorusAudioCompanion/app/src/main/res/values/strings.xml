@@ -140,4 +140,14 @@
     <string name="shortcut_boost">MaxBoost</string>
     <string name="shortcut_player">Music Player</string>
     <string name="shortcut_video">Video Player</string>
+    <string name="tab_studio">Studio</string>
+    <string name="tab_music">Music</string>
+    <string name="tab_video">Video</string>
+    <string name="tab_devices">Devices</string>
+    <string name="devices_advanced_title">Advanced (Monitor, BLE, Multipoint, Diagnostics)</string>
+    <string name="settings_title">Settings</string>
+    <string name="feedback_btn">Send Feedback (abbasahmedower@gmail.com)</string>
+    <string name="share_app_btn">Share HORUS 8.1.0</string>
+    <string name="check_updates_btn">Check GitHub Updates</string>
+    <string name="about_github_btn">Open GitHub Repository</string>
 </resources>

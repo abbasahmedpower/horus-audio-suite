@@ -26,7 +26,8 @@ import kotlin.math.roundToInt
  * Zero Android Context dependencies so every boundary can be unit-tested on JVM.
  */
 object MaxBoostMath {
-    const val MAX_GAIN_DB: Float = 12.0f
+    const val MAX_GAIN_DB: Float = 36.0f
+    const val WARNING_GATE_DB: Float = 20.0f
     const val LIMITER_CEILING_DB: Float = -1.0f
 
     fun sliderPercentToGainDb(percent: Int): Float {

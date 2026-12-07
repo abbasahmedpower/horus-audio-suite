@@ -4,7 +4,7 @@ use horus_core::{
 
 fn main() {
     println!("==========================================================");
-    println!("  HORUS Audio Suite Desktop CLI (Rust) — v4.0.0");
+    println!("  HORUS Audio Suite Desktop CLI (Rust) — v{}", env!("CARGO_PKG_VERSION"));
     println!("  CyberHorus Tech | Eng/Abbas AboAlatta");
     println!("==========================================================");
 
