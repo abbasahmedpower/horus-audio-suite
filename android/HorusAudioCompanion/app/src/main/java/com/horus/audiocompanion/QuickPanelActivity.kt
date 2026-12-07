@@ -1,12 +1,11 @@
 package com.horus.audiocompanion
 
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +44,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.horus.audiocompanion.audio.AudioSessionCoordinator
+import com.horus.audiocompanion.audio.HorusAudioStreamType
+import com.horus.audiocompanion.audio.MaxBoostController
+import com.horus.audiocompanion.audio.MaxBoostDspState
+import com.horus.audiocompanion.audio.MaxBoostMath
+import com.horus.audiocompanion.audio.boost.HorusBoostStatusMapper
 import com.horus.audiocompanion.audio.boost.HorusSystemVolumeController
 import com.horus.audiocompanion.audio.boost.HorusVolumeBoostEngine
 import com.horus.audiocompanion.ui.theme.HorusAudioTheme
@@ -52,11 +57,16 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 /**
- * M4: Translucent floating MaxBoost panel launched from the app icon, Quick Settings tile,
- * widget, or app shortcut. Tap outside dismisses without white flash; "Enter" opens MainActivity.
+ * 8.1.1 Hotfix:
+ * - Translucent floating MaxBoost card over dimmed launcher (no opaque black wall).
+ * - Syncs both MaxBoostController (persisted HORUS PCM boost) and HorusVolumeBoostEngine.
+ * - Uses HorusBoostStatusMapper so bare "UNSUPPORTED" never appears when idle.
  */
 @AndroidEntryPoint
 class QuickPanelActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var maxBoostController: MaxBoostController
 
     @Inject
     lateinit var boostEngine: HorusVolumeBoostEngine
@@ -64,21 +74,46 @@ class QuickPanelActivity : ComponentActivity() {
     @Inject
     lateinit var systemVolumeController: HorusSystemVolumeController
 
+    @Inject
+    lateinit var sessionCoordinator: AudioSessionCoordinator
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        setTheme(R.style.Theme_Horus_QuickPanel)
+        window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+        maxBoostController.refreshSystemState()
         systemVolumeController.refresh()
 
         setContent {
             HorusAudioTheme {
+                val maxBoostState by maxBoostController.state.collectAsStateWithLifecycle()
                 val boostState by boostEngine.state.collectAsStateWithLifecycle()
                 val volState by systemVolumeController.state.collectAsStateWithLifecycle()
+                val sessionSnap by sessionCoordinator.snapshot.collectAsStateWithLifecycle()
+
+                val horusPcmActive = sessionSnap.activeStream == HorusAudioStreamType.HORUS_MUSIC ||
+                    sessionSnap.activeStream == HorusAudioStreamType.HORUS_VIDEO ||
+                    maxBoostState.dspState == MaxBoostDspState.HORUS_DSP_ACTIVE
+
+                val displayStatus = HorusBoostStatusMapper.map(
+                    boostEnabled = maxBoostState.volumeBoostEnabled,
+                    requestedGainDb = MaxBoostMath.sliderPercentToGainDb(maxBoostState.volumeBoostPercent),
+                    horusPcmActive = horusPcmActive,
+                    effectStatus = boostState.activeStatus,
+                    hasActiveThirdPartySession = boostState.activeSessions.isNotEmpty(),
+                )
+
+                val sliderPercent = maxBoostState.volumeBoostPercent.coerceIn(0, 100)
+                val effectiveLabel = if (maxBoostState.volumeBoostEnabled) {
+                    "+${"%.1f".format(displayStatus.effectiveDb)} dB"
+                } else {
+                    "+0.0 dB"
+                }
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.45f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -99,7 +134,7 @@ class QuickPanelActivity : ComponentActivity() {
                             containerColor = Color(0xFF101B2D),
                             contentColor = Color(0xFFECE7DA),
                         ),
-                        border = BorderStroke(1.dp, Color(0xFFD8A93B).copy(alpha = 0.5f)),
+                        border = BorderStroke(1.dp, Color(0xFFD8A93B).copy(alpha = 0.55f)),
                     ) {
                         Column(modifier = Modifier.padding(20.dp)) {
                             Row(
@@ -143,14 +178,17 @@ class QuickPanelActivity : ComponentActivity() {
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "${boostState.requestedIntensity.percent}% (+${"%.1f".format(boostState.targetGainDb.db)} dB)",
+                                        text = "$sliderPercent% ($effectiveLabel)",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = Color(0xFFD8A93B),
                                         modifier = Modifier.padding(end = 8.dp),
                                     )
                                     Switch(
-                                        checked = boostState.masterEnabled,
-                                        onCheckedChange = { boostEngine.setMasterEnabled(it) },
+                                        checked = maxBoostState.volumeBoostEnabled,
+                                        onCheckedChange = { enabled ->
+                                            maxBoostController.setVolumeBoostEnabled(enabled)
+                                            boostEngine.setMasterEnabled(enabled)
+                                        },
                                         colors = SwitchDefaults.colors(
                                             checkedThumbColor = Color(0xFF0B0D10),
                                             checkedTrackColor = Color(0xFFD8A93B),
@@ -160,8 +198,12 @@ class QuickPanelActivity : ComponentActivity() {
                             }
 
                             Slider(
-                                value = boostState.requestedIntensity.percent.toFloat(),
-                                onValueChange = { boostEngine.setIntensity(it.toInt()) },
+                                value = sliderPercent.toFloat(),
+                                onValueChange = { value ->
+                                    val pct = value.toInt().coerceIn(0, 100)
+                                    maxBoostController.setVolumeBoostPercent(pct)
+                                    boostEngine.setIntensity(pct)
+                                },
                                 valueRange = 0f..100f,
                                 colors = SliderDefaults.colors(
                                     thumbColor = Color(0xFFD8A93B),
@@ -201,8 +243,14 @@ class QuickPanelActivity : ComponentActivity() {
                             Spacer(modifier = Modifier.height(8.dp))
 
                             Text(
-                                text = "${stringResource(R.string.quick_panel_status_prefix)}: ${boostState.activeStatus.name}",
+                                text = displayStatus.headlineAr,
                                 style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFECE7DA),
+                            )
+                            Text(
+                                text = "${displayStatus.headlineEn} — ${displayStatus.secondaryDetail}",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFA9A59A),
                             )
 

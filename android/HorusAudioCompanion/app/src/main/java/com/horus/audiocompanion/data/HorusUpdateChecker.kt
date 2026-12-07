@@ -49,6 +49,41 @@ object HorusUpdateChecker {
         return cand > cur
     }
 
+    fun parseResponse(
+        httpCode: Int,
+        body: String?,
+        currentVersion: String = BuildConfig.VERSION_NAME,
+    ): HorusUpdateResult {
+        if (httpCode == 404) {
+            return HorusUpdateResult(
+                updateAvailable = false,
+                latestTag = null,
+                releaseNotes = null,
+                htmlUrl = "https://github.com/abbasahmedpower/horus-audio-suite/releases",
+                statusMessage = "لا يوجد إصدار على GitHub بعد (الإصدار الحالي $currentVersion)",
+            )
+        }
+        if (httpCode !in 200..299 || body.isNullOrBlank()) {
+            return HorusUpdateResult(false, null, null, null, "تعذر الفحص (HTTP $httpCode)")
+        }
+        return runCatching {
+            val json = JSONObject(body)
+            val tag = json.optString("tag_name", "").takeIf { it.isNotBlank() }
+            val notes = json.optString("body", "").takeIf { it.isNotBlank() }
+            val url = json.optString("html_url", "").takeIf { it.isNotBlank() }
+            val newer = tag != null && isNewerVersion(currentVersion, tag)
+            HorusUpdateResult(
+                updateAvailable = newer,
+                latestTag = tag,
+                releaseNotes = notes,
+                htmlUrl = url,
+                statusMessage = if (newer) "تحديث متاح: $tag" else "أنت على أحدث إصدار ($currentVersion)",
+            )
+        }.getOrElse {
+            HorusUpdateResult(false, null, null, null, "تعذر الفحص — تحقق من الاتصال")
+        }
+    }
+
     suspend fun checkLatestRelease(currentVersion: String = BuildConfig.VERSION_NAME): HorusUpdateResult =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -59,24 +94,10 @@ object HorusUpdateChecker {
                     setRequestProperty("Accept", "application/vnd.github+json")
                 }
                 val code = conn.responseCode
-                if (code !in 200..299) {
-                    return@withContext HorusUpdateResult(false, null, null, null, "تعذر الفحص (HTTP $code)")
-                }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(body)
-                val tag = json.optString("tag_name", "").takeIf { it.isNotBlank() }
-                val notes = json.optString("body", "").takeIf { it.isNotBlank() }
-                val url = json.optString("html_url", "").takeIf { it.isNotBlank() }
-                val newer = tag != null && isNewerVersion(currentVersion, tag)
-                HorusUpdateResult(
-                    updateAvailable = newer,
-                    latestTag = tag,
-                    releaseNotes = notes,
-                    htmlUrl = url,
-                    statusMessage = if (newer) "تحديث متاح: $tag" else "أنت على أحدث إصدار ($currentVersion)",
-                )
+                val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else null
+                parseResponse(code, body, currentVersion)
             }.getOrElse {
-                HorusUpdateResult(false, null, null, null, "تعذر الفحص")
+                HorusUpdateResult(false, null, null, null, "تعذر الفحص — تحقق من الاتصال")
             }
         }
 }
