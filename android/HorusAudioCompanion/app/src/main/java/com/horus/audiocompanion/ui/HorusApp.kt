@@ -3,10 +3,13 @@ package com.horus.audiocompanion.ui
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -14,7 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.SessionBrainUiState
+import com.horus.audiocompanion.data.VideoPermissionState
 import com.horus.audiocompanion.media.iptv.HorusIptvScreen
+import com.horus.audiocompanion.media.video.MxGestureMath
 import com.horus.audiocompanion.viewmodel.DspViewModel
 import com.horus.audiocompanion.viewmodel.HorusViewModel
 import com.horus.audiocompanion.viewmodel.MultipointViewModel
@@ -41,12 +46,16 @@ fun HorusApp(
     onToggleBackgroundMonitoring: (Boolean) -> Unit,
     onRequestPermissions: () -> Unit,
     onRequestAudioPermission: () -> Unit,
+    onRequestVideoPermission: () -> Unit = {},
     onRequestMicPermission: () -> Unit,
     onOpenQuickBoost: () -> Unit,
     onOpenVideoPlayer: () -> Unit,
+    onPlayLocalVideo: (Uri) -> Unit = { _ -> onOpenVideoPlayer() },
     onPlayIptvStream: (Uri) -> Unit = { _ -> onOpenVideoPlayer() },
     onImportMusic: () -> Unit,
     onExportBenchmarkSaf: (String) -> Unit,
+    initialShowSettings: Boolean = false,
+    onSettingsDismissed: () -> Unit = {},
 ) {
     val dashState by horusVm.uiState.collectAsStateWithLifecycle()
     val authSnap by horusVm.authoritativeSnapshot.collectAsStateWithLifecycle()
@@ -60,7 +69,10 @@ fun HorusApp(
         playerVm.bindMusicAudioSessionListener(dspVm::bindActivePlayerSession)
     }
     val signalHistoryState = remember(dashState.signalHistory) { mutableStateOf(dashState.signalHistory) }
-    var showSettings by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(initialShowSettings) }
+    LaunchedEffect(initialShowSettings) {
+        if (initialShowSettings) showSettings = true
+    }
     var highGainResetCount by remember { mutableIntStateOf(0) }
     var updateCheckCount by remember { mutableIntStateOf(0) }
     val tabs = HorusSection.entries
@@ -86,7 +98,10 @@ fun HorusApp(
                 if (highGainResetCount > 0) append(" · High-gain confirmation reset (#$highGainResetCount)")
             },
             selectedDeviceAddress = dashState.selectedAddress,
-            onBack = { showSettings = false },
+            onBack = {
+                showSettings = false
+                onSettingsDismissed()
+            },
         )
         return
     }
@@ -190,14 +205,145 @@ fun HorusApp(
                         onSetPlaybackSpeed = playerVm::setPlaybackSpeed,
                         onSetSleepTimerMinutes = playerVm::setSleepTimerMinutes,
                     )
-                    HorusSection.VIDEO -> Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(stringResource(R.string.tab_video), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("HORUS Pro Video Player — SAF local videos, SRT/VTT/ASS subtitles, MX gestures, gesture lock, A/V sync (-500..+500 ms), and Path A DSP chain.")
-                            Button(onClick = onOpenVideoPlayer, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    HorusSection.VIDEO -> Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        when (libraryState.videoPermissionState) {
+                            VideoPermissionState.DENIED -> Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        "Video Library Access / صلاحية الفيديوهات",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        "Allow access to scan local videos on your device, or pick a single file via SAF.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Button(
+                                            onClick = onRequestVideoPermission,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text("Allow / سماح")
+                                        }
+                                        OutlinedButton(
+                                            onClick = onOpenVideoPlayer,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text("Open File")
+                                        }
+                                    }
+                                }
+                            }
+
+                            VideoPermissionState.PARTIAL_ACCESS -> Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "Partial Video Access / وصول جزئي",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            "Only selected videos are visible (${libraryState.videos.size}).",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                    FilledTonalButton(onClick = onRequestVideoPermission) {
+                                        Text("Select more")
+                                    }
+                                }
+                            }
+
+                            VideoPermissionState.FULL_ACCESS -> Unit
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = onOpenVideoPlayer,
+                                modifier = Modifier.weight(1f),
+                            ) {
                                 Icon(Icons.Default.Movie, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.tab_video))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Open Player")
+                            }
+                            if (libraryState.hasVideoPermission) {
+                                OutlinedButton(
+                                    onClick = playerVm::scanDeviceVideos,
+                                    enabled = !libraryState.isVideoScanning,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (libraryState.isVideoScanning) "Scanning..." else "Rescan (${libraryState.videos.size})")
+                                }
+                            }
+                        }
+
+                        if (libraryState.isVideoScanning) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+
+                        if (libraryState.hasVideoPermission) {
+                            if (libraryState.videos.isEmpty() && libraryState.hasScannedVideosOnce && !libraryState.isVideoScanning) {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        "No local videos found on device.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.padding(14.dp),
+                                    )
+                                }
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    items(libraryState.videos, key = { it.id }) { vid ->
+                                        Card(
+                                            onClick = { onPlayLocalVideo(Uri.parse(vid.uriString)) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(12.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(vid.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                                    Text(
+                                                        "${vid.folderName} • ${MxGestureMath.formatDurationMs(vid.durationMs)}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                    )
+                                                }
+                                                Icon(Icons.Default.PlayArrow, contentDescription = "Play ${vid.title}")
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

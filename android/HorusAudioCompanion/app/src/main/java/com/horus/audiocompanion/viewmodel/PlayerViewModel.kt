@@ -16,33 +16,16 @@ import com.horus.audiocompanion.audio.MusicPlayerUiState
 import com.horus.audiocompanion.audio.SoundProfile
 import com.horus.audiocompanion.data.AudioLibraryCategory
 import com.horus.audiocompanion.data.HorusPreferencesRepository
-import com.horus.audiocompanion.data.LocalAudioLibraryFilter
 import com.horus.audiocompanion.data.LocalAudioLibraryRepository
 import com.horus.audiocompanion.data.LocalAudioTrack
-import com.horus.audiocompanion.data.LocalVideoItem
 import com.horus.audiocompanion.data.MusicLibraryTab
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-
-data class LibraryUiState(
-    val tracks: List<LocalAudioTrack> = emptyList(),
-    val filteredTracks: List<LocalAudioTrack> = emptyList(),
-    val selectedCategory: AudioLibraryCategory = AudioLibraryCategory.ALL_AUDIO,
-    val selectedTab: MusicLibraryTab = MusicLibraryTab.TRACKS,
-    val videos: List<LocalVideoItem> = emptyList(),
-    val searchQuery: String = "",
-    val hasAudioPermission: Boolean = false,
-    val hasVideoPermission: Boolean = false,
-    val isScanning: Boolean = false,
-    val hasScannedOnce: Boolean = false,
-)
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
@@ -57,13 +40,11 @@ class PlayerViewModel @Inject constructor(
     val locatorState: StateFlow<AcousticLocatorUiState> = locator.state
     private var sleepTimerJob: Job? = null
 
-    private val _libraryState = MutableStateFlow(
-        LibraryUiState(
-            hasAudioPermission = libraryRepo.hasReadAudioPermission(),
-            hasVideoPermission = libraryRepo.hasAnyVideoPermission(),
-        ),
+    private val librarySync = LibrarySyncUseCase(
+        dataSource = libraryRepo,
+        scope = viewModelScope,
     )
-    val libraryState: StateFlow<LibraryUiState> = _libraryState.asStateFlow()
+    val libraryState: StateFlow<LibraryUiState> = librarySync.state
 
     init {
         sessionCoordinator.registerStopHandler(HorusAudioStreamType.HORUS_MUSIC) { musicPlayer.stop() }
@@ -75,12 +56,6 @@ class PlayerViewModel @Inject constructor(
             val savedBands = prefs.customEqBands.first() ?: HorusDspPreset.OPEN_FIT_BALANCED.bandsDb
             musicPlayer.restorePreferences(savedProfile, savedBands)
         }
-        if (libraryRepo.hasReadAudioPermission()) {
-            scanDeviceLibrary()
-        }
-        if (libraryRepo.hasAnyVideoPermission()) {
-            scanDeviceVideos()
-        }
     }
 
     fun onVideoPlaybackStarted() {
@@ -91,54 +66,19 @@ class PlayerViewModel @Inject constructor(
         sessionCoordinator.releaseSession(HorusAudioStreamType.HORUS_VIDEO, 0L)
     }
 
-    fun scanDeviceVideos() {
-        viewModelScope.launch {
-            val granted = libraryRepo.hasAnyVideoPermission()
-            _libraryState.value = _libraryState.value.copy(hasVideoPermission = granted)
-            if (!granted) return@launch
-            val foundVideos = libraryRepo.scanDeviceVideos()
-            _libraryState.value = _libraryState.value.copy(videos = foundVideos)
-        }
-    }
+    fun onAppResumed() = librarySync.onAppResumed()
 
-    fun refreshAudioPermissionAndScan() {
-        val granted = libraryRepo.hasReadAudioPermission()
-        _libraryState.value = _libraryState.value.copy(hasAudioPermission = granted)
-        if (granted) {
-            scanDeviceLibrary()
-        }
-    }
+    fun scanDeviceVideos() = librarySync.scanDeviceVideos()
 
-    fun scanDeviceLibrary() {
-        viewModelScope.launch {
-            val granted = libraryRepo.hasReadAudioPermission()
-            _libraryState.value = _libraryState.value.copy(hasAudioPermission = granted, isScanning = true)
-            if (!granted) {
-                _libraryState.value = _libraryState.value.copy(isScanning = false)
-                return@launch
-            }
-            val found = libraryRepo.scanDeviceLibrary()
-            val cur = _libraryState.value
-            _libraryState.value = cur.copy(
-                tracks = found,
-                filteredTracks = LocalAudioLibraryFilter.filterTracks(found, cur.searchQuery, cur.selectedCategory),
-                isScanning = false,
-                hasScannedOnce = true,
-            )
-        }
-    }
+    fun refreshVideoPermissionAndScan() = librarySync.refreshVideoPermissionAndScan()
 
-    fun selectAudioCategory(category: AudioLibraryCategory) {
-        val current = _libraryState.value
-        _libraryState.value = current.copy(
-            selectedCategory = category,
-            filteredTracks = LocalAudioLibraryFilter.filterTracks(current.tracks, current.searchQuery, category),
-        )
-    }
+    fun refreshAudioPermissionAndScan() = librarySync.refreshAudioPermissionAndScan()
 
-    fun selectLibraryTab(tab: MusicLibraryTab) {
-        _libraryState.value = _libraryState.value.copy(selectedTab = tab)
-    }
+    fun scanDeviceLibrary() = librarySync.scanDeviceLibrary()
+
+    fun selectAudioCategory(category: AudioLibraryCategory) = librarySync.selectAudioCategory(category)
+
+    fun selectLibraryTab(tab: MusicLibraryTab) = librarySync.selectLibraryTab(tab)
 
     fun bindMusicAudioSessionListener(onBound: (Int) -> Unit) {
         musicPlayer.onAudioSessionIdBound = onBound
@@ -169,17 +109,12 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun updateSearchQuery(query: String) {
-        val current = _libraryState.value
-        _libraryState.value = current.copy(
-            searchQuery = query,
-            filteredTracks = LocalAudioLibraryFilter.filterTracks(current.tracks, query, current.selectedCategory),
-        )
-    }
+    fun updateSearchQuery(query: String) = librarySync.updateSearchQuery(query)
 
     fun playLibraryTrack(track: LocalAudioTrack) {
         sessionCoordinator.acquireSession(HorusAudioStreamType.HORUS_MUSIC)
-        val visible = _libraryState.value.filteredTracks.ifEmpty { _libraryState.value.tracks }
+        val cur = libraryState.value
+        val visible = cur.filteredTracks.ifEmpty { cur.tracks }
         val items = visible.map { it.toMusicTrackItem() }
         val idx = visible.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         musicPlayer.setPlaylistAndPlay(items, idx)
@@ -248,6 +183,8 @@ class PlayerViewModel @Inject constructor(
     fun stopLocator() = locator.stop()
 
     override fun onCleared() {
+        sleepTimerJob?.cancel()
+        librarySync.close()
         musicPlayer.stop()
         locator.release()
         super.onCleared()

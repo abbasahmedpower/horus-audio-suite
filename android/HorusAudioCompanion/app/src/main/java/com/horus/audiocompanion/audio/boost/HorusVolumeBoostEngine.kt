@@ -201,7 +201,12 @@ class HorusVolumeBoostEngine(
         }
     }
 
-    fun onThirdPartySessionOpened(pkgName: String, rawSessionId: Int, nowMs: Long = System.currentTimeMillis()) {
+    fun onThirdPartySessionOpened(
+        pkgName: String,
+        rawSessionId: Int,
+        nowMs: Long = System.currentTimeMillis(),
+        onResult: ((ManagedSessionEntry) -> Unit)? = null,
+    ) {
         if (shutdown) return
         val pkg = AudioPackageIdentity(pkgName.trim())
         val sid = AudioSessionId(rawSessionId)
@@ -217,7 +222,9 @@ class HorusVolumeBoostEngine(
 
         controlExecutor.execute {
             if (registry.contains(pkg, sid)) {
-                // Idempotent duplicate open: update timestamp/gain in place without re-creating handle
+                // Idempotent duplicate open: report existing verified entry without re-creating handle
+                val existing = registry.snapshot().firstOrNull { it.packageIdentity == pkg && it.sessionId == sid }
+                if (existing != null) onResult?.invoke(existing)
                 return@execute
             }
 
@@ -278,6 +285,7 @@ class HorusVolumeBoostEngine(
                 activeStatus = status,
                 activeSessions = registry.snapshot(),
             )
+            onResult?.invoke(entry)
         }
     }
 

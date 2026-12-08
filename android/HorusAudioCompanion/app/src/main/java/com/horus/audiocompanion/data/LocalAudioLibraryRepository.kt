@@ -4,13 +4,36 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import com.horus.audiocompanion.audio.MusicTrackItem
 import com.horus.audiocompanion.media.iptv.HorusIptvParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.Closeable
+
+enum class VideoPermissionState {
+    DENIED,
+    PARTIAL_ACCESS,
+    FULL_ACCESS,
+}
+
+/**
+ * Repository contract separating Android MediaStore / permission checks from UseCase/ViewModel logic.
+ */
+interface MediaLibraryDataSource {
+    fun hasReadAudioPermission(): Boolean
+    fun getVideoPermissionState(): VideoPermissionState
+    fun hasAnyVideoPermission(): Boolean = getVideoPermissionState() != VideoPermissionState.DENIED
+    suspend fun scanDeviceLibrary(): List<LocalAudioTrack>
+    suspend fun scanDeviceVideos(): List<LocalVideoItem>
+    fun observeMediaChanges(onAudioChanged: () -> Unit, onVideoChanged: () -> Unit): Closeable
+}
 
 enum class AudioLibraryCategory {
     ALL_AUDIO,
@@ -103,27 +126,80 @@ object LocalAudioLibraryFilter {
     }
 }
 
-class LocalAudioLibraryRepository(private val context: Context) {
-    fun hasReadAudioPermission(): Boolean {
+class LocalAudioLibraryRepository(private val context: Context) : MediaLibraryDataSource {
+    override fun hasReadAudioPermission(): Boolean {
         val perm = LocalAudioLibraryFilter.requiredAudioPermission()
         return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun hasAnyVideoPermission(): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
-        ) {
-            return true
+    override fun getVideoPermissionState(): VideoPermissionState {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val fullGranted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_VIDEO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (fullGranted) return VideoPermissionState.FULL_ACCESS
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val partialGranted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (partialGranted) return VideoPermissionState.PARTIAL_ACCESS
+            }
+            return VideoPermissionState.DENIED
         }
-        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_VIDEO
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-        return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+
+        val legacyGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+        ) == PackageManager.PERMISSION_GRANTED
+        return if (legacyGranted) VideoPermissionState.FULL_ACCESS else VideoPermissionState.DENIED
     }
 
-    suspend fun scanDeviceLibrary(): List<LocalAudioTrack> = withContext(Dispatchers.IO) {
+    override fun hasAnyVideoPermission(): Boolean =
+        getVideoPermissionState() != VideoPermissionState.DENIED
+
+    override fun observeMediaChanges(
+        onAudioChanged: () -> Unit,
+        onVideoChanged: () -> Unit,
+    ): Closeable {
+        val handler = Handler(Looper.getMainLooper())
+        val audioObserver = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) = onAudioChanged()
+            override fun onChange(selfChange: Boolean, uri: Uri?) = onAudioChanged()
+        }
+        val videoObserver = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) = onVideoChanged()
+            override fun onChange(selfChange: Boolean, uri: Uri?) = onVideoChanged()
+        }
+        val resolver = context.contentResolver
+        val audioUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        }
+        val videoUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        }
+
+        val registered = runCatching {
+            resolver.registerContentObserver(audioUri, true, audioObserver)
+            resolver.registerContentObserver(videoUri, true, videoObserver)
+            true
+        }.getOrDefault(false)
+
+        return Closeable {
+            if (registered) {
+                runCatching { resolver.unregisterContentObserver(audioObserver) }
+                runCatching { resolver.unregisterContentObserver(videoObserver) }
+            }
+        }
+    }
+
+    override suspend fun scanDeviceLibrary(): List<LocalAudioTrack> = withContext(Dispatchers.IO) {
         if (!hasReadAudioPermission()) return@withContext emptyList()
 
         val tracks = mutableListOf<LocalAudioTrack>()
@@ -208,7 +284,7 @@ class LocalAudioLibraryRepository(private val context: Context) {
         tracks
     }
 
-    suspend fun scanDeviceVideos(): List<LocalVideoItem> = withContext(Dispatchers.IO) {
+    override suspend fun scanDeviceVideos(): List<LocalVideoItem> = withContext(Dispatchers.IO) {
         if (!hasAnyVideoPermission()) return@withContext emptyList()
         val videos = mutableListOf<LocalVideoItem>()
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

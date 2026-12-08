@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
 
     private var hasBluetoothPermissions by mutableStateOf(false)
     private var showQuickBoost by mutableStateOf(true)
+    private var openSettingsRequested by mutableStateOf(false)
     private var showVideoPlayer by mutableStateOf(false)
     private var selectedVideoUri by mutableStateOf<Uri?>(null)
     private var videoSubtitleCues by mutableStateOf<List<SubtitleCue>>(emptyList())
@@ -123,6 +124,12 @@ class MainActivity : ComponentActivity() {
         playerVm.refreshAudioPermissionAndScan()
     }
 
+    private val videoPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        playerVm.refreshVideoPermissionAndScan()
+    }
+
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
@@ -178,11 +185,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (intent?.getBooleanExtra(QuickPanelActivity.EXTRA_SKIP_QUICK_BOOST, false) == true) {
+    private fun handleNavigationIntent(incoming: Intent?) {
+        if (incoming == null) return
+        if (incoming.getBooleanExtra(QuickPanelActivity.EXTRA_SKIP_QUICK_BOOST, false)) {
             showQuickBoost = false
         }
+        when (incoming.getStringExtra(QuickPanelActivity.EXTRA_TARGET_TAB)) {
+            "settings" -> {
+                showQuickBoost = false
+                openSettingsRequested = true
+            }
+            "music" -> {
+                showQuickBoost = false
+                horusVm.selectTab(HorusSection.MUSIC.ordinal)
+            }
+            "video" -> {
+                showQuickBoost = false
+                horusVm.selectTab(HorusSection.VIDEO.ordinal)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNavigationIntent(intent)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleNavigationIntent(intent)
         hasBluetoothPermissions = checkBluetoothPermissionsGranted()
         if (hasBluetoothPermissions) multipointVm.refreshObservedLink(true)
 
@@ -191,6 +223,10 @@ class MainActivity : ComponentActivity() {
                 when (event) {
                     Lifecycle.Event.ON_START -> {
                         horusVm.onLifecycleStart(checkBluetoothPermissionsGranted())
+                        maxBoostVm.refreshSystemState()
+                    }
+                    Lifecycle.Event.ON_RESUME -> {
+                        playerVm.onAppResumed()
                         maxBoostVm.refreshSystemState()
                     }
                     Lifecycle.Event.ON_STOP -> horusVm.onLifecycleStop()
@@ -243,7 +279,7 @@ class MainActivity : ComponentActivity() {
                             showQuickBoost = false
                         },
                         onOpenSettings = {
-                            horusVm.selectTab(HorusSection.DEVICES.ordinal)
+                            openSettingsRequested = true
                             showQuickBoost = false
                         },
                         onToggleOverlay = { enable ->
@@ -272,6 +308,9 @@ class MainActivity : ComponentActivity() {
                         onRequestAudioPermission = {
                             audioPermissionLauncher.launch(LocalAudioLibraryFilter.requiredAudioPermission())
                         },
+                        onRequestVideoPermission = {
+                            videoPermissionLauncher.launch(LocalAudioLibraryFilter.requiredVideoPermissions())
+                        },
                         onRequestMicPermission = {
                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         },
@@ -280,11 +319,18 @@ class MainActivity : ComponentActivity() {
                             playerVm.onVideoPlaybackStarted()
                             showVideoPlayer = true
                         },
+                        onPlayLocalVideo = { uri ->
+                            selectedVideoUri = uri
+                            playerVm.onVideoPlaybackStarted()
+                            showVideoPlayer = true
+                        },
                         onPlayIptvStream = { streamUri ->
                             selectedVideoUri = streamUri
                             playerVm.onVideoPlaybackStarted()
                             showVideoPlayer = true
                         },
+                        initialShowSettings = openSettingsRequested,
+                        onSettingsDismissed = { openSettingsRequested = false },
                         onImportMusic = { safMusicLauncher.launch(arrayOf("audio/*")) },
                         onExportBenchmarkSaf = { json ->
                             pendingBenchmarkJson = json

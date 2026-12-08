@@ -11,6 +11,8 @@ import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
+import com.horus.audiocompanion.audio.boost.AudioEffectStatus
+import com.horus.audiocompanion.audio.boost.ManagedSessionEntry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,9 +25,11 @@ enum class SessionEffectTier {
 }
 
 enum class SessionEffectResult {
+    PENDING,
     APPLIED,
     REFUSED,
     UNSUPPORTED,
+    FAILED,
     CLOSED,
 }
 
@@ -95,6 +99,59 @@ class SessionBrainStateTracker {
 
     @Synchronized
     fun snapshot(): List<ExternalAppSessionStatus> = sessions.values.toList()
+
+    /**
+     * Maps a verified [ManagedSessionEntry] outcome from [HorusVolumeBoostEngine] into an honest
+     * [SessionEffectResult]. Never reports [SessionEffectResult.APPLIED] unless the effect was
+     * created, enabled, and verified (`AudioEffectStatus.ENABLED`).
+     */
+    fun mapVerifiedEngineOutcome(entry: ManagedSessionEntry): Pair<SessionEffectResult, String> = when (entry.status) {
+        AudioEffectStatus.ENABLED ->
+            SessionEffectResult.APPLIED to
+                "Verified ${entry.backend.name} active (+${"%.1f".format(entry.appliedGainDb)} dB)"
+        AudioEffectStatus.UNSUPPORTED ->
+            SessionEffectResult.UNSUPPORTED to "Unsupported{${entry.reason}}"
+        AudioEffectStatus.CONTROL_NOT_GRANTED ->
+            SessionEffectResult.REFUSED to "ControlLost{${entry.reason}}"
+        else ->
+            SessionEffectResult.FAILED to "Failed{${entry.status.name}: ${entry.reason}}"
+    }
+}
+
+/**
+ * Pure JVM-testable coordinator for truthful async third-party session attachment:
+ * 1) Records [SessionEffectResult.PENDING] immediately (never optimistic APPLIED).
+ * 2) Transitions to [SessionEffectResult.APPLIED] ONLY after create + enable + verify succeed;
+ *    otherwise transitions to [SessionEffectResult.FAILED] / [SessionEffectResult.UNSUPPORTED] / [SessionEffectResult.REFUSED].
+ */
+object HorusSessionAttachCoordinator {
+    fun openSessionAsync(
+        tracker: SessionBrainStateTracker,
+        boostEngine: com.horus.audiocompanion.audio.boost.HorusVolumeBoostEngine,
+        packageName: String,
+        sessionId: Int,
+        onStateUpdated: (List<ExternalAppSessionStatus>) -> Unit,
+    ) {
+        if (packageName.isBlank() || sessionId <= 0) return
+        val pendingList = tracker.onSessionOpened(
+            packageName = packageName,
+            audioSessionId = sessionId,
+            result = SessionEffectResult.PENDING,
+            reason = "Pending effect creation and verification on session $sessionId",
+        )
+        onStateUpdated(pendingList)
+
+        boostEngine.onThirdPartySessionOpened(packageName, sessionId) { entry ->
+            val (verifiedResult, verifiedReason) = tracker.mapVerifiedEngineOutcome(entry)
+            val updated = tracker.onSessionOpened(
+                packageName = packageName,
+                audioSessionId = sessionId,
+                result = verifiedResult,
+                reason = verifiedReason,
+            )
+            onStateUpdated(updated)
+        }
+    }
 }
 
 /**
@@ -163,11 +220,14 @@ class HorusSessionBrain(
     private fun handleOpenSession(pkg: String?, sessionId: Int) {
         if (pkg.isNullOrBlank() || sessionId <= 0) return
         if (boostEngine != null) {
-            boostEngine.onThirdPartySessionOpened(pkg, sessionId)
-            val gainDb = boostEngine.state.value.targetGainDb.db
-            val statusMsg = "Wired to HorusVolumeBoostEngine (${"%.1f".format(gainDb)} dB)"
-            _state.value = _state.value.copy(
-                externalSessions = tracker.onSessionOpened(pkg, sessionId, SessionEffectResult.APPLIED, statusMsg),
+            HorusSessionAttachCoordinator.openSessionAsync(
+                tracker = tracker,
+                boostEngine = boostEngine,
+                packageName = pkg,
+                sessionId = sessionId,
+                onStateUpdated = { updated ->
+                    _state.value = _state.value.copy(externalSessions = updated)
+                },
             )
             return
         }

@@ -344,17 +344,21 @@ fun PlayerScreen(
     var showSleepDialog by remember { mutableStateOf(false) }
     var selectedGroupFilter by remember { mutableStateOf<String?>(null) }
 
-    val artworkBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
-        initialValue = null,
-        key1 = currentTrack?.uriString,
-    ) {
+    var artworkBitmap by remember(currentTrack?.uriString) {
+        mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    }
+    LaunchedEffect(currentTrack?.uriString) {
         val uri = currentTrack?.uriString
-        value = if (uri == null) {
+        artworkBitmap = if (uri == null) {
             null
         } else {
             withContext(Dispatchers.IO) {
-                val bytes = HorusMusicPlayer.extractEmbeddedArtworkBytes(context, uri) ?: return@withContext null
-                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+                val bytes = HorusMusicPlayer.extractEmbeddedArtworkBytes(context, uri)
+                if (bytes == null) {
+                    null
+                } else {
+                    runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+                }
             }
         }
     }
