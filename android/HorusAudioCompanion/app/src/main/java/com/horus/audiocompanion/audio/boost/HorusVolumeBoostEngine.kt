@@ -148,6 +148,41 @@ class HorusVolumeBoostEngine(
         }
     }
 
+    fun setRequestedGainDb(gainDb: Float) {
+        if (shutdown) return
+        val safeDb = if (gainDb.isFinite()) gainDb.coerceIn(0.0f, HorusBoostPolicy.HARD_CEILING_DB) else 0.0f
+        controlExecutor.execute {
+            val cur = _state.value
+            val targetDb = TargetGainDb(safeDb)
+            val targetMb = HorusBoostPolicy.dbToMillibels(safeDb)
+            val pct = ((safeDb / HorusBoostPolicy.HARD_CEILING_DB) * 100.0f).toInt().coerceIn(0, 100)
+            _state.value = cur.copy(
+                requestedIntensity = RequestedBoostIntensity(pct),
+                targetGainDb = if (cur.masterEnabled) targetDb else TargetGainDb(0.0f),
+                targetGainMb = if (cur.masterEnabled) targetMb else TargetGainMillibels(0),
+            )
+            if (cur.masterEnabled) {
+                applyGainToHandlesLocked(targetDb, targetMb)
+            }
+        }
+    }
+
+    fun releaseAll() {
+        if (shutdown) return
+        controlExecutor.execute {
+            runCatching { globalHandle?.release() }
+            globalHandle = null
+            registry.releaseAll()
+            _state.value = _state.value.copy(
+                masterEnabled = false,
+                targetGainDb = TargetGainDb(0.0f),
+                targetGainMb = TargetGainMillibels(0),
+                activeStatus = AudioEffectStatus.RELEASED,
+                activeSessions = emptyList(),
+            )
+        }
+    }
+
     fun setIntensity(percent: Int) {
         if (shutdown) return
         val safeIntensity = RequestedBoostIntensity(percent.coerceIn(0, 100))

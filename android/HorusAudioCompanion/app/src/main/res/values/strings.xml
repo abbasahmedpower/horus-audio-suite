@@ -109,7 +109,7 @@
     <string name="overlay_toggle_desc">Optional floating slider over other apps (disabled by default).</string>
     <string name="overlay_grant_permission">Grant Overlay Permission</string>
     <string name="volume_boost_label">Volume Boost</string>
-    <string name="volume_boost_scope_tag">HORUS Player DSP (+12 dB max, -1 dBFS limiter)</string>
+    <string name="volume_boost_scope_tag">HORUS Player DSP (0..+64 dB request, -1.0 dBTP limiter)</string>
     <string name="dsp_state_active">Active: Processing HORUS Player audio with limiter protection.</string>
     <string name="dsp_state_ready_idle">Ready for HORUS Player. Not applied to external apps (Spotify, YouTube, browsers).</string>
     <string name="dsp_state_disabled">Volume Boost is OFF (0.0 dB).</string>
@@ -147,7 +147,8 @@
     <string name="devices_advanced_title">Advanced (Monitor, BLE, Multipoint, Diagnostics)</string>
     <string name="settings_title">Settings</string>
     <string name="feedback_btn">Send Feedback (abbasahmedower@gmail.com)</string>
-    <string name="share_app_btn">Share HORUS 8.1.0</string>
+    <string name="share_app_btn">Share HORUS 9.0.0</string>
+    <string name="tab_live">Live</string>
     <string name="check_updates_btn">Check GitHub Updates</string>
     <string name="about_github_btn">Open GitHub Repository</string>
 </resources>

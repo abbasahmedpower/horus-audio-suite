@@ -1,0 +1,45 @@
+name: horus-audio-suite
+arch: amd64
+platform: linux
+version: 9.0.0
+release: "1"
+section: sound
+priority: optional
+maintainer: "Eng. Abbas AboAlatta <abbasahmedower@gmail.com>"
+description: |
+  HORUS Audio Suite 9.0.0 — Cross-platform Audio Studio, Device Center, and Read-Only Engineering Lab.
+  Owner: CyberHorus Tech. Requires Python 3.10+ and python3-tk on target Linux distributions.
+vendor: CyberHorus Tech
+homepage: https://github.com/abbasahmedpower/horus-audio-suite
+license: MIT
+
+depends:
+  - python3
+
+contents:
+  - src: packaging/linux/horus-audio-suite
+    dst: /usr/bin/horus-audio-suite
+    file_info:
+      mode: 0755
+  - src: packaging/linux/horus-audio-suite.desktop
+    dst: /usr/share/applications/horus-audio-suite.desktop
+    file_info:
+      mode: 0644
+  - src: VERSION
+    dst: /usr/lib/horus-audio-suite/VERSION
+    file_info:
+      mode: 0644
+  - src: pyproject.toml
+    dst: /usr/lib/horus-audio-suite/pyproject.toml
+    file_info:
+      mode: 0644
+  - src: README.md
+    dst: /usr/lib/horus-audio-suite/README.md
+    file_info:
+      mode: 0644
+  - src: F:/Temp/horus_nfpm_stage/src
+    dst: /usr/lib/horus-audio-suite/src
+    type: tree
+  - src: F:/Temp/horus_nfpm_stage/devices
+    dst: /usr/lib/horus-audio-suite/devices
+    type: tree

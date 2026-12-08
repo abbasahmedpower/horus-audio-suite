@@ -48,15 +48,21 @@ class HorusVolumeBoostEngineTest {
         assertEquals(8.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(50), BoostPolicyTier.EXTENDED).db, 1e-5f)
         assertEquals(20.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.EXTENDED).db, 1e-5f)
         assertEquals(8.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(50), BoostPolicyTier.LAB).db, 1e-5f)
-        assertEquals(36.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.LAB).db, 1e-5f)
-        assertEquals(3600, HorusBoostPolicy.dbToMillibels(36.0f).millibels)
+        assertEquals(64.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.LAB).db, 1e-5f)
+        assertEquals(6400, HorusBoostPolicy.dbToMillibels(64.0f).millibels)
 
         assertNull(HorusBoostPolicy.validateGainDb(9.0f, BoostPolicyTier.DEFAULT_SAFE))
-        assertNull(HorusBoostPolicy.validateGainDb(37.0f, BoostPolicyTier.LAB))
+        assertNull(HorusBoostPolicy.validateGainDb(65.0f, BoostPolicyTier.LAB))
         assertNull(HorusBoostPolicy.validateGainDb(-1.0f, BoostPolicyTier.LAB))
         assertNull(HorusBoostPolicy.validateGainDb(Float.NaN, BoostPolicyTier.LAB))
 
-        // Decision A warning gate: 20.0 allowed without confirmation; 20.1 blocked until userConfirmedHighGain
+        // Warning tiers 20 / 36 / 48
+        assertNull(HorusBoostPolicy.requiredWarningTier(20.0f))
+        assertEquals(20, HorusBoostPolicy.requiredWarningTier(20.1f))
+        assertEquals(36, HorusBoostPolicy.requiredWarningTier(36.1f))
+        assertEquals(48, HorusBoostPolicy.requiredWarningTier(48.1f))
+
+        // Warning gate: 20.0 allowed without confirmation; 20.1 blocked until userConfirmedHighGain
         val at20 = HorusBoostPolicy.applyBoost(audioSessionId = 42, enabled = true, gainDb = 20.0f, userConfirmedHighGain = false)
         assertTrue(at20.enabled)
         assertFalse(at20.highBoostWarningShown)
@@ -67,18 +73,18 @@ class HorusVolumeBoostEngineTest {
         assertTrue(above20Unconfirmed.highBoostWarningShown)
         assertEquals(0, above20Unconfirmed.targetGainMb)
 
-        val above20Confirmed = HorusBoostPolicy.applyBoost(audioSessionId = 42, enabled = true, gainDb = 36.0f, userConfirmedHighGain = true)
+        val above20Confirmed = HorusBoostPolicy.applyBoost(audioSessionId = 42, enabled = true, gainDb = 64.0f, userConfirmedHighGain = true)
         assertTrue(above20Confirmed.enabled)
         assertFalse(above20Confirmed.highBoostWarningShown)
-        assertEquals(3600, above20Confirmed.targetGainMb)
+        assertEquals(6400, above20Confirmed.targetGainMb)
 
         // Session <= 0 must be rejected in applyBoost
         val invalidSession = HorusBoostPolicy.applyBoost(audioSessionId = 0, enabled = true, gainDb = 10.0f, userConfirmedHighGain = true)
         assertFalse(invalidSession.enabled)
 
-        // +36 dB full-scale sine through SoftwarePcmProcessor must stay <= -1.0 dBTP (0.89125)
+        // +64 dB full-scale sine (0 dBFS) through SoftwarePcmProcessor must stay <= -1.0 dBTP (0.89125)
         val dsp = com.horus.audiocompanion.audio.SoftwarePcmProcessor(sampleRate = 48000, limiterCeilingDb = -1.0f)
-        dsp.updateFilters(FloatArray(10) { 0f }, preampDb = 0f, digitalGainDb = 36.0f)
+        dsp.updateFilters(FloatArray(10) { 0f }, preampDb = 0f, digitalGainDb = 64.0f)
         val sine = FloatArray(2048) { idx ->
             kotlin.math.sin(2.0 * kotlin.math.PI * 440.0 * (idx / 2) / 48000.0).toFloat()
         }

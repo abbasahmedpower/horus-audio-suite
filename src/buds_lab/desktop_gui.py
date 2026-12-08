@@ -122,7 +122,7 @@ class HorusDesktopApp:
         mb_top.pack(fill="x")
         ttk.Checkbutton(
             mb_top,
-            text="Volume Boost (HORUS DSP +0..+12 dB, -1 dBFS limiter)",
+            text="Volume Boost Preview (Requested +0..+64 dB, -1.0 dBTP limiter; >+20 dB caution)",
             variable=self.maxboost_enabled_var,
             command=self._update_maxboost_state,
         ).pack(side="left")
@@ -153,10 +153,11 @@ class HorusDesktopApp:
 
     def _update_maxboost_state(self) -> None:
         pct = max(0, min(100, int(self.maxboost_percent_var.get())))
-        gain_db = (pct / 100.0) * 12.0 if self.maxboost_enabled_var.get() else 0.0
-        state_str = f"ACTIVE (+{gain_db:.1f} dB, {pct}%)" if self.maxboost_enabled_var.get() else "OFF (+0.0 dB)"
+        gain_db = (pct / 100.0) * 64.0 if self.maxboost_enabled_var.get() else 0.0
+        warn = " [HIGH-GAIN CAUTION >+20 dB]" if gain_db > 20.0 else ""
+        state_str = f"REQUESTED (+{gain_db:.1f} dB, {pct}%){warn}" if self.maxboost_enabled_var.get() else "OFF (+0.0 dB)"
         self.maxboost_status_var.set(
-            f"HORUS Preview DSP: {state_str} | System-wide Windows APO: NOT ACTIVE (export APO in Audio Studio)"
+            f"HORUS Preview DSP: {state_str} | Limiter: -1.0 dBTP | System-wide Windows APO: NOT ACTIVE (export APO in Audio Studio)"
         )
 
     def _build_devices(self) -> None:

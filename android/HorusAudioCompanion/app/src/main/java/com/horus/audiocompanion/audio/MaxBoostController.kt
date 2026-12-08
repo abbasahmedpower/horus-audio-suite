@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
  * Zero Android Context dependencies so every boundary can be unit-tested on JVM.
  */
 object MaxBoostMath {
-    const val MAX_GAIN_DB: Float = 36.0f
+    const val MAX_GAIN_DB: Float = 64.0f
     const val WARNING_GATE_DB: Float = 20.0f
     const val LIMITER_CEILING_DB: Float = -1.0f
 
@@ -82,7 +82,7 @@ data class MaxBoostUiState(
 )
 
 /**
- * Coordinates HORUS-owned SoftwarePcmProcessor Volume Boost (+0..+12 dB with -1 dBFS limiter)
+ * Coordinates HORUS-owned SoftwarePcmProcessor Volume Boost (+0..+64 dB request with -1.0 dBTP limiter)
  * and real Android AudioManager STREAM_MUSIC volume synchronization.
  *
  * Truthfulness boundary:

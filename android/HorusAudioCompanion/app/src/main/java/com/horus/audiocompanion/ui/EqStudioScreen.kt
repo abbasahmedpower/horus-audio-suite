@@ -76,8 +76,8 @@ fun EqStudioScreen(
                         )
                     }
                 }
-                Text("Digital Gain: +${(state.digitalGainDb * 10f).roundToInt() / 10f} dB (0..+12 dB)")
-                Slider(value = state.digitalGainDb, onValueChange = onSetDigitalGain, valueRange = 0f..12f)
+                Text("Digital Gain: +${(state.digitalGainDb * 10f).roundToInt() / 10f} dB (0..+64 dB, -1.0 dBTP limiter)")
+                Slider(value = state.digitalGainDb, onValueChange = onSetDigitalGain, valueRange = 0f..64f)
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text("Adaptive DSP Rules (Non-AI)")

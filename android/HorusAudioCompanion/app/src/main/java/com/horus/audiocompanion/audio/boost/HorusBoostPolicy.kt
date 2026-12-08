@@ -63,7 +63,7 @@ enum class AudioEffectCapability {
 enum class BoostPolicyTier(val maxGainDb: Float, val label: String) {
     DEFAULT_SAFE(6.0f, "Standard (0..+6 dB)"),
     EXTENDED(20.0f, "Extended (0..+20 dB)"),
-    LAB(36.0f, "Max (0..+36 dB)"),
+    LAB(64.0f, "Max (0..+64 dB)"),
 }
 
 data class BoostApplyState(
@@ -72,24 +72,38 @@ data class BoostApplyState(
     val requestedGainDb: Float,
     val targetGainMb: Int,
     val highBoostWarningShown: Boolean,
+    val requiredWarningTierDb: Int?,
     val message: String,
 )
 
 /**
- * Pure domain math & policy validation for HORUS Audio Suite 8.1.0.
- * Practical requested range: 0.0..+36.0 dB (0.1 dB steps); > +20.0 dB requires explicit user confirmation.
+ * Pure domain math & policy validation for HORUS Audio Suite 9.0.0.
+ * Request range: 0.0..+64.0 dB; warning tiers at 20 / 36 / 48 dB; true-peak limiter always -1.0 dBTP.
  */
 object HorusBoostPolicy {
-    const val HARD_CEILING_DB = 36.0f
+    const val HARD_CEILING_DB = 64.0f
     const val WARNING_GATE_DB = 20.0f
+    const val WARNING_TIER_1_DB = 20.0f
+    const val WARNING_TIER_2_DB = 36.0f
+    const val WARNING_TIER_3_DB = 48.0f
     const val LIMITER_CEILING_DBTP = -1.0f
     private const val KNEE_DB = 8.0f
+
+    fun requiredWarningTier(gainDb: Float): Int? {
+        if (!gainDb.isFinite() || gainDb <= WARNING_TIER_1_DB) return null
+        return when {
+            gainDb > WARNING_TIER_3_DB -> 48
+            gainDb > WARNING_TIER_2_DB -> 36
+            else -> 20
+        }
+    }
 
     fun applyBoost(
         audioSessionId: Int,
         enabled: Boolean,
         gainDb: Float,
         userConfirmedHighGain: Boolean,
+        confirmedUpToDb: Float = if (userConfirmedHighGain) HARD_CEILING_DB else WARNING_TIER_1_DB,
     ): BoostApplyState {
         val coercedDb = if (gainDb.isFinite()) gainDb.coerceIn(0.0f, HARD_CEILING_DB) else 0.0f
         if (audioSessionId <= 0) {
@@ -99,17 +113,21 @@ object HorusBoostPolicy {
                 requestedGainDb = coercedDb,
                 targetGainMb = 0,
                 highBoostWarningShown = false,
+                requiredWarningTierDb = null,
                 message = "No active audio session (start HORUS audio or video first).",
             )
         }
-        if (enabled && coercedDb > WARNING_GATE_DB && !userConfirmedHighGain) {
+        val tier = requiredWarningTier(coercedDb)
+        val effectiveConfirmed = if (userConfirmedHighGain) confirmedUpToDb.coerceAtLeast(WARNING_TIER_1_DB) else WARNING_TIER_1_DB
+        if (enabled && coercedDb > effectiveConfirmed) {
             return BoostApplyState(
                 audioSessionId = audioSessionId,
                 enabled = false,
                 requestedGainDb = coercedDb,
                 targetGainMb = 0,
                 highBoostWarningShown = true,
-                message = "High gain (> +20.0 dB) requires explicit hearing-safety confirmation.",
+                requiredWarningTierDb = tier,
+                message = "High gain (> +${tier ?: 20} dB) requires explicit hearing-safety confirmation.",
             )
         }
         val mb = (coercedDb * 100.0f).roundToInt()
@@ -120,6 +138,7 @@ object HorusBoostPolicy {
             requestedGainDb = coercedDb,
             targetGainMb = if (effectiveEnabled) mb else 0,
             highBoostWarningShown = false,
+            requiredWarningTierDb = tier,
             message = if (effectiveEnabled) "Applied +${"%.1f".format(coercedDb)} dB ($mb mB) to session $audioSessionId" else "Disabled",
         )
     }

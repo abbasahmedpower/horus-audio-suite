@@ -33,7 +33,7 @@ class HorusBoostStatusMapperTest {
         assertEquals(18.0f, pcmActive.effectiveDb, 1e-4f)
         assertTrue(pcmActive.headlineEn.contains("HORUS DSP Active"))
 
-        // 3. Active third-party session refused by OEM -> clear Arabic explanation
+        // 3. Active third-party session refused by OEM -> clear Arabic/English explanation
         val blocked = HorusBoostStatusMapper.map(
             boostEnabled = true,
             requestedGainDb = 10.0f,
@@ -42,7 +42,7 @@ class HorusBoostStatusMapperTest {
             hasActiveThirdPartySession = true,
         )
         assertEquals(BoostPrimaryPath.BLOCKED, blocked.primaryPath)
-        assertTrue(blocked.secondaryDetail.contains("AudioEffect"))
+        assertEquals("System refused AudioEffect", blocked.headlineEn)
         assertFalse(blocked.headlineEn == "UNSUPPORTED")
 
         // 4. Boost OFF -> always +0.0 dB effective

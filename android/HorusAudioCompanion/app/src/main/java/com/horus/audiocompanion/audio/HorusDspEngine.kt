@@ -91,7 +91,7 @@ object HorusDspMath {
     const val PLATFORM_LIMITER_THRESHOLD_DB = -1.0f
     const val LIMITER_ATTACK_MS = 5.0f
     const val LIMITER_RELEASE_MS = 120.0f
-    const val MAX_CONFIGURABLE_GAIN_DB = 36.0f
+    const val MAX_CONFIGURABLE_GAIN_DB = 64.0f
     const val MIN_EQ_BAND_DB = -24.0f
     const val MAX_EQ_BAND_DB = 24.0f
 

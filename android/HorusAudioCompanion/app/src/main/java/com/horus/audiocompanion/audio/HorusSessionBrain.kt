@@ -217,7 +217,7 @@ class HorusSessionBrain(
     }
 
     fun applyGainToTier2Sessions(gainDb: Float) {
-        val gainMb = (gainDb.coerceIn(0f, 36f) * 100f).toInt()
+        val gainMb = (gainDb.coerceIn(0f, 64f) * 100f).toInt()
         attachedEnhancers.values.forEach { enh ->
             runCatching {
                 enh.setTargetGain(gainMb)

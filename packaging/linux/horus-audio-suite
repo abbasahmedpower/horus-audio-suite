@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+set -eu
+export PYTHONPATH="/usr/lib/horus-audio-suite/src${PYTHONPATH:+:$PYTHONPATH}"
+exec python3 -m buds_lab.desktop_gui "$@"

@@ -1,0 +1,9 @@
+flowchart TD
+    UI["HORUS UI (Android Compose / Desktop Tk)"] --> ORCH["Engineering Orchestrator & Session Coordinator"]
+    ORCH --> GATE["Central Safety Gate (READ_ONLY default)"]
+    GATE --> AUDIO["Audio Studio / Path A PCM (-1.0 dBTP) & Path B Session Effect"]
+    GATE --> BLE["Bluetooth Protocol Engine (Read-Only BLE / Fast Pair 0xFE2C)"]
+    GATE --> FW["Firmware Analysis Engine (Streaming SHA-256 / Entropy / Ghidra Read-Only)"]
+    GATE --> TOUCH["Touch & Gesture Forensics (Observable HID/AVRCP/Debug Events)"]
+    GATE --> AI["Evidence-First Local Diagnostic Engine (Facts vs Hypotheses)"]
+    GATE --> VDEV["Virtual Device / Virtual Firmware Simulator (SIMULATED provenance)"]

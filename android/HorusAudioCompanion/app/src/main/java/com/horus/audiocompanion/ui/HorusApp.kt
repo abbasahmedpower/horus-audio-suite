@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.SessionBrainUiState
+import com.horus.audiocompanion.media.iptv.HorusIptvScreen
 import com.horus.audiocompanion.viewmodel.DspViewModel
 import com.horus.audiocompanion.viewmodel.HorusViewModel
 import com.horus.audiocompanion.viewmodel.MultipointViewModel
@@ -23,6 +24,7 @@ enum class HorusSection(val labelRes: Int) {
     STUDIO(R.string.tab_studio),
     MUSIC(R.string.tab_music),
     VIDEO(R.string.tab_video),
+    LIVE(R.string.tab_live),
     DEVICES(R.string.tab_devices),
 }
 
@@ -53,6 +55,7 @@ fun HorusApp(
     val locatorState by playerVm.locatorState.collectAsStateWithLifecycle()
     val signalHistoryState = remember(dashState.signalHistory) { mutableStateOf(dashState.signalHistory) }
     var showSettings by remember { mutableStateOf(false) }
+    var highGainResetCount by remember { mutableIntStateOf(0) }
     val tabs = HorusSection.entries
     val selectedIndex = dashState.selectedTab.coerceIn(0, tabs.lastIndex)
 
@@ -65,9 +68,16 @@ fun HorusApp(
                 onToggleBackgroundMonitoring(it)
             },
             onToggleCrashReporting = horusVm::setOptInCrashReporting,
-            onResetHighGainConfirmation = {},
+            onResetHighGainConfirmation = {
+                highGainResetCount += 1
+                playerVm.resetEqToFlat()
+            },
             onCheckUpdates = {},
-            updateStatusText = "Channel: stable (GitHub Releases)",
+            updateStatusText = if (highGainResetCount > 0) {
+                "Channel: stable (GitHub Releases) · High-gain confirmation reset (#$highGainResetCount)"
+            } else {
+                "Channel: stable (GitHub Releases)"
+            },
             onBack = { showSettings = false },
         )
         return
@@ -103,6 +113,7 @@ fun HorusApp(
                         HorusSection.STUDIO -> Icons.Default.Equalizer
                         HorusSection.MUSIC -> Icons.Default.MusicNote
                         HorusSection.VIDEO -> Icons.Default.Movie
+                        HorusSection.LIVE -> Icons.Default.LiveTv
                         HorusSection.DEVICES -> Icons.Default.Headphones
                     }
                     NavigationBarItem(
@@ -170,7 +181,7 @@ fun HorusApp(
                     HorusSection.VIDEO -> Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(stringResource(R.string.tab_video), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("HORUS Pro Video Player — SAF local videos, SRT/VTT/ASS subtitles, gestures, A/V sync (-500..+500 ms), and Studio DSP chain.")
+                            Text("HORUS Pro Video Player — SAF local videos, SRT/VTT/ASS subtitles, MX gestures, gesture lock, A/V sync (-500..+500 ms), and Path A DSP chain.")
                             Button(onClick = onOpenVideoPlayer, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                                 Icon(Icons.Default.Movie, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
@@ -178,6 +189,9 @@ fun HorusApp(
                             }
                         }
                     }
+                    HorusSection.LIVE -> HorusIptvScreen(
+                        onPlayStreamUri = { _ -> onOpenVideoPlayer() },
+                    )
                     HorusSection.DEVICES -> {
                         var showAdvanced by remember { mutableStateOf(false) }
                         var devTab by remember { mutableIntStateOf(0) }

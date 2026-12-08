@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=HORUS Audio Suite
+GenericName=Audio & Bluetooth Engineering Lab
+Comment=Evidence-first Audio Studio, Device Center, and Engineering Lab by CyberHorus Tech
+Exec=/usr/bin/horus-audio-suite
+Terminal=false
+Categories=AudioVideo;Audio;Utility;
+Keywords=HORUS;Bluetooth;Audio;DSP;EQ;

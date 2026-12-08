@@ -197,9 +197,10 @@ fun HorusSettingsScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("About", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("HORUS Audio Suite ${BuildConfig.VERSION_NAME}")
+                    Text("HORUS Audio Suite ${BuildConfig.VERSION_NAME} (versionCode ${BuildConfig.VERSION_CODE})")
                     Text("Owner: Eng/Abbas AboAlatta — CyberHorus Tech")
-                    Text("BLE policy: Read-only · Limiter: Always ON (-1.0 dBTP) · ENC is software noise reduction, not hardware ANC.")
+                    Text("Path A: HORUS PCM DSP (0..+64 dB request, -1.0 dBTP limiter always ON). Path B: External AudioEffect is OEM-dependent and not guaranteed for every app (Spotify/YouTube).")
+                    Text("BLE policy: Read-only · ENC is software noise reduction, not hardware ANC · No default IPTV playlists.")
                     OutlinedButton(
                         onClick = {
                             val uri = Uri.parse("https://github.com/abbasahmedpower/horus-audio-suite.git")

@@ -35,7 +35,7 @@ class TestDesktopGui(unittest.TestCase):
                 app.maxboost_enabled_var.set(True)
                 app.maxboost_percent_var.set(50)
                 app._update_maxboost_state()
-                self.assertIn("ACTIVE (+6.0 dB, 50%)", app.maxboost_status_var.get())
+                self.assertIn("REQUESTED (+32.0 dB, 50%)", app.maxboost_status_var.get())
                 self.assertIn("System-wide Windows APO: NOT ACTIVE", app.maxboost_status_var.get())
 
                 app.lang_ar.set(True)

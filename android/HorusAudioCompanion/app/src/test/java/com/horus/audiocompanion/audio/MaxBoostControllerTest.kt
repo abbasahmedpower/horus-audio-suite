@@ -9,9 +9,9 @@ class MaxBoostControllerTest {
     fun sliderPercentToGainDb_mapsBoundsAccurately() {
         assertEquals(0.0f, MaxBoostMath.sliderPercentToGainDb(-10), 1e-5f)
         assertEquals(0.0f, MaxBoostMath.sliderPercentToGainDb(0), 1e-5f)
-        assertEquals(18.0f, MaxBoostMath.sliderPercentToGainDb(50), 1e-5f)
-        assertEquals(36.0f, MaxBoostMath.sliderPercentToGainDb(100), 1e-5f)
-        assertEquals(36.0f, MaxBoostMath.sliderPercentToGainDb(250), 1e-5f)
+        assertEquals(32.0f, MaxBoostMath.sliderPercentToGainDb(50), 1e-5f)
+        assertEquals(64.0f, MaxBoostMath.sliderPercentToGainDb(100), 1e-5f)
+        assertEquals(64.0f, MaxBoostMath.sliderPercentToGainDb(250), 1e-5f)
     }
 
     @Test

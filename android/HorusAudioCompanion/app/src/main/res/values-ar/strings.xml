@@ -109,7 +109,7 @@
     <string name="overlay_toggle_desc">شريط تحكم عائم اختياري فوق التطبيقات (معطل افتراضياً).</string>
     <string name="overlay_grant_permission">منح إذن الظهور فوق التطبيقات</string>
     <string name="volume_boost_label">تعزيز الصوت</string>
-    <string name="volume_boost_scope_tag">معالج مشغل حورس (حد أقصى +12 dB ومحدد -1 dBFS)</string>
+    <string name="volume_boost_scope_tag">معالج مشغل حورس (طلب 0..+64 dB مع محدد -1.0 dBTP)</string>
     <string name="dsp_state_active">نشط: يعالج صوت مشغل حورس مع حماية المحدد.</string>
     <string name="dsp_state_ready_idle">جاهز لمشغل حورس. لا يُطبق على التطبيقات الخارجية (مثل Spotify وYouTube).</string>
     <string name="dsp_state_disabled">تعزيز الصوت متوقف (0.0 dB).</string>
@@ -147,7 +147,8 @@
     <string name="devices_advanced_title">خيارات متقدمة (المراقبة، BLE، تعدد النقاط، التشخيص)</string>
     <string name="settings_title">الإعدادات</string>
     <string name="feedback_btn">إرسال ملاحظات (abbasahmedower@gmail.com)</string>
-    <string name="share_app_btn">مشاركة حورس 8.1.0</string>
+    <string name="share_app_btn">مشاركة حورس 9.0.0</string>
+    <string name="tab_live">مباشر</string>
     <string name="check_updates_btn">فحص التحديثات من GitHub</string>
     <string name="about_github_btn">فتح مستودع GitHub</string>
 </resources>

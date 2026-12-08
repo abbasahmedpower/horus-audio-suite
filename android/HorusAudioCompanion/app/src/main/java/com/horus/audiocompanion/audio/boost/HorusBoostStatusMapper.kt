@@ -3,6 +3,7 @@ package com.horus.audiocompanion.audio.boost
 enum class BoostPrimaryPath {
     HORUS_PCM,
     SESSION_EFFECT,
+    GLOBAL_PROBE,
     IDLE,
     BLOCKED,
 }
@@ -17,8 +18,8 @@ data class BoostDisplayStatus(
 )
 
 /**
- * Fix 2: Never show bare raw enum names like "UNSUPPORTED" to the user.
- * Always produces honest dual-path Arabic/English status strings.
+ * HORUS 9.0.0 Status Mapper:
+ * Implements the exact required EN/AR status mapping and NEVER returns a bare UNSUPPORTED token.
  */
 object HorusBoostStatusMapper {
     fun map(
@@ -27,16 +28,17 @@ object HorusBoostStatusMapper {
         horusPcmActive: Boolean,
         effectStatus: AudioEffectStatus,
         hasActiveThirdPartySession: Boolean,
+        globalProbeActive: Boolean = false,
     ): BoostDisplayStatus {
-        val safeReq = if (requestedGainDb.isFinite()) requestedGainDb.coerceAtLeast(0f) else 0f
+        val safeReq = if (requestedGainDb.isFinite()) requestedGainDb.coerceIn(0f, HorusBoostPolicy.HARD_CEILING_DB) else 0f
         if (!boostEnabled) {
             return BoostDisplayStatus(
                 primaryPath = BoostPrimaryPath.IDLE,
                 requestedDb = safeReq,
                 effectiveDb = 0.0f,
-                headlineAr = "التعزيز متوقف (+0.0 dB فعلي)",
-                headlineEn = "Boost OFF (+0.0 dB effective)",
-                secondaryDetail = "جاهز لمشغل حورس عند التشغيل",
+                headlineAr = "جاهز لمشغّل حورس",
+                headlineEn = "Ready for HORUS Player",
+                secondaryDetail = "لا يُطبَّق على التطبيقات الخارجية — +0.0 dB فعلي",
             )
         }
 
@@ -47,7 +49,7 @@ object HorusBoostStatusMapper {
                 effectiveDb = safeReq,
                 headlineAr = "محرك حورس نشط (+${"%.1f".format(safeReq)} dB)",
                 headlineEn = "HORUS DSP Active (+${"%.1f".format(safeReq)} dB)",
-                secondaryDetail = "معالجة PCM حقيقية مع محدد -1.0 dBTP",
+                secondaryDetail = "المسار A (PCM) نشط مع محدد -1.0 dBTP",
             )
         }
 
@@ -56,9 +58,20 @@ object HorusBoostStatusMapper {
                 primaryPath = BoostPrimaryPath.SESSION_EFFECT,
                 requestedDb = safeReq,
                 effectiveDb = safeReq,
-                headlineAr = "تأثير الجلسة نشط (+${"%.1f".format(safeReq)} dB)",
-                headlineEn = "Session effect ON (+${"%.1f".format(safeReq)} dB)",
-                secondaryDetail = "تم ربط AudioEffect بتطبيق خارجي",
+                headlineAr = "تعزيز جلسة خارجية يعمل",
+                headlineEn = "External session boost on",
+                secondaryDetail = "تم ربط AudioEffect بجلسة تطبيق خارجي (+${"%.1f".format(safeReq)} dB)",
+            )
+        }
+
+        if (globalProbeActive && effectStatus == AudioEffectStatus.ENABLED) {
+            return BoostDisplayStatus(
+                primaryPath = BoostPrimaryPath.GLOBAL_PROBE,
+                requestedDb = safeReq,
+                effectiveDb = safeReq,
+                headlineAr = "مسبار المزج العام نشط (يعتمد على الجهاز)",
+                headlineEn = "Global mix probe active (OEM-dependent)",
+                secondaryDetail = "نتيجة الجلسة 0 تعتمد على الشركة المصنعة للهاتف",
             )
         }
 
@@ -69,9 +82,9 @@ object HorusBoostStatusMapper {
                 primaryPath = BoostPrimaryPath.BLOCKED,
                 requestedDb = safeReq,
                 effectiveDb = 0.0f,
-                headlineAr = "غير مطبق على التطبيق الخارجي",
-                headlineEn = "Not applied to external app",
-                secondaryDetail = "النظام رفض AudioEffect على هذه الجلسة؛ شغّل الموسيقى أو الفيديو داخل حورس",
+                headlineAr = "النظام رفض تأثير الصوت",
+                headlineEn = "System refused AudioEffect",
+                secondaryDetail = "لا يُطبَّق على التطبيقات الخارجية (Spotify, YouTube, …)؛ شغّل داخل حورس للمسار A",
             )
         }
 
@@ -79,9 +92,9 @@ object HorusBoostStatusMapper {
             primaryPath = BoostPrimaryPath.IDLE,
             requestedDb = safeReq,
             effectiveDb = 0.0f,
-            headlineAr = "في انتظار جلسة صوت (+0.0 dB فعلي)",
-            headlineEn = "Waiting for audio session",
-            secondaryDetail = "شغّل موسيقى داخل حورس أو تطبيق يدعم جلسة الصوت",
+            headlineAr = "بانتظار جلسة صوت خارجية",
+            headlineEn = "Waiting for external audio session",
+            secondaryDetail = "جاهز لمشغّل حورس — لا يُطبَّق على التطبيقات الخارجية بدون جلسة مدعومة",
         )
     }
 }
