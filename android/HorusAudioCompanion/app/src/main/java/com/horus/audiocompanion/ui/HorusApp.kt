@@ -196,6 +196,10 @@ fun HorusApp(
                         var showAdvanced by remember { mutableStateOf(false) }
                         var devTab by remember { mutableIntStateOf(0) }
                         Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HorusNoiseControlCard(
+                                hardwareAncSupported = false,
+                                hardwareTransparencySupported = false,
+                            )
                             FindMyBudsScreen(
                                 locatorState = locatorState,
                                 onSelectMode = playerVm::selectLocatorMode,

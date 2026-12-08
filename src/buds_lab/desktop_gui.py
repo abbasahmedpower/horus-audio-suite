@@ -28,6 +28,14 @@ from buds_lab.audio.aether_spatial import (
 )
 from buds_lab.audio.dsp_engine import BiquadFilter, compute_safe_preamp
 from buds_lab.core.device_sdk import DeviceAdapterRegistry
+from buds_lab.engineering_lab import (
+    OperationClass,
+    OperationRequest,
+    SafetyGate,
+    VirtualDeviceModel,
+    analyze_touch_events,
+    triage_firmware_file,
+)
 from buds_lab.monitoring.battery_monitor import FastPairParseStatus, decode_fast_pair
 from buds_lab.monitoring.case_battery import BatteryComponent, parse_fast_pair_to_canonical
 
@@ -99,6 +107,7 @@ class HorusDesktopApp:
         self.tab_audio = ttk.Frame(self.nb, padding=12)
         self.tab_spatial = ttk.Frame(self.nb, padding=12)
         self.tab_diag = ttk.Frame(self.nb, padding=12)
+        self.tab_lab = ttk.Frame(self.nb, padding=12)
         self.tab_settings = ttk.Frame(self.nb, padding=12)
 
         self.nb.add(self.tab_home, text="Home")
@@ -106,6 +115,7 @@ class HorusDesktopApp:
         self.nb.add(self.tab_audio, text="Audio Studio")
         self.nb.add(self.tab_spatial, text="Spatial (AETHER)")
         self.nb.add(self.tab_diag, text="Diagnostics")
+        self.nb.add(self.tab_lab, text="Engineering Lab")
         self.nb.add(self.tab_settings, text="Settings")
 
         self._build_home()
@@ -113,6 +123,7 @@ class HorusDesktopApp:
         self._build_audio()
         self._build_spatial()
         self._build_diag()
+        self._build_lab()
         self._build_settings()
 
     def _build_home(self) -> None:
@@ -267,8 +278,8 @@ class HorusDesktopApp:
         ).pack(anchor="w", pady=12)
 
     def _apply_theme(self) -> None:
-        bg = "#0E1117" if self.dark_mode.get() else "#F5F7FA"
-        fg = "#F3F6FC" if self.dark_mode.get() else "#111827"
+        bg = "#0F1117" if self.dark_mode.get() else "#F7F5F0"
+        fg = "#E8EAF0" if self.dark_mode.get() else "#1D2029"
         self.root.configure(bg=bg)
         style = ttk.Style()
         style.theme_use("clam")
@@ -279,12 +290,55 @@ class HorusDesktopApp:
     def _apply_language(self) -> None:
         if self.lang_ar.get():
             self.title_lbl.configure(text="حورس للصوتيات | HORUS")
-            for i, name in enumerate(["الرئيسية", "الأجهزة", "استوديو الصوت", "الصوت المحيطي", "التشخيص", "الإعدادات"]):
+            for i, name in enumerate(["الرئيسية", "الأجهزة", "استوديو الصوت", "الصوت المحيطي", "التشخيص", "المعمل الهندسي", "الإعدادات"]):
                 self.nb.tab(i, text=name)
         else:
             self.title_lbl.configure(text="HORUS Audio Suite")
-            for i, name in enumerate(["Home", "Device Center", "Audio Studio", "Spatial (AETHER)", "Diagnostics", "Settings"]):
+            for i, name in enumerate(["Home", "Device Center", "Audio Studio", "Spatial (AETHER)", "Diagnostics", "Engineering Lab", "Settings"]):
                 self.nb.tab(i, text=name)
+
+    def _build_lab(self) -> None:
+        self.safety_gate = SafetyGate()
+        ttk.Label(
+            self.tab_lab,
+            text="HORUS Engineering Workshop — Read-Only Safe Mode (DESTRUCTIVE_OR_FIRMWARE_WRITE disabled by default)",
+            font=("Segoe UI", 10, "bold"),
+        ).pack(anchor="w", pady=(0, 8))
+        row = ttk.Frame(self.tab_lab)
+        row.pack(fill="x", pady=(0, 8))
+        ttk.Button(row, text="Load Virtual Device (SIMULATED)", command=self._run_virtual_device).pack(side="left", padx=(0, 8))
+        ttk.Button(row, text="Triage Firmware File (Read-Only)", command=self._run_firmware_triage).pack(side="left", padx=(0, 8))
+        ttk.Button(row, text="Run Sample Touch Forensics", command=self._run_sample_touch_forensics).pack(side="left")
+        self.lab_output = tk.Text(self.tab_lab, height=16)
+        self.lab_output.pack(fill="both", expand=True)
+        self._run_virtual_device()
+
+    def _run_virtual_device(self) -> None:
+        decision = self.safety_gate.evaluate(
+            OperationRequest("lab_sim", OperationClass.SIMULATION, "SIM-GENERIC-01", "virtual_model")
+        )
+        snap = VirtualDeviceModel().snapshot()
+        self.lab_output.delete("1.0", "end")
+        self.lab_output.insert("1.0", json.dumps({"safety_gate": decision.reason, "virtual_device": snap.__dict__}, indent=2))
+
+    def _run_firmware_triage(self) -> None:
+        path = filedialog.askopenfilename(title="Select authorized firmware binary (read-only triage)")
+        if not path:
+            return
+        try:
+            rep = triage_firmware_file(path)
+            self.lab_output.delete("1.0", "end")
+            self.lab_output.insert("1.0", json.dumps(rep.__dict__, indent=2))
+        except Exception as exc:
+            messagebox.showerror("HORUS Firmware Triage", str(exc))
+
+    def _run_sample_touch_forensics(self) -> None:
+        findings = analyze_touch_events([
+            {"t": 1.0, "kind": "down", "track_id": 1, "x": 40, "y": 40},
+            {"t": 3.4, "kind": "move", "track_id": 1, "x": 40, "y": 40},
+        ])
+        self.lab_output.delete("1.0", "end")
+        self.lab_output.insert("1.0", json.dumps({"provenance": "SIMULATED_SAMPLE", "findings": [f.__dict__ for f in findings]}, indent=2))
 
     def _apply_preset(self) -> None:
         vals = PRESETS.get(self.preset_var.get(), [0.0] * 10)

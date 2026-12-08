@@ -41,6 +41,8 @@ class TestDesktopGui(unittest.TestCase):
                 app.lang_ar.set(True)
                 app._apply_language()
                 self.assertEqual(app.nb.tab(0, "text"), "الرئيسية")
+                self.assertEqual(app.nb.tab(5, "text"), "المعمل الهندسي")
+                self.assertIn("SIMULATED", app.lab_output.get("1.0", "end"))
 
                 app.dark_mode.set(False)
                 app._apply_theme()
