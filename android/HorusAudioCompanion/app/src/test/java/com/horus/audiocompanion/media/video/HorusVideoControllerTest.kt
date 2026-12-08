@@ -62,4 +62,17 @@ class HorusVideoControllerTest {
         assertNull(SrtVttSubtitleParser.findActiveCue(cues, 3000L, delayMs = 1500L))
         assertEquals("مرحبا بكم في حورس", SrtVttSubtitleParser.findActiveCue(cues, 4000L, delayMs = 1500L))
     }
+
+    @Test
+    fun aspectCycleSubtitleOffsetClampAndSeekHudFormat() {
+        assertEquals(VideoAspectMode.FILL, VideoAspectMode.FIT.next())
+        assertEquals(VideoAspectMode.ZOOM, VideoAspectMode.FILL.next())
+        assertEquals(VideoAspectMode.RATIO_16_9, VideoAspectMode.ZOOM.next())
+        assertEquals(VideoAspectMode.FIT, VideoAspectMode.RATIO_16_9.next())
+
+        assertEquals(-10_000L, MxGestureMath.clampSubtitleOffsetMs(-25_000L))
+        assertEquals(10_000L, MxGestureMath.clampSubtitleOffsetMs(25_000L))
+        assertEquals("01:25", MxGestureMath.formatDurationMs(85_000L))
+        assertEquals("+15s  →  01:25", MxGestureMath.formatSeekHud(70_000L, 85_000L))
+    }
 }

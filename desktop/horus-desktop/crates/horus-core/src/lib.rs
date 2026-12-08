@@ -5,6 +5,10 @@
 //! Strictly Host-Side Virtual Firmware & Passive 0xFE2C Telemetry.
 //! Never writes to earbud NVRAM or sends undocumented GATT commands.
 
+pub mod gt911_diagnostics;
+pub mod horus_iptv;
+pub mod rust_dsp_bridge;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BatterySlot {
     pub raw_byte: u8,

@@ -212,6 +212,10 @@ class MainActivity : ComponentActivity() {
                         onSystemVolumeChange = maxBoostVm::setSystemSoundPercent,
                         onPickVideo = { safVideoLauncher.launch(arrayOf("video/*")) },
                         onPickSubtitle = { safSubtitleLauncher.launch(arrayOf("*/*")) },
+                        onSelectStreamUri = { streamUri ->
+                            selectedVideoUri = streamUri
+                        },
+                        onAudioSessionBound = dspVm::bindActivePlayerSession,
                         onBack = {
                             playerVm.onVideoPlaybackClosed()
                             showVideoPlayer = false
@@ -273,6 +277,11 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenQuickBoost = { showQuickBoost = true },
                         onOpenVideoPlayer = {
+                            playerVm.onVideoPlaybackStarted()
+                            showVideoPlayer = true
+                        },
+                        onPlayIptvStream = { streamUri ->
+                            selectedVideoUri = streamUri
                             playerVm.onVideoPlaybackStarted()
                             showVideoPlayer = true
                         },

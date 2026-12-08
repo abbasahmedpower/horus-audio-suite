@@ -51,6 +51,10 @@ data class MusicPlayerUiState(
     val durationMs: Long = 0L,
     val repeatEnabled: Boolean = false,
     val shuffleEnabled: Boolean = false,
+    val playbackSpeed: Float = 1.0f,
+    val sleepTimerRemainingSec: Int = 0,
+    val activeAudioSessionId: Int = 0,
+    val limiterGainReductionDb: Float = 0.0f,
     val activeProfile: SoundProfile = SoundProfile.BALANCED,
     val abCompareOriginal: Boolean = false,
     val fullChainDryBypass: Boolean = false,
@@ -146,6 +150,7 @@ class HorusMusicPlayer(
     private val ioExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "HorusMusicMetadataIO").apply { isDaemon = true }
     }
+    @Volatile var onAudioSessionIdBound: ((Int) -> Unit)? = null
     @Volatile private var activeCancelFlag: AtomicBoolean? = null
     @Volatile private var activeTrack: AudioTrack? = null
     @Volatile private var paused = false
@@ -299,6 +304,50 @@ class HorusMusicPlayer(
         applyActiveDsp()
     }
 
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val cur = _state.value
+        val list = cur.playlist.toMutableList()
+        if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) return
+        val moved = list.removeAt(fromIndex)
+        list.add(toIndex, moved)
+        val newCurrent = when {
+            cur.currentIndex == fromIndex -> toIndex
+            fromIndex < cur.currentIndex && toIndex >= cur.currentIndex -> cur.currentIndex - 1
+            fromIndex > cur.currentIndex && toIndex <= cur.currentIndex -> cur.currentIndex + 1
+            else -> cur.currentIndex
+        }
+        _state.value = cur.copy(playlist = list, currentIndex = newCurrent)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.takeIf { it.isFinite() }?.coerceIn(0.5f, 2.0f) ?: 1.0f
+        _state.value = _state.value.copy(playbackSpeed = clamped)
+        activeTrack?.let { tr ->
+            runCatching {
+                tr.playbackParams = tr.playbackParams.setSpeed(clamped)
+            }
+        }
+    }
+
+    fun updateSleepTimerRemaining(seconds: Int) {
+        _state.value = _state.value.copy(sleepTimerRemainingSec = seconds.coerceAtLeast(0))
+    }
+
+    companion object {
+        const val MAX_ARTWORK_BYTES = 4 * 1024 * 1024
+
+        fun extractEmbeddedArtworkBytes(context: Context, uriString: String): ByteArray? = runCatching {
+            val mmr = MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(context, Uri.parse(uriString))
+                val pic = mmr.embeddedPicture
+                if (pic != null && pic.size in 1..MAX_ARTWORK_BYTES) pic else null
+            } finally {
+                runCatching { mmr.release() }
+            }
+        }.getOrNull()
+    }
+
     private fun applyActiveDsp() {
         val s = _state.value
         val boostDb = if (s.maxBoostEnabled && !s.fullChainDryBypass) MaxBoostMath.sliderPercentToGainDb(s.maxBoostPercent) else 0.0f
@@ -441,7 +490,7 @@ class HorusMusicPlayer(
             AudioFormat.CHANNEL_OUT_STEREO,
             AudioFormat.ENCODING_PCM_FLOAT,
         )
-        return AudioTrack.Builder()
+        val built = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -458,6 +507,16 @@ class HorusMusicPlayer(
             .setBufferSizeInBytes(max(minBuf, 8192 * 4))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
+        val sid = built.audioSessionId
+        if (sid > 0) {
+            _state.value = _state.value.copy(activeAudioSessionId = sid)
+            onAudioSessionIdBound?.invoke(sid)
+        }
+        val targetSpeed = _state.value.playbackSpeed
+        if (targetSpeed != 1.0f) {
+            runCatching { built.playbackParams = built.playbackParams.setSpeed(targetSpeed) }
+        }
+        return built
     }
 
     private fun startWorker(trackItem: MusicTrackItem) {
@@ -654,13 +713,16 @@ class HorusMusicPlayer(
 
                             val sSnap = _state.value
                             val eqBypass = sSnap.abCompareOriginal || sSnap.activeProfile.isBypass
-                            processor.processStereoInterleavedRange(
+                            val meterSnap = processor.processStereoInterleavedRange(
                                 floatScratch,
                                 stereoFloats,
                                 bypass = sSnap.fullChainDryBypass,
                                 eqBypass = eqBypass,
                                 safetyLimiterEnabled = true,
                             )
+                            if (meterSnap.gainReductionDb != sSnap.limiterGainReductionDb) {
+                                _state.value = _state.value.copy(limiterGainReductionDb = meterSnap.gainReductionDb)
+                            }
                             if (!cancelFlag.get() && !paused) {
                                 val currentTrack = track
                                 if (currentTrack != null) {

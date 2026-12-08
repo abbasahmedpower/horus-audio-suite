@@ -42,6 +42,9 @@ fun EqStudioScreen(
     onConfirmHighGain: () -> Unit,
     onDismissWarning: () -> Unit,
     onExportBenchmarkSaf: () -> Unit,
+    onResetEq: () -> Unit = {
+        HorusDspMath.BAND_FREQUENCIES_HZ.indices.forEach { idx -> onUpdateBand(idx, 0f) }
+    },
 ) {
     val haptic = LocalHapticFeedback.current
     if (state.showHighGainWarning) {
@@ -96,14 +99,30 @@ fun EqStudioScreen(
                     OutlinedButton(onClick = onExportBenchmarkSaf) { Text(stringResource(R.string.eq_export_btn)) }
                 }
                 Text(
-                    "Session ${state.metering.audioSessionId} | Out: ${"%.1f".format(state.metering.outputPeakDbfs)} dBFS | GR: ${"%.2f".format(state.metering.gainReductionDb)} dB",
+                    "Requested Gain: +${"%.1f".format(state.digitalGainDb)} dB | " +
+                        "Actual Applied: ${"%+.1f".format(state.appliedConfig.appliedInputGainDb)} dB | " +
+                        "Limiter Reduction: -${"%.2f".format(state.metering.gainReductionDb)} dB",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "Session ${state.metering.audioSessionId} | Out Peak: ${"%.1f".format(state.metering.outputPeakDbfs)} dBFS (Ceiling -1.0 dBTP)",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
 
         Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("10-Band Parametric EQ", style = MaterialTheme.typography.titleSmall)
+                    OutlinedButton(onClick = onResetEq) {
+                        Text("Reset 0 dB")
+                    }
+                }
                 HorusDspMath.BAND_FREQUENCIES_HZ.forEachIndexed { idx, hz ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text("${hz.toInt()}Hz", modifier = Modifier.width(56.dp), style = MaterialTheme.typography.labelSmall)

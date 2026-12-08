@@ -18,10 +18,15 @@ data class AudioSessionSnapshot(
     val activeStream: HorusAudioStreamType = HorusAudioStreamType.NONE,
     val sessionGeneration: Long = 0L,
     val configuredBoostPercent: Int = 0,
+    val requestedGainDb: Float = 0.0f,
     val effectiveDigitalGainDb: Float = 0.0f,
+    val limiterReductionDb: Float = 0.0f,
     val dspScopeLabel: String = "Idle — No active HORUS stream",
     val externalAppDspLabel: String = "External apps: UNAVAILABLE (Android OS boundary; OEM/system integration required)",
 )
+
+/** Unified 4-in-1 module coordinator alias (audio_studio, device_center, video_player, music_player). */
+typealias HorusSessionCoordinator = AudioSessionCoordinator
 
 /**
  * Single authoritative session coordinator preventing Music, Video, Find My Buds,
@@ -37,6 +42,29 @@ class AudioSessionCoordinator {
     @Synchronized
     fun registerStopHandler(type: HorusAudioStreamType, onStop: () -> Unit) {
         stopHandlers[type] = onStop
+    }
+
+    @Synchronized
+    fun unregisterStopHandler(type: HorusAudioStreamType) {
+        stopHandlers.remove(type)
+    }
+
+    /**
+     * Deterministic lifecycle teardown: stops every registered stream handler and resets state.
+     */
+    @Synchronized
+    fun stopAllSessions() {
+        val handlers = stopHandlers.values.toList()
+        for (handler in handlers) {
+            runCatching { handler.invoke() }
+        }
+        _snapshot.value = _snapshot.value.copy(
+            activeStream = HorusAudioStreamType.NONE,
+            requestedGainDb = 0.0f,
+            effectiveDigitalGainDb = 0.0f,
+            limiterReductionDb = 0.0f,
+            dspScopeLabel = "Idle — No active HORUS stream",
+        )
     }
 
     @Synchronized
@@ -75,10 +103,17 @@ class AudioSessionCoordinator {
     }
 
     @Synchronized
-    fun updateGainTelemetry(configuredPercent: Int, effectiveGainDb: Float) {
+    fun updateGainTelemetry(
+        configuredPercent: Int,
+        effectiveGainDb: Float,
+        requestedGainDb: Float = effectiveGainDb,
+        limiterReductionDb: Float = 0.0f,
+    ) {
         _snapshot.value = _snapshot.value.copy(
             configuredBoostPercent = configuredPercent.coerceIn(0, 100),
+            requestedGainDb = if (requestedGainDb.isFinite()) requestedGainDb else 0.0f,
             effectiveDigitalGainDb = if (effectiveGainDb.isFinite()) effectiveGainDb else 0.0f,
+            limiterReductionDb = if (limiterReductionDb.isFinite()) limiterReductionDb.coerceAtLeast(0.0f) else 0.0f,
         )
     }
 }

@@ -20,7 +20,7 @@ fn main() {
     let hfp = detect_hfp_hijack(true, false, true);
     println!("[HFP Guard] Hijacked={} ({})", hfp.hijacked, hfp.reason);
 
-    let mut gate = NoiseGate { threshold: 0.02 };
+    let mut gate = NoiseGate::new(0.02);
     let mut frame = [0.005_f32; 16];
     let rms = gate.process_frame(&mut frame);
     println!("[NoiseGate] Backend={} | Input RMS={:.4}", gate.backend_name(), rms);

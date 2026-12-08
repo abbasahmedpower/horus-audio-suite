@@ -32,11 +32,20 @@ fun MultipointScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AssistChip(onClick = {}, label = { Text("Phone (${state.currentCallSource})") })
+                    AssistChip(
+                        onClick = { onRefreshLink(hasConnectPermission) },
+                        label = { Text("Phone (${state.currentCallSource})") },
+                    )
                     Text("↔", fontWeight = FontWeight.Bold)
-                    AssistChip(onClick = {}, label = { Text(state.connectedEarbuds) })
+                    AssistChip(
+                        onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } },
+                        label = { Text(state.connectedEarbuds) },
+                    )
                     Text("↔", fontWeight = FontWeight.Bold)
-                    AssistChip(onClick = {}, label = { Text("PC (${state.nativeMultipointStatus.name})") })
+                    AssistChip(
+                        onClick = { onRefreshLink(hasConnectPermission) },
+                        label = { Text("PC (${state.nativeMultipointStatus.name})") },
+                    )
                 }
                 Text("Profile: ${state.selectedProfile.name} | Mode: ${state.mode.name}", style = MaterialTheme.typography.bodySmall)
                 Text("Active Profiles: ${state.activeProfiles.joinToString("+").ifEmpty { "None" }} | Route: ${state.currentAudioRoute}", style = MaterialTheme.typography.bodySmall)

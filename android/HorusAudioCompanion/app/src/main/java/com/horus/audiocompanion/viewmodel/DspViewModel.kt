@@ -143,6 +143,19 @@ class DspViewModel @Inject constructor(
         }
     }
 
+    /** Binds an active Media3 video/IPTV player audioSessionId to the HORUS DSP engine. */
+    fun bindActivePlayerSession(audioSessionId: Int) {
+        if (audioSessionId > 0) {
+            dspEngine.setAudioSessionId(audioSessionId)
+        }
+    }
+
+    /** Instant flat reset of all 10 EQ bands to 0.0 dB. */
+    fun resetEqToZero() {
+        savedStateHandle[KEY_BANDS] = FloatArray(HorusDspMath.BAND_FREQUENCIES_HZ.size) { 0.0f }
+        pushToAudioEngine()
+    }
+
     fun setDigitalGain(gainDb: Float) {
         savedStateHandle[KEY_GAIN] = HorusDspMath.clampDigitalGainDb(gainDb)
         pushToAudioEngine()

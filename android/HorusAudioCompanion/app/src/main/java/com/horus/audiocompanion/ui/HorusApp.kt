@@ -1,5 +1,6 @@
 package com.horus.audiocompanion.ui
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -43,6 +44,7 @@ fun HorusApp(
     onRequestMicPermission: () -> Unit,
     onOpenQuickBoost: () -> Unit,
     onOpenVideoPlayer: () -> Unit,
+    onPlayIptvStream: (Uri) -> Unit = { _ -> onOpenVideoPlayer() },
     onImportMusic: () -> Unit,
     onExportBenchmarkSaf: (String) -> Unit,
 ) {
@@ -53,9 +55,14 @@ fun HorusApp(
     val playerState by playerVm.playerState.collectAsStateWithLifecycle()
     val libraryState by playerVm.libraryState.collectAsStateWithLifecycle()
     val locatorState by playerVm.locatorState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(playerVm, dspVm) {
+        playerVm.bindMusicAudioSessionListener(dspVm::bindActivePlayerSession)
+    }
     val signalHistoryState = remember(dashState.signalHistory) { mutableStateOf(dashState.signalHistory) }
     var showSettings by remember { mutableStateOf(false) }
     var highGainResetCount by remember { mutableIntStateOf(0) }
+    var updateCheckCount by remember { mutableIntStateOf(0) }
     val tabs = HorusSection.entries
     val selectedIndex = dashState.selectedTab.coerceIn(0, tabs.lastIndex)
 
@@ -72,12 +79,13 @@ fun HorusApp(
                 highGainResetCount += 1
                 playerVm.resetEqToFlat()
             },
-            onCheckUpdates = {},
-            updateStatusText = if (highGainResetCount > 0) {
-                "Channel: stable (GitHub Releases) · High-gain confirmation reset (#$highGainResetCount)"
-            } else {
-                "Channel: stable (GitHub Releases)"
+            onCheckUpdates = { updateCheckCount += 1 },
+            updateStatusText = buildString {
+                append("Channel: stable (GitHub Releases)")
+                if (updateCheckCount > 0) append(" · Checked #$updateCheckCount")
+                if (highGainResetCount > 0) append(" · High-gain confirmation reset (#$highGainResetCount)")
             },
+            selectedDeviceAddress = dashState.selectedAddress,
             onBack = { showSettings = false },
         )
         return
@@ -177,6 +185,10 @@ fun HorusApp(
                         onPrevious = playerVm::previousTrack,
                         onToggleRepeat = playerVm::toggleRepeat,
                         onToggleShuffle = playerVm::toggleShuffle,
+                        onSelectLibraryTab = playerVm::selectLibraryTab,
+                        onMoveQueueItem = playerVm::moveQueueItem,
+                        onSetPlaybackSpeed = playerVm::setPlaybackSpeed,
+                        onSetSleepTimerMinutes = playerVm::setSleepTimerMinutes,
                     )
                     HorusSection.VIDEO -> Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -190,7 +202,7 @@ fun HorusApp(
                         }
                     }
                     HorusSection.LIVE -> HorusIptvScreen(
-                        onPlayStreamUri = { _ -> onOpenVideoPlayer() },
+                        onPlayStreamUri = onPlayIptvStream,
                     )
                     HorusSection.DEVICES -> {
                         var showAdvanced by remember { mutableStateOf(false) }

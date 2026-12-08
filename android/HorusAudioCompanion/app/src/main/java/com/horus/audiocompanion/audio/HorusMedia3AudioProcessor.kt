@@ -22,6 +22,7 @@ class HorusMedia3AudioProcessor(
     @Volatile var eqBypass: Boolean = false
     @Volatile var fullDryBypass: Boolean = false
     @Volatile var safetyLimiterEnabled: Boolean = true
+    @Volatile var latestMetering: PcmMeteringSnapshot = PcmMeteringSnapshot()
 
     private var scratchFloats = FloatArray(4096)
 
@@ -100,7 +101,7 @@ class HorusMedia3AudioProcessor(
             }
         }
 
-        pcmProcessor.processStereoInterleavedRange(
+        latestMetering = pcmProcessor.processStereoInterleavedRange(
             buffer = scratchFloats,
             length = stereoSamples,
             bypass = fullDryBypass,

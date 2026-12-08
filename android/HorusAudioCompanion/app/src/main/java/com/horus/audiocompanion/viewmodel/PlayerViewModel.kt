@@ -20,7 +20,10 @@ import com.horus.audiocompanion.data.LocalAudioLibraryFilter
 import com.horus.audiocompanion.data.LocalAudioLibraryRepository
 import com.horus.audiocompanion.data.LocalAudioTrack
 import com.horus.audiocompanion.data.LocalVideoItem
+import com.horus.audiocompanion.data.MusicLibraryTab
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +35,7 @@ data class LibraryUiState(
     val tracks: List<LocalAudioTrack> = emptyList(),
     val filteredTracks: List<LocalAudioTrack> = emptyList(),
     val selectedCategory: AudioLibraryCategory = AudioLibraryCategory.ALL_AUDIO,
+    val selectedTab: MusicLibraryTab = MusicLibraryTab.TRACKS,
     val videos: List<LocalVideoItem> = emptyList(),
     val searchQuery: String = "",
     val hasAudioPermission: Boolean = false,
@@ -51,6 +55,7 @@ class PlayerViewModel @Inject constructor(
 ) : ViewModel() {
     val playerState: StateFlow<MusicPlayerUiState> = musicPlayer.state
     val locatorState: StateFlow<AcousticLocatorUiState> = locator.state
+    private var sleepTimerJob: Job? = null
 
     private val _libraryState = MutableStateFlow(
         LibraryUiState(
@@ -129,6 +134,39 @@ class PlayerViewModel @Inject constructor(
             selectedCategory = category,
             filteredTracks = LocalAudioLibraryFilter.filterTracks(current.tracks, current.searchQuery, category),
         )
+    }
+
+    fun selectLibraryTab(tab: MusicLibraryTab) {
+        _libraryState.value = _libraryState.value.copy(selectedTab = tab)
+    }
+
+    fun bindMusicAudioSessionListener(onBound: (Int) -> Unit) {
+        musicPlayer.onAudioSessionIdBound = onBound
+        val existing = musicPlayer.state.value.activeAudioSessionId
+        if (existing > 0) onBound(existing)
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) = musicPlayer.moveQueueItem(fromIndex, toIndex)
+
+    fun setPlaybackSpeed(speed: Float) = musicPlayer.setPlaybackSpeed(speed)
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (minutes <= 0) {
+            musicPlayer.updateSleepTimerRemaining(0)
+            return
+        }
+        val totalSec = minutes * 60
+        musicPlayer.updateSleepTimerRemaining(totalSec)
+        sleepTimerJob = viewModelScope.launch {
+            for (rem in totalSec downTo 1) {
+                musicPlayer.updateSleepTimerRemaining(rem)
+                delay(1000L)
+            }
+            musicPlayer.updateSleepTimerRemaining(0)
+            musicPlayer.pause()
+        }
     }
 
     fun updateSearchQuery(query: String) {

@@ -14,11 +14,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.Closeable
 import kotlin.math.roundToInt
 
 enum class FindToneMode {
@@ -96,7 +98,7 @@ object FindBudsVolumePolicy {
 class FindBudsManager(
     private val context: Context,
     private val sessionCoordinator: AudioSessionCoordinator,
-) {
+) : Closeable {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -267,5 +269,15 @@ class FindBudsManager(
             sessionGen = 0L
             _state.value = _state.value.copy(active = false, remainingSeconds = 0)
         }
+    }
+
+    /**
+     * Deterministic lifecycle teardown: stops audio/ringtone, restores volumes,
+     * unregisters coordinator hook, and cancels the internal coroutine scope.
+     */
+    override fun close() {
+        stopFinding()
+        sessionCoordinator.unregisterStopHandler(HorusAudioStreamType.FIND_MY_BUDS)
+        scope.cancel()
     }
 }

@@ -9,6 +9,29 @@ enum class VideoDecoderPreference(val label: String) {
     SW("SW (Software Fallback)"),
 }
 
+enum class VideoAspectMode(val label: String) {
+    FIT("Fit"),
+    FILL("Fill"),
+    ZOOM("Zoom"),
+    RATIO_16_9("16:9"),
+    ;
+
+    fun next(): VideoAspectMode = when (this) {
+        FIT -> FILL
+        FILL -> ZOOM
+        ZOOM -> RATIO_16_9
+        RATIO_16_9 -> FIT
+    }
+}
+
+data class MediaTrackOption(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val label: String,
+    val language: String? = null,
+    val selected: Boolean = false,
+)
+
 data class SubtitleCue(
     val startMs: Long,
     val endMs: Long,
@@ -42,6 +65,31 @@ object DeviceCodecInspector {
 }
 
 object MxGestureMath {
+    const val SUBTITLE_OFFSET_MIN_MS = -10_000L
+    const val SUBTITLE_OFFSET_MAX_MS = 10_000L
+    val PLAYBACK_SPEED_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+
+    fun clampSubtitleOffsetMs(offsetMs: Long): Long =
+        offsetMs.coerceIn(SUBTITLE_OFFSET_MIN_MS, SUBTITLE_OFFSET_MAX_MS)
+
+    fun formatDurationMs(ms: Long): String {
+        val totalSec = (ms.coerceAtLeast(0L) / 1000L)
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return if (hours > 0L) {
+            "%d:%02d:%02d".format(hours, mins, secs)
+        } else {
+            "%02d:%02d".format(mins, secs)
+        }
+    }
+
+    fun formatSeekHud(startMs: Long, targetMs: Long): String {
+        val deltaSec = (targetMs - startMs) / 1000L
+        val sign = if (deltaSec >= 0L) "+" else "-"
+        return "$sign${kotlin.math.abs(deltaSec)}s  →  ${formatDurationMs(targetMs)}"
+    }
+
     fun computeSeekPositionMs(
         startPositionMs: Long,
         dragDeltaPx: Float,

@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,23 +55,19 @@ fun HorusIptvScreen(
     onPlayStreamUri: (Uri) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val repoState by HorusIptvRepository.state.collectAsState()
     var playlistUrl by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
     var favoritesOnly by remember { mutableStateOf(false) }
-    var channels by remember { mutableStateOf<List<HorusIptvChannel>>(emptyList()) }
-    var favoriteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var isLoading by remember { mutableStateOf(false) }
     var parsedCount by remember { mutableIntStateOf(0) }
     var statusMessage by remember { mutableStateOf("أدخل رابط قائمة M3U/M3U8 الخاصة بك — لا توجد قنوات افتراضية.") }
     var loadJob by remember { mutableStateOf<Job?>(null) }
 
-    val categories = remember(channels) {
-        listOf("All") + channels.map { it.groupTitle }.distinct().sorted()
-    }
-    val enriched = remember(channels, favoriteIds) {
-        channels.map { it.copy(isFavorite = it.id in favoriteIds) }
-    }
+    val channels = repoState.channels
+    val categories = remember(channels) { repoState.categories }
+    val enriched = remember(channels, repoState.favoriteIds) { repoState.enrichedChannels }
     val visible = remember(enriched, selectedCategory, searchQuery, favoritesOnly) {
         HorusIptvParser.filterChannels(enriched, selectedCategory, searchQuery, favoritesOnly)
     }
@@ -114,7 +111,7 @@ fun HorusIptvScreen(
                                 }
                                 isLoading = false
                                 res.onSuccess { list ->
-                                    channels = list
+                                    HorusIptvRepository.setChannels(list)
                                     selectedCategory = "All"
                                     statusMessage = "Loaded ${list.size} channels."
                                 }.onFailure { err ->
@@ -184,14 +181,17 @@ fun HorusIptvScreen(
                             }
                             Row {
                                 IconButton(onClick = {
-                                    favoriteIds = if (ch.id in favoriteIds) favoriteIds - ch.id else favoriteIds + ch.id
+                                    HorusIptvRepository.toggleFavorite(ch.id)
                                 }) {
                                     Icon(
                                         if (ch.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                         contentDescription = "Favorite",
                                     )
                                 }
-                                IconButton(onClick = { onPlayStreamUri(Uri.parse(ch.streamUrl)) }) {
+                                IconButton(onClick = {
+                                    HorusIptvRepository.selectActiveChannel(ch)
+                                    onPlayStreamUri(Uri.parse(ch.streamUrl))
+                                }) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = "Play ${ch.name}")
                                 }
                             }

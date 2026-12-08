@@ -54,6 +54,7 @@ fun HorusSettingsScreen(
     onResetHighGainConfirmation: () -> Unit,
     onCheckUpdates: () -> Unit,
     updateStatusText: String,
+    selectedDeviceAddress: String? = null,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -158,6 +159,9 @@ fun HorusSettingsScreen(
                                 appendLine("App: HORUS Audio Suite ${BuildConfig.VERSION_NAME}")
                                 appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
                                 appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+                                if (includeAddressInFeedback && !selectedDeviceAddress.isNullOrBlank()) {
+                                    appendLine("Selected Bluetooth Address (user opt-in): $selectedDeviceAddress")
+                                }
                             }
                             val intent = Intent(Intent.ACTION_SENDTO).apply {
                                 data = Uri.parse("mailto:abbasahmedower@gmail.com")
@@ -203,7 +207,7 @@ fun HorusSettingsScreen(
                     Text("BLE policy: Read-only · ENC is software noise reduction, not hardware ANC · No default IPTV playlists.")
                     OutlinedButton(
                         onClick = {
-                            val uri = Uri.parse("https://github.com/abbasahmedpower/horus-audio-suite.git")
+                            val uri = Uri.parse("https://github.com/abbasahmedpower/horus-audio-suite")
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                         },
                         modifier = Modifier.fillMaxWidth(),

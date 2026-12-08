@@ -1,15 +1,26 @@
 package com.horus.audiocompanion.ui
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -19,8 +30,13 @@ import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
 import com.horus.audiocompanion.bluetooth.HorusConnectionState
 import com.horus.audiocompanion.bluetooth.IdentityConfidence
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
+import com.horus.audiocompanion.data.LocalAudioLibraryFilter
 import com.horus.audiocompanion.data.LocalAudioTrack
+import com.horus.audiocompanion.data.MusicLibraryTab
+import com.horus.audiocompanion.ui.components.HorusGainHeadroomGauge
 import com.horus.audiocompanion.viewmodel.LibraryUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -193,6 +209,12 @@ fun SoundProductScreen(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(playerState.dspScopeLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Text(stringResource(R.string.sound_profiles_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    HorusGainHeadroomGauge(
+                        requestedGainDb = playerState.maxBoostGainDb,
+                        appliedGainDb = if (playerState.abCompareOriginal) 0f else playerState.maxBoostGainDb,
+                        limiterReductionDb = playerState.limiterGainReductionDb,
+                        audioSessionId = playerState.activeAudioSessionId,
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -201,10 +223,20 @@ fun SoundProductScreen(
                         Text(stringResource(R.string.ab_compare_label))
                         Switch(checked = playerState.abCompareOriginal, onCheckedChange = onToggleAbOriginal)
                     }
-                    Text(
-                        text = "${stringResource(R.string.active_profile_label)}: ${if (playerState.abCompareOriginal) "Original (Bypass)" else playerState.activeProfile.displayName}",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${stringResource(R.string.active_profile_label)}: ${if (playerState.abCompareOriginal) "Original (Bypass)" else playerState.activeProfile.displayName}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(onClick = onResetToFlat) {
+                            Text("Reset 0 dB")
+                        }
+                    }
                 }
             }
         }
@@ -301,19 +333,119 @@ fun PlayerScreen(
     onPrevious: () -> Unit,
     onToggleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
+    onSelectLibraryTab: (MusicLibraryTab) -> Unit = {},
+    onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
+    onSetPlaybackSpeed: (Float) -> Unit = {},
+    onSetSleepTimerMinutes: (Int) -> Unit = {},
 ) {
+    val context = LocalContext.current
     val currentTrack = playerState.playlist.getOrNull(playerState.currentIndex)
+    var showQueuePanel by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }
+    var selectedGroupFilter by remember { mutableStateOf<String?>(null) }
 
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(playerState.dspScopeLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                Text(
-                    currentTrack?.title ?: stringResource(R.string.no_track_selected),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(currentTrack?.artist ?: stringResource(R.string.import_music_hint), style = MaterialTheme.typography.bodySmall)
+    val artworkBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = null,
+        key1 = currentTrack?.uriString,
+    ) {
+        val uri = currentTrack?.uriString
+        value = if (uri == null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                val bytes = HorusMusicPlayer.extractEmbeddedArtworkBytes(context, uri) ?: return@withContext null
+                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+            }
+        }
+    }
+
+    if (showSleepDialog) {
+        AlertDialog(
+            onDismissRequest = { showSleepDialog = false },
+            title = { Text("Sleep Timer") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "Off", 5 to "5 min", 15 to "15 min", 30 to "30 min", 60 to "60 min").forEach { (mins, label) ->
+                        OutlinedButton(
+                            onClick = {
+                                onSetSleepTimerMinutes(mins)
+                                showSleepDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSleepDialog = false }) { Text("Close") } },
+        )
+    }
+
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = if (artworkBitmap != null) {
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+            ),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF1F2330)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val art = artworkBitmap
+                        if (art != null) {
+                            Image(
+                                bitmap = art,
+                                contentDescription = "Embedded Album Art",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_music_album_default),
+                                contentDescription = "Default Album Art",
+                                tint = Color(0xFFE0B94A),
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (playerState.activeAudioSessionId > 0) {
+                                "${playerState.dspScopeLabel} · Session #${playerState.activeAudioSessionId}"
+                            } else {
+                                playerState.dspScopeLabel
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            currentTrack?.title ?: stringResource(R.string.no_track_selected),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            currentTrack?.artist ?: stringResource(R.string.import_music_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                        )
+                    }
+                }
 
                 val dur = playerState.durationMs.coerceAtLeast(1L).toFloat()
                 Slider(
@@ -324,6 +456,13 @@ fun PlayerScreen(
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(formatMs(playerState.positionMs), style = MaterialTheme.typography.labelSmall)
+                    if (playerState.sleepTimerRemainingSec > 0) {
+                        Text(
+                            "Sleep: ${formatMs(playerState.sleepTimerRemainingSec * 1000L)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Text(formatMs(playerState.durationMs), style = MaterialTheme.typography.labelSmall)
                 }
 
@@ -334,7 +473,7 @@ fun PlayerScreen(
                 ) {
                     IconButton(onClick = onToggleShuffle) {
                         Icon(
-                            Icons.Default.Shuffle,
+                            painter = painterResource(R.drawable.ic_music_shuffle),
                             contentDescription = stringResource(R.string.shuffle_label),
                             tint = if (playerState.shuffleEnabled) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                         )
@@ -342,19 +481,51 @@ fun PlayerScreen(
                     IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.prev_label)) }
                     FilledIconButton(onClick = onTogglePlayPause) {
                         Icon(
-                            if (playerState.isPlaying && !playerState.isPaused) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            painter = painterResource(
+                                if (playerState.isPlaying && !playerState.isPaused) R.drawable.ic_player_pause else R.drawable.ic_player_play,
+                            ),
                             contentDescription = stringResource(R.string.play_pause_label),
                         )
                     }
                     IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next_label)) }
                     IconButton(onClick = onToggleRepeat) {
                         Icon(
-                            Icons.Default.Repeat,
+                            painter = painterResource(R.drawable.ic_music_repeat),
                             contentDescription = stringResource(R.string.repeat_label),
                             tint = if (playerState.repeatEnabled) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                         )
                     }
                 }
+
+                // Utility strip: Playback Speed, Sleep Timer, Queue toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                            val next = speeds[(speeds.indexOf(playerState.playbackSpeed) + 1) % speeds.size]
+                            onSetPlaybackSpeed(next)
+                        },
+                    ) {
+                        Icon(painter = painterResource(R.drawable.ic_player_speed), contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("${playerState.playbackSpeed}x")
+                    }
+                    TextButton(onClick = { showSleepDialog = true }) {
+                        Icon(painter = painterResource(R.drawable.ic_music_sleep_timer), contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (playerState.sleepTimerRemainingSec > 0) "Timer ON" else "Sleep")
+                    }
+                    TextButton(onClick = { showQueuePanel = !showQueuePanel }) {
+                        Icon(painter = painterResource(R.drawable.ic_music_queue), contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Queue (${playerState.playlist.size})")
+                    }
+                }
+
                 playerState.errorMessage?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
@@ -364,7 +535,7 @@ fun PlayerScreen(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!libraryState.hasAudioPermission) {
                 Button(onClick = onRequestAudioPermission, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null)
+                    Icon(painter = painterResource(R.drawable.ic_music_folder), contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.scan_device_library))
                 }
@@ -391,10 +562,22 @@ fun PlayerScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(MusicLibraryTab.entries) { tab ->
+                    FilterChip(
+                        selected = libraryState.selectedTab == tab,
+                        onClick = {
+                            selectedGroupFilter = null
+                            onSelectLibraryTab(tab)
+                        },
+                        label = { Text(tab.label) },
+                    )
+                }
+            }
         }
 
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (playerState.playlist.isNotEmpty()) {
+            if ((showQueuePanel || libraryState.selectedTab == MusicLibraryTab.PLAYLISTS) && playerState.playlist.isNotEmpty()) {
                 item {
                     Text(
                         stringResource(R.string.queue_section_title, playerState.playlist.size),
@@ -408,7 +591,7 @@ fun PlayerScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -416,36 +599,89 @@ fun PlayerScreen(
                                 Text(item.title, fontWeight = if (idx == playerState.currentIndex) FontWeight.Bold else FontWeight.Normal)
                                 Text(item.artist, style = MaterialTheme.typography.bodySmall)
                             }
-                            Text(formatMs(item.durationMs), style = MaterialTheme.typography.labelSmall)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { onMoveQueueItem(idx, idx - 1) },
+                                    enabled = idx > 0,
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move Up")
+                                }
+                                IconButton(
+                                    onClick = { onMoveQueueItem(idx, idx + 1) },
+                                    enabled = idx < playerState.playlist.lastIndex,
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move Down")
+                                }
+                                Text(formatMs(item.durationMs), style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }
             }
 
             if (libraryState.filteredTracks.isNotEmpty()) {
-                item {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        stringResource(R.string.device_library_section_title, libraryState.filteredTracks.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                val groupedMap: Map<String, List<LocalAudioTrack>>? = when (libraryState.selectedTab) {
+                    MusicLibraryTab.ALBUMS -> LocalAudioLibraryFilter.groupByAlbum(libraryState.filteredTracks)
+                    MusicLibraryTab.ARTISTS -> LocalAudioLibraryFilter.groupByArtist(libraryState.filteredTracks)
+                    MusicLibraryTab.FOLDERS -> LocalAudioLibraryFilter.groupByFolder(libraryState.filteredTracks)
+                    else -> null
                 }
-                items(libraryState.filteredTracks, key = { it.id }) { track ->
-                    Card(
-                        onClick = { onPlayLibraryTrack(track) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+
+                if (groupedMap != null && selectedGroupFilter == null) {
+                    items(groupedMap.entries.toList(), key = { it.key }) { (groupName, groupTracks) ->
+                        Card(
+                            onClick = { selectedGroupFilter = groupName },
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(track.title, fontWeight = FontWeight.Medium)
-                                Text("${track.artist} • ${track.folderName}", style = MaterialTheme.typography.bodySmall)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(painter = painterResource(R.drawable.ic_music_folder), contentDescription = null)
+                                    Text(groupName, fontWeight = FontWeight.SemiBold)
+                                }
+                                Text("${groupTracks.size} tracks", style = MaterialTheme.typography.labelSmall)
                             }
-                            Text(formatMs(track.durationMs), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                } else {
+                    val tracksToShow = if (groupedMap != null && selectedGroupFilter != null) {
+                        groupedMap[selectedGroupFilter].orEmpty()
+                    } else {
+                        libraryState.filteredTracks
+                    }
+                    if (selectedGroupFilter != null) {
+                        item {
+                            TextButton(onClick = { selectedGroupFilter = null }) {
+                                Text("← Back to ${libraryState.selectedTab.label} ($selectedGroupFilter)")
+                            }
+                        }
+                    }
+                    item {
+                        Text(
+                            stringResource(R.string.device_library_section_title, tracksToShow.size),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    items(tracksToShow, key = { it.id }) { track ->
+                        Card(
+                            onClick = { onPlayLibraryTrack(track) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(track.title, fontWeight = FontWeight.Medium)
+                                    Text("${track.artist} • ${track.folderName}", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text(formatMs(track.durationMs), style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }

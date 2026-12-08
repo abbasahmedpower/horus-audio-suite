@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import com.horus.audiocompanion.audio.MusicTrackItem
+import com.horus.audiocompanion.media.iptv.HorusIptvParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -17,6 +18,14 @@ enum class AudioLibraryCategory {
     PODCASTS,
     AUDIOBOOKS,
     RECORDINGS,
+}
+
+enum class MusicLibraryTab(val label: String) {
+    TRACKS("Tracks"),
+    ALBUMS("Albums"),
+    ARTISTS("Artists"),
+    FOLDERS("Folders"),
+    PLAYLISTS("Playlists"),
 }
 
 data class LocalAudioTrack(
@@ -59,15 +68,24 @@ object LocalAudioLibraryFilter {
         } else {
             tracks.filter { it.category == category }
         }
-        val trimmed = query.trim().lowercase()
+        val trimmed = HorusIptvParser.normalizeSearchText(query)
         if (trimmed.isEmpty()) return byCat
         return byCat.filter { t ->
-            t.title.lowercase().contains(trimmed) ||
-                t.artist.lowercase().contains(trimmed) ||
-                t.album.lowercase().contains(trimmed) ||
-                t.folderName.lowercase().contains(trimmed)
+            HorusIptvParser.normalizeSearchText(t.title).contains(trimmed) ||
+                HorusIptvParser.normalizeSearchText(t.artist).contains(trimmed) ||
+                HorusIptvParser.normalizeSearchText(t.album).contains(trimmed) ||
+                HorusIptvParser.normalizeSearchText(t.folderName).contains(trimmed)
         }
     }
+
+    fun groupByAlbum(tracks: List<LocalAudioTrack>): Map<String, List<LocalAudioTrack>> =
+        tracks.groupBy { it.album.ifBlank { "Unknown Album" } }.toSortedMap()
+
+    fun groupByArtist(tracks: List<LocalAudioTrack>): Map<String, List<LocalAudioTrack>> =
+        tracks.groupBy { it.artist.ifBlank { "Unknown Artist" } }.toSortedMap()
+
+    fun groupByFolder(tracks: List<LocalAudioTrack>): Map<String, List<LocalAudioTrack>> =
+        tracks.groupBy { it.folderName.ifBlank { "Root" } }.toSortedMap()
 
     fun requiredAudioPermission(): String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO

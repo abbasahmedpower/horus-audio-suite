@@ -26,6 +26,7 @@ import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.MaxBoostDspState
 import com.horus.audiocompanion.audio.MaxBoostUiState
 import com.horus.audiocompanion.audio.SessionBrainUiState
+import com.horus.audiocompanion.ui.components.HorusGainHeadroomGauge
 import java.util.Locale
 
 @Composable
@@ -221,6 +222,13 @@ fun QuickBoostScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+
+                    HorusGainHeadroomGauge(
+                        requestedGainDb = if (state.volumeBoostEnabled) state.appliedGainDb else 0f,
+                        appliedGainDb = if (state.volumeBoostEnabled) state.appliedGainDb else 0f,
+                        limiterReductionDb = 0f,
+                        limiterCeilingDbtp = state.limiterCeilingDb,
+                    )
 
                     Slider(
                         value = state.volumeBoostPercent.toFloat(),

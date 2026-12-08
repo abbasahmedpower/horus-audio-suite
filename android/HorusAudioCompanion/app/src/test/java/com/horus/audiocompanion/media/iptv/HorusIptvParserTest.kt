@@ -37,4 +37,47 @@ class HorusIptvParserTest {
         // Xtream empty credentials return null (no default pirate playlist)
         assertNull(HorusXtreamConfig().toM3uUrl())
     }
+
+    @Test
+    fun arabicNormalizationDeduplicationUnsafeUrlRejectionAndXmltvEpg() {
+        val m3u = """
+            #EXTM3U
+            #EXTINF:-1 tvg-id="eg1" group-title="أخبار عربية",أَخْبَارُ الإِسْكَنْدَرِيَّةِ
+            https://live.example.com/alex.m3u8
+            #EXTINF:-1 tvg-id="dup" group-title="أخبار عربية",Duplicate
+            https://live.example.com/alex.m3u8
+            #EXTINF:-1 tvg-id="bad" group-title="Bad",Unsafe File
+            file:///etc/passwd
+        """.trimIndent()
+
+        val channels = HorusIptvParser.parseM3uSync(m3u)
+        assertEquals(1, channels.size)
+
+        val arabicHit = HorusIptvParser.filterChannels(channels, null, "اخبار الاسكندريه", false)
+        assertEquals(1, arabicHit.size)
+        assertEquals("eg1", arabicHit.first().tvgId)
+
+        val epgXml = """
+            <tv>
+              <programme start="20261208180000 +0200" stop="20261208190000 +0200" channel="eg1">
+                <title>نشرة المساء &amp; الرياضة</title>
+              </programme>
+              <programme start="20261208190000 +0200" stop="20261208200000 +0200" channel="eg1">
+                <title>برنامج خاص</title>
+              </programme>
+            </tv>
+        """.trimIndent()
+        val programs = HorusIptvParser.parseXmltvEpg(epgXml)
+        val nowSec = HorusIptvParser.parseXmltvTimestampUtc("20261208183000 +0200")!!
+        val nowNext = HorusIptvParser.findCurrentAndNextProgram(programs, "eg1", nowSec)
+        assertEquals("نشرة المساء & الرياضة", nowNext.current?.title)
+        assertEquals("برنامج خاص", nowNext.next?.title)
+
+        val backoff = StreamReconnectBackoff(baseDelayMs = 1_000L, maxDelayMs = 5_000L, maxAttempts = 3)
+        assertEquals(1_000L, backoff.onDisconnect())
+        assertEquals(2_000L, backoff.onDisconnect())
+        assertEquals(4_000L, backoff.onDisconnect())
+        assertNull(backoff.onDisconnect())
+        assertEquals(IptvStreamConnectionState.FAILED, backoff.state)
+    }
 }
