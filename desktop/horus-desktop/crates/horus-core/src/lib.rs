@@ -6,7 +6,7 @@
 //! Never writes to earbud NVRAM or sends undocumented GATT commands.
 
 pub mod gt911_diagnostics;
-pub mod horus_iptv;
+pub use horus_dsp::iptv as horus_iptv;
 pub mod rust_dsp_bridge;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,0 +1,11 @@
+[package]
+name = "horus-dsp"
+version = "9.0.0"
+edition = "2021"
+description = "Shared lock-free, zero-allocation Rust DSP & IPTV parsing core for HORUS Audio Suite (Android & Desktop)"
+
+[lib]
+name = "horus_dsp"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[dependencies]
