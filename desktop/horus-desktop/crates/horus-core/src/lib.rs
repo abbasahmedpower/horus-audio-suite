@@ -135,11 +135,16 @@ pub fn decode_fast_pair_fe2c(data: &[u8]) -> FastPairTelemetry {
 }
 
 /// Detect whether Bluetooth Hands-Free Profile (HFP) has hijacked media playback.
-pub fn detect_hfp_hijack(a2dp_active: bool, hfp_active: bool, media_playing: bool) -> HfpHijackStatus {
+pub fn detect_hfp_hijack(
+    a2dp_active: bool,
+    hfp_active: bool,
+    media_playing: bool,
+) -> HfpHijackStatus {
     if hfp_active && media_playing && !a2dp_active {
         HfpHijackStatus {
             hijacked: true,
-            reason: "HFP SCO link is active during media playback (low-bandwidth mono mode).".to_string(),
+            reason: "HFP SCO link is active during media playback (low-bandwidth mono mode)."
+                .to_string(),
         }
     } else {
         HfpHijackStatus {
@@ -150,7 +155,11 @@ pub fn detect_hfp_hijack(a2dp_active: bool, hfp_active: bool, media_playing: boo
 }
 
 /// Generate a sanitized Equalizer APO profile (Preamp + Filter PK, no unsupported Limiter command).
-pub fn generate_equalizer_apo_text(profile_name: &str, preamp_db: f32, bands: &[(u32, f32, f32)]) -> String {
+pub fn generate_equalizer_apo_text(
+    profile_name: &str,
+    preamp_db: f32,
+    bands: &[(u32, f32, f32)],
+) -> String {
     let safe_name: String = profile_name
         .chars()
         .filter(|&c| c != '\r' && c != '\n')
@@ -166,8 +175,16 @@ pub fn generate_equalizer_apo_text(profile_name: &str, preamp_db: f32, bands: &[
     );
     for (i, &(freq, gain, q)) in bands.iter().enumerate() {
         let safe_freq = freq.clamp(10, 22000);
-        let safe_gain = if gain.is_finite() { gain.clamp(-24.0, 24.0) } else { 0.0 };
-        let safe_q = if q.is_finite() && q > 0.0 { q.clamp(0.1, 20.0) } else { 1.41 };
+        let safe_gain = if gain.is_finite() {
+            gain.clamp(-24.0, 24.0)
+        } else {
+            0.0
+        };
+        let safe_q = if q.is_finite() && q > 0.0 {
+            q.clamp(0.1, 20.0)
+        } else {
+            1.41
+        };
         out.push_str(&format!(
             "Filter {}: ON PK Fc {} Hz Gain {:+.2} dB Q {:.2}\n",
             i + 1,
@@ -241,7 +258,9 @@ mod tests {
 
     #[test]
     fn decodes_redmi_buds4_lite_fe2c_payload() {
-        let raw = [0x00, 0x50, 0xca, 0x1c, 0x83, 0x44, 0x02, 0x11, 0xad, 0x34, 0x46, 0x50, 0x7f];
+        let raw = [
+            0x00, 0x50, 0xca, 0x1c, 0x83, 0x44, 0x02, 0x11, 0xad, 0x34, 0x46, 0x50, 0x7f,
+        ];
         let tel = decode_fast_pair_fe2c(&raw);
         assert_eq!(tel.status, FastPairParseStatus::Success);
         assert_eq!(tel.show_ui, Some(false)); // ftype 0x4 = hide UI
@@ -252,9 +271,18 @@ mod tests {
 
     #[test]
     fn rejects_too_short_fe2c_packets() {
-        assert_eq!(decode_fast_pair_fe2c(&[]).status, FastPairParseStatus::InvalidLength);
-        assert_eq!(decode_fast_pair_fe2c(&[0x00, 0x10]).status, FastPairParseStatus::InvalidLength);
-        assert_eq!(decode_fast_pair_fe2c(&[0x01, 0x02, 0x03]).status, FastPairParseStatus::NoBatteryTlv);
+        assert_eq!(
+            decode_fast_pair_fe2c(&[]).status,
+            FastPairParseStatus::InvalidLength
+        );
+        assert_eq!(
+            decode_fast_pair_fe2c(&[0x00, 0x10]).status,
+            FastPairParseStatus::InvalidLength
+        );
+        assert_eq!(
+            decode_fast_pair_fe2c(&[0x01, 0x02, 0x03]).status,
+            FastPairParseStatus::NoBatteryTlv
+        );
     }
 
     #[test]
@@ -267,7 +295,11 @@ mod tests {
 
     #[test]
     fn apo_export_sanitizes_and_has_no_limiter() {
-        let txt = generate_equalizer_apo_text("OpenFit\nInjected: bad", -3.0, &[(80, 2.0, 0.9), (2400, -1.0, 1.41)]);
+        let txt = generate_equalizer_apo_text(
+            "OpenFit\nInjected: bad",
+            -3.0,
+            &[(80, 2.0, 0.9), (2400, -1.0, 1.41)],
+        );
         assert!(txt.contains("Profile: OpenFitInjected: bad\n"));
         assert!(txt.contains("Preamp: -3.00 dB"));
         assert!(txt.contains("Filter 1: ON PK Fc 80 Hz"));

@@ -130,7 +130,10 @@ impl<B: I2CBus> TouchDiagnostics<B> {
     pub fn scan_at(&mut self, now: Instant) -> Result<DiagnosticReport, TouchError> {
         let start = Instant::now();
         let mut status = [0u8; 1];
-        if let Err(err) = self.bus.read_reg(self.addr, Gt911Reg::Status as u16, &mut status) {
+        if let Err(err) = self
+            .bus
+            .read_reg(self.addr, Gt911Reg::Status as u16, &mut status)
+        {
             self.consecutive_errors = self.consecutive_errors.saturating_add(1);
             return Err(err);
         }
@@ -285,27 +288,49 @@ mod tests {
         assert!(!r1.is_hung);
         assert!(!r2.is_hung);
         assert!(!r2.gesture_stuck);
-        assert!(diag.bus.writes.is_empty(), "read-only default must perform zero I2C writes");
+        assert!(
+            diag.bus.writes.is_empty(),
+            "read-only default must perform zero I2C writes"
+        );
     }
 
     #[test]
     fn sustained_stationary_contact_flags_gesture_stuck_while_motion_clears_it() {
         let mut bus = MockI2cBus::new();
         bus.set_reg(Gt911Reg::Status as u16, vec![0x81]); // buffer_ready=1, count=1
-        // x=300 (0x012C), y=400 (0x0190), pressure=50, track_id=3
-        bus.set_reg(Gt911Reg::Touch1X as u16, vec![0x2C, 0x01, 0x90, 0x01, 50, 3, 0]);
+                                                          // x=300 (0x012C), y=400 (0x0190), pressure=50, track_id=3
+        bus.set_reg(
+            Gt911Reg::Touch1X as u16,
+            vec![0x2C, 0x01, 0x90, 0x01, 50, 3, 0],
+        );
 
         let mut diag = TouchDiagnostics::new(bus, 0x5D);
         let t0 = Instant::now();
 
         assert!(!diag.scan_at(t0).unwrap().gesture_stuck);
-        assert!(!diag.scan_at(t0 + Duration::from_secs(1)).unwrap().gesture_stuck);
-        assert!(diag.scan_at(t0 + Duration::from_secs(3)).unwrap().gesture_stuck);
+        assert!(
+            !diag
+                .scan_at(t0 + Duration::from_secs(1))
+                .unwrap()
+                .gesture_stuck
+        );
+        assert!(
+            diag.scan_at(t0 + Duration::from_secs(3))
+                .unwrap()
+                .gesture_stuck
+        );
 
         // Moving the finger significantly resets the stuck contact timer
-        diag.bus
-            .set_reg(Gt911Reg::Touch1X as u16, vec![0x90, 0x01, 0xF4, 0x01, 50, 3, 0]);
-        assert!(!diag.scan_at(t0 + Duration::from_secs(4)).unwrap().gesture_stuck);
+        diag.bus.set_reg(
+            Gt911Reg::Touch1X as u16,
+            vec![0x90, 0x01, 0xF4, 0x01, 50, 3, 0],
+        );
+        assert!(
+            !diag
+                .scan_at(t0 + Duration::from_secs(4))
+                .unwrap()
+                .gesture_stuck
+        );
     }
 
     #[test]
@@ -321,8 +346,12 @@ mod tests {
             allow_status_clear: false,
             allow_hardware_reset: true,
         };
-        let mut approved_diag = TouchDiagnostics::with_safety_gate(MockI2cBus::new(), 0x5D, approved_gate);
+        let mut approved_diag =
+            TouchDiagnostics::with_safety_gate(MockI2cBus::new(), 0x5D, approved_gate);
         assert!(approved_diag.recover().is_ok());
-        assert_eq!(approved_diag.bus.writes, vec![(Gt911Reg::Command as u16, vec![0x02])]);
+        assert_eq!(
+            approved_diag.bus.writes,
+            vec![(Gt911Reg::Command as u16, vec![0x02])]
+        );
     }
 }

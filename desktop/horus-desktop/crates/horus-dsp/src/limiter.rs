@@ -47,7 +47,9 @@ impl LookaheadLimiter {
             return Err(DspError::InvalidChannelCount(channels));
         }
         if !ceiling_dbfs.is_finite() {
-            return Err(DspError::NonFiniteInput { field: "ceiling_dbfs" });
+            return Err(DspError::NonFiniteInput {
+                field: "ceiling_dbfs",
+            });
         }
         if !(MIN_CEILING_DBFS..=HARD_CEILING_DBFS).contains(&ceiling_dbfs) {
             return Err(DspError::OutOfRange {
@@ -88,7 +90,9 @@ impl LookaheadLimiter {
 
     pub fn set_ceiling_dbfs(&mut self, ceiling_dbfs: f32) -> Result<(), DspError> {
         if !ceiling_dbfs.is_finite() {
-            return Err(DspError::NonFiniteInput { field: "ceiling_dbfs" });
+            return Err(DspError::NonFiniteInput {
+                field: "ceiling_dbfs",
+            });
         }
         if !(MIN_CEILING_DBFS..=HARD_CEILING_DBFS).contains(&ceiling_dbfs) {
             return Err(DspError::OutOfRange {
@@ -131,7 +135,10 @@ impl LookaheadLimiter {
 
     /// Processes an interleaved PCM buffer in place with zero heap allocations.
     /// Guarantees every output sample satisfies `|sample| <= ceiling_linear` (strictly `<= -0.3 dBFS`).
-    pub fn process_interleaved_f32(&mut self, interleaved: &mut [f32]) -> Result<LimiterTelemetry, DspError> {
+    pub fn process_interleaved_f32(
+        &mut self,
+        interleaved: &mut [f32],
+    ) -> Result<LimiterTelemetry, DspError> {
         if interleaved.len() % self.channels != 0 {
             return Err(DspError::ChannelBufferMismatch {
                 samples: interleaved.len(),
@@ -174,13 +181,15 @@ impl LookaheadLimiter {
             // 3) Smooth attack/release detector driven by max(incoming, delayed) peak.
             let detector = in_peak.max(delayed_peak);
             if detector > self.envelope {
-                self.envelope = self.attack_coeff * self.envelope + (1.0 - self.attack_coeff) * detector;
+                self.envelope =
+                    self.attack_coeff * self.envelope + (1.0 - self.attack_coeff) * detector;
                 if detector > self.envelope {
                     // Instantaneous peak floor guarantees delayed transient never overshoots ceiling.
                     self.envelope = self.envelope.max(delayed_peak);
                 }
             } else {
-                self.envelope = self.release_coeff * self.envelope + (1.0 - self.release_coeff) * detector;
+                self.envelope =
+                    self.release_coeff * self.envelope + (1.0 - self.release_coeff) * detector;
                 self.envelope = self.envelope.max(delayed_peak);
             }
 

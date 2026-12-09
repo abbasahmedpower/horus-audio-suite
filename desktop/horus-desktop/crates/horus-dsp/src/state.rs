@@ -26,7 +26,10 @@ impl Default for EngineState {
 
 impl EngineState {
     pub fn is_healthy(&self) -> bool {
-        matches!(self, EngineState::Idle | EngineState::Configured | EngineState::Active)
+        matches!(
+            self,
+            EngineState::Idle | EngineState::Configured | EngineState::Active
+        )
     }
 
     pub fn code(&self) -> u32 {

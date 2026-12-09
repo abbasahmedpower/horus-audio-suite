@@ -135,7 +135,8 @@ impl HorusDspHandle {
         let _guard = AudioActiveGuard(&self.audio_active);
 
         // Lock-free atomic snapshots from the control plane.
-        let target_linear_gain = f32::from_bits(self.target_linear_gain_bits.load(Ordering::Acquire));
+        let target_linear_gain =
+            f32::from_bits(self.target_linear_gain_bits.load(Ordering::Acquire));
         let ceiling_linear = f32::from_bits(self.ceiling_linear_bits.load(Ordering::Acquire));
         let bypass = self.bypass.load(Ordering::Acquire);
         let requested_gain_db = linear_to_db(target_linear_gain);
@@ -380,7 +381,10 @@ mod tests {
         let snap = dsp.process_in_place(&mut pcm).expect("audio thread free");
 
         assert!(snap.limited_samples > 0, "expected limiter to engage");
-        assert!(snap.max_gain_reduction_db > 6.0, "expected meaningful gain reduction");
+        assert!(
+            snap.max_gain_reduction_db > 6.0,
+            "expected meaningful gain reduction"
+        );
         assert!(
             (snap.requested_gain_db - 24.0).abs() < 0.05,
             "requested_gain_db should honestly report +24 dB, got {}",
@@ -397,7 +401,10 @@ mod tests {
             "hard_clipped_samples must be tracked separately from limited_samples"
         );
         for &s in &pcm {
-            assert!(s.abs() <= ceiling + 1e-5, "sample {s} exceeded -1.0 dBTP ceiling {ceiling}");
+            assert!(
+                s.abs() <= ceiling + 1e-5,
+                "sample {s} exceeded -1.0 dBTP ceiling {ceiling}"
+            );
         }
     }
 
@@ -435,7 +442,10 @@ mod tests {
     #[test]
     fn c_ffi_handles_lifecycle_and_invalid_arguments() {
         unsafe {
-            assert_eq!(horus_dsp_set_params(core::ptr::null(), 6.0, -1.0, false), -1);
+            assert_eq!(
+                horus_dsp_set_params(core::ptr::null(), 6.0, -1.0, false),
+                -1
+            );
 
             let handle = horus_dsp_create(48_000, 2);
             assert!(!handle.is_null());
@@ -443,10 +453,19 @@ mod tests {
             let mut snap = DspTelemetrySnapshot::default();
             let mut pcm = vec![0.3_f32; 1024]; // 512 stereo frames (~10.7 ms at 48 kHz)
 
-            assert_eq!(horus_dsp_process_f32(handle, core::ptr::null_mut(), 512, &mut snap), -1);
-            assert_eq!(horus_dsp_process_f32(handle, pcm.as_mut_ptr(), 0, &mut snap), -2);
+            assert_eq!(
+                horus_dsp_process_f32(handle, core::ptr::null_mut(), 512, &mut snap),
+                -1
+            );
+            assert_eq!(
+                horus_dsp_process_f32(handle, pcm.as_mut_ptr(), 0, &mut snap),
+                -2
+            );
             assert_eq!(horus_dsp_set_params(handle, 18.0, -1.0, false), 0);
-            assert_eq!(horus_dsp_process_f32(handle, pcm.as_mut_ptr(), 512, &mut snap), 0);
+            assert_eq!(
+                horus_dsp_process_f32(handle, pcm.as_mut_ptr(), 512, &mut snap),
+                0
+            );
             assert!(snap.limited_samples > 0);
 
             horus_dsp_destroy(handle);

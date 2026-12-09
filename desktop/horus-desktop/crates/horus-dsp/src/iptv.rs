@@ -173,9 +173,9 @@ pub fn normalize_search_text(input: &str) -> String {
 
         let mapped = match ch {
             '\u{0622}' | '\u{0623}' | '\u{0625}' | '\u{0671}' => '\u{0627}', // آ أ إ ٱ -> ا
-            '\u{0629}' => '\u{0647}',                                         // ة -> ه
-            '\u{0649}' | '\u{0626}' => '\u{064A}',                            // ى ئ -> ي
-            '\u{0624}' => '\u{0648}',                                         // ؤ -> و
+            '\u{0629}' => '\u{0647}',                                        // ة -> ه
+            '\u{0649}' | '\u{0626}' => '\u{064A}',                           // ى ئ -> ي
+            '\u{0624}' => '\u{0648}',                                        // ؤ -> و
             other => other,
         };
 
@@ -201,7 +201,15 @@ pub fn normalize_search_text(input: &str) -> String {
 
 /// Extracts key="value" attributes from an `#EXTINF:` line and returns the display title
 /// found after the last comma outside double quotes.
-fn parse_extinf_line(line: &str) -> (Option<String>, Option<String>, Option<String>, Option<String>, Option<String>) {
+fn parse_extinf_line(
+    line: &str,
+) -> (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+) {
     let mut tvg_id: Option<String> = None;
     let mut tvg_name: Option<String> = None;
     let mut tvg_logo: Option<String> = None;
@@ -222,7 +230,14 @@ fn parse_extinf_line(line: &str) -> (Option<String>, Option<String>, Option<Stri
     let (attr_section, title) = match last_comma_outside_quotes {
         Some(pos) => {
             let t = line[pos + 1..].trim();
-            (&line[..pos], if t.is_empty() { None } else { Some(t.to_string()) })
+            (
+                &line[..pos],
+                if t.is_empty() {
+                    None
+                } else {
+                    Some(t.to_string())
+                },
+            )
         }
         None => (line, None),
     };
@@ -428,7 +443,12 @@ pub fn parse_xmltv_timestamp_utc(raw: &str) -> Option<i64> {
     let minute: i64 = s[10..12].parse().ok()?;
     let second: i64 = s[12..14].parse().ok()?;
 
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
         return None;
     }
 
@@ -517,7 +537,9 @@ pub fn parse_xmltv_epg(xml: &str) -> Vec<EpgProgram> {
         let Some(title_close_rel) = body[title_text_start..].find("</title>") else {
             continue;
         };
-        let title = unescape_xml_entities(body[title_text_start..title_text_start + title_close_rel].trim());
+        let title = unescape_xml_entities(
+            body[title_text_start..title_text_start + title_close_rel].trim(),
+        );
         if title.is_empty() {
             continue;
         }
@@ -552,7 +574,9 @@ pub fn find_current_and_next_program<'a>(
         } else if prog.start_epoch_sec >= now_epoch_sec {
             match next {
                 None => next = Some(prog),
-                Some(existing) if prog.start_epoch_sec < existing.start_epoch_sec => next = Some(prog),
+                Some(existing) if prog.start_epoch_sec < existing.start_epoch_sec => {
+                    next = Some(prog)
+                }
                 _ => {}
             }
         }
@@ -660,10 +684,16 @@ mod tests {
 
         assert_eq!(channels[0].tvg_id.as_deref(), Some("ar.news1"));
         assert_eq!(channels[0].tvg_name.as_deref(), Some("Al Jazeera"));
-        assert_eq!(channels[0].tvg_logo.as_deref(), Some("https://img.example.com/aj.png"));
+        assert_eq!(
+            channels[0].tvg_logo.as_deref(),
+            Some("https://img.example.com/aj.png")
+        );
         assert_eq!(channels[0].group_title, "أخبار, News");
         assert_eq!(channels[0].title, "الجزيرة مباشر");
-        assert_eq!(channels[0].stream_url, "https://live.example.com/aj/index.m3u8");
+        assert_eq!(
+            channels[0].stream_url,
+            "https://live.example.com/aj/index.m3u8"
+        );
 
         assert_eq!(channels[1].title, "Sports Channel HD");
         assert_eq!(channels[1].group_title, "Uncategorized");
@@ -754,7 +784,12 @@ mod tests {
             assert_eq!(horus_iptv_parse_m3u_count(m3u.as_ptr(), m3u.len()), 2);
             assert_eq!(horus_iptv_next_backoff_ms(3, 1000, 15000), 4000);
 
-            let written = horus_iptv_normalize_query(ar.as_ptr(), ar.len(), out_buf.as_mut_ptr(), out_buf.len());
+            let written = horus_iptv_normalize_query(
+                ar.as_ptr(),
+                ar.len(),
+                out_buf.as_mut_ptr(),
+                out_buf.len(),
+            );
             assert!(written > 0);
             let norm_str = core::str::from_utf8(&out_buf[..written as usize]).unwrap();
             assert_eq!(norm_str, "اخبار");

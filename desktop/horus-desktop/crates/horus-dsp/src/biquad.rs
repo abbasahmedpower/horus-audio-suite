@@ -2,8 +2,8 @@
 //! Uses double-precision (f64) RBJ Audio EQ Cookbook coefficient design and transposed direct-form II
 //! state registers for numerical stability across 8 kHz..=384 kHz.
 
-use core::f64::consts::PI;
 use crate::error::DspError;
+use core::f64::consts::PI;
 
 pub const MAX_BANDS: usize = 10;
 pub const MAX_CHANNELS: usize = 8;
@@ -209,7 +209,9 @@ impl BiquadBank {
         }
         for &g in gains_db {
             if !g.is_finite() {
-                return Err(DspError::NonFiniteInput { field: "eq_band_db" });
+                return Err(DspError::NonFiniteInput {
+                    field: "eq_band_db",
+                });
             }
             if !(MIN_EQ_GAIN_DB..=MAX_EQ_GAIN_DB).contains(&g) {
                 return Err(DspError::OutOfRange {
@@ -249,7 +251,15 @@ impl BiquadBank {
                 } else {
                     BiquadFilterType::Peaking
                 };
-                (FIVE_BAND_FREQUENCIES_HZ[i], ft, if ft == BiquadFilterType::Peaking { 1.1 } else { 0.707 })
+                (
+                    FIVE_BAND_FREQUENCIES_HZ[i],
+                    ft,
+                    if ft == BiquadFilterType::Peaking {
+                        1.1
+                    } else {
+                        0.707
+                    },
+                )
             } else {
                 let ft = if i == 0 {
                     BiquadFilterType::LowShelf
@@ -258,7 +268,15 @@ impl BiquadBank {
                 } else {
                     BiquadFilterType::Peaking
                 };
-                (TEN_BAND_FREQUENCIES_HZ[i], ft, if ft == BiquadFilterType::Peaking { 1.41 } else { 0.707 })
+                (
+                    TEN_BAND_FREQUENCIES_HZ[i],
+                    ft,
+                    if ft == BiquadFilterType::Peaking {
+                        1.41
+                    } else {
+                        0.707
+                    },
+                )
             };
             self.coeffs[i] = BiquadCoeffs::design(ftype, freq, self.gains_db[i] as f64, q, sr);
         }

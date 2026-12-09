@@ -31,7 +31,9 @@ impl Default for GainCurveConfig {
 impl GainCurveConfig {
     pub fn new(ceiling_db: f32) -> Result<Self, DspError> {
         if !ceiling_db.is_finite() {
-            return Err(DspError::NonFiniteInput { field: "ceiling_db" });
+            return Err(DspError::NonFiniteInput {
+                field: "ceiling_db",
+            });
         }
         if !(0.0..=HARD_MAX_CEILING_DB).contains(&ceiling_db) {
             return Err(DspError::OutOfRange {
@@ -47,7 +49,9 @@ impl GainCurveConfig {
     /// Maps boost percentage (`0.0..=100.0`) to gain in dB using the documented non-linear curve.
     pub fn percent_to_db(&self, percent: f32) -> Result<f32, DspError> {
         if !percent.is_finite() {
-            return Err(DspError::NonFiniteInput { field: "boost_percent" });
+            return Err(DspError::NonFiniteInput {
+                field: "boost_percent",
+            });
         }
         if !(MIN_PERCENT..=MAX_PERCENT).contains(&percent) {
             return Err(DspError::OutOfRange {

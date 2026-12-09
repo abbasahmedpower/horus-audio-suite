@@ -142,7 +142,10 @@ impl HorusDspEngine {
 
     /// Zero-allocation, lock-free real-time PCM block processing.
     /// Sanitizes NaN/Inf/denormals, applies smoothed gain + 5/10-band EQ + lookahead limiter @ <= -0.3 dBFS.
-    pub fn process_interleaved_f32(&mut self, interleaved: &mut [f32]) -> Result<ProcessTelemetry, DspError> {
+    pub fn process_interleaved_f32(
+        &mut self,
+        interleaved: &mut [f32],
+    ) -> Result<ProcessTelemetry, DspError> {
         if interleaved.len() % self.channels != 0 {
             self.state = EngineState::Failed {
                 reason: EngineFaultReason::ChannelMismatch,
@@ -192,7 +195,8 @@ impl HorusDspEngine {
         let ch_count = self.channels;
 
         for frame in interleaved.chunks_exact_mut(ch_count) {
-            self.current_linear_gain = smooth * self.current_linear_gain + (1.0 - smooth) * target_gain;
+            self.current_linear_gain =
+                smooth * self.current_linear_gain + (1.0 - smooth) * target_gain;
             let g = self.current_linear_gain;
             for (ch, sample) in frame.iter_mut().enumerate() {
                 let (clean, non_finite) = sanitize_sample(*sample);
@@ -291,8 +295,10 @@ impl HorusAtomicDspBridge {
         } else {
             HARD_CEILING_DBFS
         };
-        self.boost_percent_bits.store(safe_pct.to_bits(), Ordering::Release);
-        self.ceiling_dbfs_bits.store(safe_ceil.to_bits(), Ordering::Release);
+        self.boost_percent_bits
+            .store(safe_pct.to_bits(), Ordering::Release);
+        self.ceiling_dbfs_bits
+            .store(safe_ceil.to_bits(), Ordering::Release);
         self.bypass.store(bypass, Ordering::Release);
     }
 
@@ -303,18 +309,24 @@ impl HorusAtomicDspBridge {
         }
         for (i, &g) in gains_db.iter().enumerate() {
             if !g.is_finite() {
-                return Err(DspError::NonFiniteInput { field: "eq_band_db" });
+                return Err(DspError::NonFiniteInput {
+                    field: "eq_band_db",
+                });
             }
             let clamped = g.clamp(biquad::MIN_EQ_GAIN_DB, biquad::MAX_EQ_GAIN_DB);
             self.eq_band_bits[i].store(clamped.to_bits(), Ordering::Release);
         }
-        self.eq_band_count.store(gains_db.len() as u32, Ordering::Release);
+        self.eq_band_count
+            .store(gains_db.len() as u32, Ordering::Release);
         self.eq_dirty.store(true, Ordering::Release);
         Ok(())
     }
 
     /// Real-time audio callback: zero locks, zero heap allocations.
-    pub fn process_audio_callback(&self, interleaved: &mut [f32]) -> Result<ProcessTelemetry, DspError> {
+    pub fn process_audio_callback(
+        &self,
+        interleaved: &mut [f32],
+    ) -> Result<ProcessTelemetry, DspError> {
         if self
             .audio_active
             .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
@@ -357,7 +369,11 @@ pub extern "C" fn horus_dsp_percent_to_millibels(percent: f32, ceiling_db: f32) 
 }
 
 #[no_mangle]
-pub extern "C" fn horus_dsp_bridge_create(sample_rate: u32, channels: u32, band_count: u32) -> *mut HorusAtomicDspBridge {
+pub extern "C" fn horus_dsp_bridge_create(
+    sample_rate: u32,
+    channels: u32,
+    band_count: u32,
+) -> *mut HorusAtomicDspBridge {
     match HorusAtomicDspBridge::new(sample_rate, channels as usize, band_count as usize) {
         Ok(bridge) => Box::into_raw(Box::new(bridge)),
         Err(_) => core::ptr::null_mut(),
@@ -426,20 +442,50 @@ mod tests {
     #[test]
     fn test_nan_and_inf_rejected_and_sanitized() {
         let curve = GainCurveConfig::default();
-        assert!(matches!(curve.percent_to_db(f32::NAN), Err(DspError::NonFiniteInput { .. })));
-        assert!(matches!(curve.percent_to_db(f32::INFINITY), Err(DspError::NonFiniteInput { .. })));
-        assert!(matches!(curve.percent_to_db(f32::NEG_INFINITY), Err(DspError::NonFiniteInput { .. })));
-        assert!(matches!(curve.percent_to_db(-1.0), Err(DspError::OutOfRange { .. })));
-        assert!(matches!(curve.percent_to_db(101.0), Err(DspError::OutOfRange { .. })));
+        assert!(matches!(
+            curve.percent_to_db(f32::NAN),
+            Err(DspError::NonFiniteInput { .. })
+        ));
+        assert!(matches!(
+            curve.percent_to_db(f32::INFINITY),
+            Err(DspError::NonFiniteInput { .. })
+        ));
+        assert!(matches!(
+            curve.percent_to_db(f32::NEG_INFINITY),
+            Err(DspError::NonFiniteInput { .. })
+        ));
+        assert!(matches!(
+            curve.percent_to_db(-1.0),
+            Err(DspError::OutOfRange { .. })
+        ));
+        assert!(matches!(
+            curve.percent_to_db(101.0),
+            Err(DspError::OutOfRange { .. })
+        ));
 
         let mut engine = HorusDspEngine::new(48_000, 2, 10).unwrap();
         let mut bad_eq = [0.0_f32; 10];
         bad_eq[3] = f32::NAN;
-        assert!(matches!(engine.set_eq_bands_db(&bad_eq), Err(DspError::NonFiniteInput { .. })));
+        assert!(matches!(
+            engine.set_eq_bands_db(&bad_eq),
+            Err(DspError::NonFiniteInput { .. })
+        ));
         bad_eq[3] = f32::INFINITY;
-        assert!(matches!(engine.set_eq_bands_db(&bad_eq), Err(DspError::NonFiniteInput { .. })));
+        assert!(matches!(
+            engine.set_eq_bands_db(&bad_eq),
+            Err(DspError::NonFiniteInput { .. })
+        ));
 
-        let mut buf = vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1.0e-30, 0.25, -0.25, 0.0, 0.0];
+        let mut buf = vec![
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            1.0e-30,
+            0.25,
+            -0.25,
+            0.0,
+            0.0,
+        ];
         let tel = engine.process_interleaved_f32(&mut buf).unwrap();
         assert_eq!(tel.sanitized_non_finite_samples, 3);
         assert!(buf.iter().all(|s| s.is_finite()));
@@ -459,8 +505,14 @@ mod tests {
         for pct in 0..=100 {
             let db = curve.percent_to_db(pct as f32).unwrap();
             let mb = curve.percent_to_millibels(pct as f32).unwrap();
-            assert!(db >= prev_db, "gain dB must be monotonic at {pct}%: {db} < {prev_db}");
-            assert!(mb >= prev_mb, "millibels must be monotonic at {pct}%: {mb} < {prev_mb}");
+            assert!(
+                db >= prev_db,
+                "gain dB must be monotonic at {pct}%: {db} < {prev_db}"
+            );
+            assert!(
+                mb >= prev_mb,
+                "millibels must be monotonic at {pct}%: {mb} < {prev_mb}"
+            );
             assert!(db <= 20.0 + 1.0e-5);
             prev_db = db;
             prev_mb = mb;
@@ -497,7 +549,10 @@ mod tests {
         let tel = engine.process_interleaved_f32(&mut sweep).unwrap();
         assert!(sweep.iter().all(|s| s.is_finite()));
         assert!(tel.output_peak_dbfs <= HARD_CEILING_DBFS + 0.01);
-        assert!(rms(&sweep) > 0.1, "sine sweep energy should survive EQ + limiter cleanly");
+        assert!(
+            rms(&sweep) > 0.1,
+            "sine sweep energy should survive EQ + limiter cleanly"
+        );
     }
 
     #[test]
@@ -514,14 +569,22 @@ mod tests {
         assert!(buf.iter().all(|s| s.is_finite()));
         assert!(tel.output_peak_dbfs <= HARD_CEILING_DBFS + 0.01);
         // Verify impulse tail decays close to zero by end of 4096-frame window (BIBO stability)
-        let tail_peak = buf[buf.len() - 256..].iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
-        assert!(tail_peak < 1.0e-3, "impulse tail must decay stably, got {tail_peak}");
+        let tail_peak = buf[buf.len() - 256..]
+            .iter()
+            .map(|s| s.abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            tail_peak < 1.0e-3,
+            "impulse tail must decay stably, got {tail_peak}"
+        );
     }
 
     #[test]
     fn test_white_noise_sustained_processing() {
         let mut engine = HorusDspEngine::new(48_000, 2, 5).unwrap();
-        engine.set_gain_curve(GainCurveConfig::new(20.0).unwrap()).unwrap();
+        engine
+            .set_gain_curve(GainCurveConfig::new(20.0).unwrap())
+            .unwrap();
         engine.set_boost_percent(100.0).unwrap(); // +20 dB into white noise
         engine.set_eq_bands_db(&[4.0, 2.0, 0.0, 3.0, 4.0]).unwrap();
 
@@ -556,7 +619,9 @@ mod tests {
             engine.set_limiter_ceiling_dbfs(0.0),
             Err(DspError::OutOfRange { .. })
         ));
-        engine.set_gain_curve(GainCurveConfig::new(64.0).unwrap()).unwrap();
+        engine
+            .set_gain_curve(GainCurveConfig::new(64.0).unwrap())
+            .unwrap();
         engine.set_boost_percent(100.0).unwrap(); // +64 dB drive into full-scale 0 dBFS sine
 
         let mut sine = vec![0.0_f32; 8_192 * 2];
@@ -621,7 +686,10 @@ mod tests {
             assert!(block.iter().all(|s| s.is_finite()));
             assert!(tel.output_peak_dbfs <= HARD_CEILING_DBFS + 0.01);
         }
-        assert!(matches!(engine.set_sample_rate(0), Err(DspError::InvalidSampleRate(0))));
+        assert!(matches!(
+            engine.set_sample_rate(0),
+            Err(DspError::InvalidSampleRate(0))
+        ));
     }
 
     #[test]
@@ -632,7 +700,8 @@ mod tests {
             for step in 0..200 {
                 let pct = (step % 101) as f32;
                 writer.publish_boost_and_ceiling(pct, -0.3, false);
-                let _ = writer.publish_eq_bands(&[1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0]);
+                let _ =
+                    writer.publish_eq_bands(&[1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0]);
             }
         });
 
@@ -643,7 +712,9 @@ mod tests {
                 *s = 0.7 * (2.0 * PI * 440.0 * (i / 2) as f32 / 48_000.0).sin();
             }
             let tel = bridge.process_audio_callback(&mut block).unwrap();
-            assert!(block.iter().all(|s| s.is_finite() && s.abs() <= ceil + 1.0e-6));
+            assert!(block
+                .iter()
+                .all(|s| s.is_finite() && s.abs() <= ceil + 1.0e-6));
             assert!(tel.output_peak_dbfs <= -0.3 + 0.001);
         }
         control_thread.join().unwrap();
@@ -651,8 +722,17 @@ mod tests {
 
     #[test]
     fn test_iptv_arabic_normalization_matches_phase2_rules() {
-        assert_eq!(iptv::normalize_search_text("أحمد"), iptv::normalize_search_text("احمد"));
-        assert_eq!(iptv::normalize_search_text("مدرسة"), iptv::normalize_search_text("مدرسه"));
-        assert_eq!(iptv::normalize_search_text("كِتَاب"), iptv::normalize_search_text("كتاب"));
+        assert_eq!(
+            iptv::normalize_search_text("أحمد"),
+            iptv::normalize_search_text("احمد")
+        );
+        assert_eq!(
+            iptv::normalize_search_text("مدرسة"),
+            iptv::normalize_search_text("مدرسه")
+        );
+        assert_eq!(
+            iptv::normalize_search_text("كِتَاب"),
+            iptv::normalize_search_text("كتاب")
+        );
     }
 }

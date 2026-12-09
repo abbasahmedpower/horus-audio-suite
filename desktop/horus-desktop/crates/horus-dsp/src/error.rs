@@ -4,12 +4,22 @@ use core::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DspError {
-    NonFiniteInput { field: &'static str },
-    OutOfRange { field: &'static str, value: f32, min: f32, max: f32 },
+    NonFiniteInput {
+        field: &'static str,
+    },
+    OutOfRange {
+        field: &'static str,
+        value: f32,
+        min: f32,
+        max: f32,
+    },
     InvalidSampleRate(u32),
     InvalidChannelCount(usize),
     UnsupportedBandCount(usize),
-    ChannelBufferMismatch { samples: usize, channels: usize },
+    ChannelBufferMismatch {
+        samples: usize,
+        channels: usize,
+    },
     NotInitialized,
     ReentrancyConflict,
 }
@@ -20,7 +30,12 @@ impl fmt::Display for DspError {
             DspError::NonFiniteInput { field } => {
                 write!(f, "non-finite input (NaN/Inf) for '{field}'")
             }
-            DspError::OutOfRange { field, value, min, max } => {
+            DspError::OutOfRange {
+                field,
+                value,
+                min,
+                max,
+            } => {
                 write!(f, "'{field}' value {value} out of range [{min}, {max}]")
             }
             DspError::InvalidSampleRate(sr) => {
