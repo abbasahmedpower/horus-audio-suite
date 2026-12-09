@@ -66,7 +66,7 @@ dependencies {
     // Hilt DI + Hilt WorkManager
     implementation("com.google.dagger:hilt-android:2.54")
     ksp("com.google.dagger:hilt-compiler:2.54")
-    implementation("androidx.hilt:hilt-work:1.2.0")
+    implementation("androidx.hilt:hilt-work:1.4.0")
     ksp("androidx.hilt:hilt-compiler:1.2.0")
 
     // DataStore, Room & WorkManager
