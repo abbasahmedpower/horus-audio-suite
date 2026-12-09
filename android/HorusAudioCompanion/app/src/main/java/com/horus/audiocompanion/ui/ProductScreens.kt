@@ -28,6 +28,10 @@ import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.*
 import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
+import com.horus.audiocompanion.bluetooth.EarbudsArtworkKind
+import com.horus.audiocompanion.bluetooth.EarbudsBatteryFormatter
+import com.horus.audiocompanion.bluetooth.EarbudsCatalogParser
+import com.horus.audiocompanion.bluetooth.EarbudsIdentityResolver
 import com.horus.audiocompanion.bluetooth.HorusConnectionState
 import com.horus.audiocompanion.bluetooth.IdentityConfidence
 import com.horus.audiocompanion.data.AudioLibraryCategory
@@ -54,6 +58,16 @@ fun HomeProductScreen(
     onOpenPlayer: () -> Unit,
     onOpenFindMyBuds: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val identityResolver = remember(context) {
+        EarbudsIdentityResolver(EarbudsCatalogParser.loadFromAssets(context).entries)
+    }
+    val resolvedIdentity = remember(snap.deviceName, snap.modelNumber, identityResolver) {
+        identityResolver.resolve(
+            bluetoothName = snap.deviceName,
+            fastPairModelIdHex = snap.modelNumber,
+        )
+    }
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     val updatedText = snap.lastUpdatedEpochMs?.let { timeFmt.format(Date(it)) }
         ?: stringResource(R.string.never_updated)
@@ -98,9 +112,41 @@ fun HomeProductScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(snap.deviceName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(confidenceLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF1F2330)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val iconRes = when (resolvedIdentity.artworkKind) {
+                                    EarbudsArtworkKind.REDMI_BUDS_4_LITE -> R.drawable.ic_earbuds_redmi_4_lite
+                                    EarbudsArtworkKind.GENERIC_FALLBACK -> R.drawable.ic_earbuds_generic
+                                }
+                                Icon(
+                                    painter = painterResource(iconRes),
+                                    contentDescription = resolvedIdentity.displayName,
+                                    tint = Color.Unspecified,
+                                    modifier = Modifier.size(36.dp),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(resolvedIdentity.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (resolvedIdentity.isCatalogMatch) {
+                                        "${resolvedIdentity.modelId} • ${resolvedIdentity.vendorId} (${resolvedIdentity.matchedBy})"
+                                    } else {
+                                        confidenceLabel
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                         FilledTonalButton(onClick = onRefresh, enabled = !isScanning) {
                             Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh_action))
@@ -171,15 +217,17 @@ private fun BatterySlotCard(
     modifier: Modifier = Modifier,
     unavailableHint: String? = null,
 ) {
+    val unavailableText = stringResource(R.string.unavailable_label)
+    val validPercent = percent?.takeIf { it in 0..100 }
     Card(modifier = modifier) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.labelLarge)
             Text(
-                text = percent?.let { "$it%" } ?: stringResource(R.string.unavailable_label),
+                text = EarbudsBatteryFormatter.formatPercentOrUnavailable(validPercent, unavailableText),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
             )
-            if (percent != null) {
+            if (validPercent != null) {
                 Text(
                     text = if (charging) stringResource(R.string.charging_label) else stringResource(R.string.discharging_label),
                     style = MaterialTheme.typography.bodySmall,

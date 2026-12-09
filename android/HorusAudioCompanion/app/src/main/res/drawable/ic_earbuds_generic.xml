@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Original HORUS generic earbuds vector silhouette -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M14,12C10.7,12 8,14.7 8,18C8,21.3 10.7,24 14,24L17,24L17,36C17,37.7 18.3,39 20,39C21.7,39 23,37.7 23,36L23,18C23,14.7 20.3,12 17,12Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#E0B94A"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,12C37.3,12 40,14.7 40,18C40,21.3 37.3,24 34,24L31,24L31,36C31,37.7 29.7,39 28,39C26.3,39 25,37.7 25,36L25,18C25,14.7 27.7,12 31,12Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#5CD6E6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

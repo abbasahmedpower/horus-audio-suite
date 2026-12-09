@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "catalog_version": "2026.12.09",
+  "entries": [
+    {
+      "model_id": "M2231E1",
+      "fast_pair_model_id": null,
+      "vendor_id": "0x038F",
+      "sdp_vendor_id": "0x02B0",
+      "brand": "Xiaomi",
+      "display_name": "Xiaomi Redmi Buds 4 Lite",
+      "exact_bt_names": [
+        "Redmi Buds 4 Lite",
+        "M2231E1"
+      ],
+      "artwork_key": "redmi_buds_4_lite",
+      "has_charging_case": true,
+      "supports_fast_pair_battery_tlv": true,
+      "supports_hardware_anc": false,
+      "source_url": "https://www.mi.com/global/product/redmi-buds-4-lite/specs",
+      "last_verified_date": "2026-12-09",
+      "notes": "Bluetooth SIG Xiaomi Company ID 0x038F; Bestechnic SDP VID 0x02B0 observed on local Redmi Buds 4 Lite hardware. Retail 24-bit Fast Pair Model ID is proprietary and not fabricated."
+    },
+    {
+      "model_id": "0xCD8256",
+      "fast_pair_model_id": "cd8256",
+      "vendor_id": "0x009E",
+      "sdp_vendor_id": null,
+      "brand": "Bose",
+      "display_name": "Bose Noise Cancelling Headphones 700",
+      "exact_bt_names": [
+        "Bose NC 700 Headphones",
+        "Bose NC 700"
+      ],
+      "artwork_key": "generic_earbuds",
+      "has_charging_case": false,
+      "supports_fast_pair_battery_tlv": true,
+      "supports_hardware_anc": true,
+      "source_url": "https://developers.google.com/nearby/fast-pair/specifications/configuration",
+      "last_verified_date": "2026-12-09",
+      "notes": "Publicly documented 24-bit Fast Pair Model ID 0xCD8256 reference entry; Bose Bluetooth SIG Company ID 0x009E."
+    },
+    {
+      "model_id": "0x00000A",
+      "fast_pair_model_id": "00000a",
+      "vendor_id": "0x00E0",
+      "sdp_vendor_id": null,
+      "brand": "Google",
+      "display_name": "Google Fast Pair Reference",
+      "exact_bt_names": [
+        "Fast Pair Reference"
+      ],
+      "artwork_key": "generic_earbuds",
+      "has_charging_case": true,
+      "supports_fast_pair_battery_tlv": true,
+      "supports_hardware_anc": false,
+      "source_url": "https://developers.google.com/nearby/fast-pair/specification/advanced/cryptographic-test-cases",
+      "last_verified_date": "2026-12-09",
+      "notes": "Google Fast Pair anti-spoofing test reference Model ID 0x00000A; Google Bluetooth SIG Company ID 0x00E0."
+    }
+  ]
+}

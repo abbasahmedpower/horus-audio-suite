@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Original HORUS semi-in-ear stem earbuds + rounded pebble case silhouette -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,11C9.2,11 7,13.2 7,16C7,18.8 9.2,21 12,21L15,21L15,34C15,35.4 16.1,36.5 17.5,36.5C18.9,36.5 20,35.4 20,34L20,16C20,13.2 17.8,11 15,11Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#E0B94A"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M36,11C38.8,11 41,13.2 41,16C41,18.8 38.8,21 36,21L33,21L33,34C33,35.4 31.9,36.5 30.5,36.5C29.1,36.5 28,35.4 28,34L28,16C28,13.2 30.2,11 33,11Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#E0B94A"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M10,41L38,41"
+        android:strokeWidth="2.2"
+        android:strokeColor="#5CD6E6"
+        android:strokeLineCap="round" />
+</vector>

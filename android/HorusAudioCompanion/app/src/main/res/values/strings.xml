@@ -57,7 +57,7 @@
     <string name="left_earbud">Left Earbud</string>
     <string name="right_earbud">Right Earbud</string>
     <string name="charging_case">Charging Case</string>
-    <string name="unavailable_label">Unavailable</string>
+    <string name="unavailable_label">Not available</string>
     <string name="charging_label">Charging</string>
     <string name="discharging_label">In Use</string>
     <string name="case_unavailable_hint">Case battery is only shown when verified in live telemetry.</string>
