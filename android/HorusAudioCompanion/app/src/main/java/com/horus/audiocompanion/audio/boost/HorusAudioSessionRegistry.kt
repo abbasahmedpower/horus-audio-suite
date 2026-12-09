@@ -61,6 +61,14 @@ class HorusAudioSessionRegistry {
     fun activeHandles(): List<HorusEffectHandle> = slots.values.mapNotNull { it.handle }
 
     @Synchronized
+    fun forEachActiveSlot(transform: (ManagedSessionEntry, HorusEffectHandle) -> ManagedSessionEntry) {
+        slots.values.forEach { slot ->
+            val h = slot.handle ?: return@forEach
+            slot.entry = transform(slot.entry, h)
+        }
+    }
+
+    @Synchronized
     fun snapshot(): List<ManagedSessionEntry> = slots.values.map { it.entry }
 
     @Synchronized

@@ -122,7 +122,7 @@ object AppModule {
         HorusVolumeBoostEngine(
             effectFactory = AndroidLoudnessEnhancerFactory(),
             ownPackageName = context.packageName,
-            enableGlobalMixByDefault = true,
+            enableGlobalMixByDefault = false,
         )
 
     @Provides

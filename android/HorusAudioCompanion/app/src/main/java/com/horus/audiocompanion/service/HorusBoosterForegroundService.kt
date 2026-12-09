@@ -12,6 +12,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.horus.audiocompanion.MainActivity
 import com.horus.audiocompanion.R
+import com.horus.audiocompanion.audio.HorusSessionBrain
 import com.horus.audiocompanion.audio.MaxBoostController
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -24,6 +25,9 @@ import javax.inject.Inject
 class HorusBoosterForegroundService : Service() {
     @Inject
     lateinit var maxBoostController: MaxBoostController
+
+    @Inject
+    lateinit var sessionBrain: HorusSessionBrain
 
     companion object {
         const val CHANNEL_ID = "horus_booster_playback"
@@ -49,6 +53,8 @@ class HorusBoosterForegroundService : Service() {
             ACTION_TOGGLE_BOOST -> {
                 val cur = maxBoostController.state.value.volumeBoostEnabled
                 maxBoostController.setVolumeBoostEnabled(!cur)
+                val updated = maxBoostController.state.value
+                sessionBrain.syncBoostParameters(updated.volumeBoostEnabled, updated.volumeBoostPercent)
             }
         }
 

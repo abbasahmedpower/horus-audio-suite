@@ -17,18 +17,29 @@ class MaxBoostViewModel @Inject constructor(
     val state: StateFlow<MaxBoostUiState> = controller.state
     val sessionBrainState: StateFlow<SessionBrainUiState> = sessionBrain.state
 
+    init {
+        val initial = controller.state.value
+        sessionBrain.syncBoostParameters(
+            enabled = initial.volumeBoostEnabled,
+            percent = initial.volumeBoostPercent,
+        )
+    }
+
     fun refreshSystemState() = controller.refreshSystemState()
     fun setVolumeBoostEnabled(enabled: Boolean) {
         controller.setVolumeBoostEnabled(enabled)
-        sessionBrain.applyGainToTier2Sessions(controller.state.value.appliedGainDb)
+        val cur = controller.state.value
+        sessionBrain.syncBoostParameters(cur.volumeBoostEnabled, cur.volumeBoostPercent)
     }
 
     fun setVolumeBoostPercent(percent: Int) {
         controller.setVolumeBoostPercent(percent)
-        sessionBrain.applyGainToTier2Sessions(controller.state.value.appliedGainDb)
+        val cur = controller.state.value
+        sessionBrain.syncBoostParameters(cur.volumeBoostEnabled, cur.volumeBoostPercent)
     }
 
     fun probeTier3GlobalSessionZero() = sessionBrain.probeTier3GlobalSessionZero()
+    fun setTier3GlobalMixOptIn(enabled: Boolean) = sessionBrain.setTier3GlobalMixOptIn(enabled)
     fun setSystemSoundPercent(percent: Int) = controller.setSystemSoundPercent(percent)
     fun setOverlayEnabled(enabled: Boolean) = controller.setOverlayEnabled(enabled)
 }

@@ -12,10 +12,17 @@ import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import com.horus.audiocompanion.audio.boost.AudioEffectStatus
+import com.horus.audiocompanion.audio.boost.HorusVolumeBoostEngine
 import com.horus.audiocompanion.audio.boost.ManagedSessionEntry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 enum class SessionEffectTier {
     TIER_1_HORUS_PLAYER,
@@ -26,6 +33,7 @@ enum class SessionEffectTier {
 
 enum class SessionEffectResult {
     PENDING,
+    STANDBY,
     APPLIED,
     REFUSED,
     UNSUPPORTED,
@@ -44,14 +52,15 @@ data class ExternalAppSessionStatus(
 
 data class SessionBrainUiState(
     val activePlaybackCount: Int = 0,
-    val tier1Status: String = "Tier 1 (HORUS Music & Video): ACTIVE via HorusMedia3AudioProcessor",
-    val tier3ProbeStatus: String = "Tier 3 (Session-0 Global Mix): NOT_PROBED (deprecated on modern Android)",
+    val tier1Status: String = "Tier 1 (HORUS Music & Video): ACTIVE via SoftwarePcmProcessor + HorusMedia3AudioProcessor",
+    val tier3ProbeStatus: String = "Tier 3 (Session-0 Global Mix): OPT_IN_DISABLED (deprecated on modern Android)",
+    val tier3GlobalMixEnabled: Boolean = false,
     val tier4RootStatus: String = "Tier 4 (Optional Root Module): NOT_INSTALLED",
     val externalSessions: List<ExternalAppSessionStatus> = emptyList(),
 )
 
 /**
- * Pure JVM-testable tracker for third-party audio effect sessions.
+ * Pure JVM-testable tracker for third-party audio effect sessions (Tier 2).
  */
 class SessionBrainStateTracker {
     private val sessions = linkedMapOf<Pair<String, Int>, ExternalAppSessionStatus>()
@@ -98,6 +107,25 @@ class SessionBrainStateTracker {
     }
 
     @Synchronized
+    fun syncFromEngineSessions(entries: List<ManagedSessionEntry>): List<ExternalAppSessionStatus> {
+        entries.forEach { entry ->
+            val pkg = entry.packageIdentity.packageName
+            val sid = entry.sessionId.id
+            if (pkg.isBlank() || sid <= 0) return@forEach
+            val (result, reason) = mapVerifiedEngineOutcome(entry)
+            sessions[pkg to sid] = ExternalAppSessionStatus(
+                packageName = pkg,
+                audioSessionId = sid,
+                tier = SessionEffectTier.TIER_2_ANNOUNCED_SESSION,
+                result = result,
+                reason = reason,
+                updatedAtMs = entry.updatedAtMs,
+            )
+        }
+        return snapshot()
+    }
+
+    @Synchronized
     fun snapshot(): List<ExternalAppSessionStatus> = sessions.values.toList()
 
     /**
@@ -109,42 +137,53 @@ class SessionBrainStateTracker {
         AudioEffectStatus.ENABLED ->
             SessionEffectResult.APPLIED to
                 "Verified ${entry.backend.name} active (+${"%.1f".format(entry.appliedGainDb)} dB)"
+        AudioEffectStatus.CREATED, AudioEffectStatus.DISABLED ->
+            SessionEffectResult.STANDBY to
+                "Attached (${entry.backend.name}), boost standby (+0.0 dB)"
         AudioEffectStatus.UNSUPPORTED ->
             SessionEffectResult.UNSUPPORTED to "Unsupported{${entry.reason}}"
         AudioEffectStatus.CONTROL_NOT_GRANTED ->
             SessionEffectResult.REFUSED to "ControlLost{${entry.reason}}"
+        AudioEffectStatus.RELEASED ->
+            SessionEffectResult.CLOSED to "Session released"
         else ->
             SessionEffectResult.FAILED to "Failed{${entry.status.name}: ${entry.reason}}"
     }
 }
 
 /**
- * Pure JVM-testable coordinator for truthful async third-party session attachment:
- * 1) Records [SessionEffectResult.PENDING] immediately (never optimistic APPLIED).
- * 2) Transitions to [SessionEffectResult.APPLIED] ONLY after create + enable + verify succeed;
- *    otherwise transitions to [SessionEffectResult.FAILED] / [SessionEffectResult.UNSUPPORTED] / [SessionEffectResult.REFUSED].
+ * Pure JVM-testable coordinator for truthful async third-party session attachment (Tier 2):
+ * 1) Ignores HORUS own package to guarantee Tier 1 software DSP never double-stacks with Tier 2 native effects.
+ * 2) Records [SessionEffectResult.PENDING] immediately (never optimistic APPLIED).
+ * 3) Transitions to [SessionEffectResult.APPLIED] ONLY after create + enable + verify succeed,
+ *    [SessionEffectResult.STANDBY] when attached while boost is OFF/0 dB, or
+ *    [SessionEffectResult.FAILED] / [SessionEffectResult.UNSUPPORTED] / [SessionEffectResult.REFUSED].
  */
 object HorusSessionAttachCoordinator {
     fun openSessionAsync(
         tracker: SessionBrainStateTracker,
-        boostEngine: com.horus.audiocompanion.audio.boost.HorusVolumeBoostEngine,
+        boostEngine: HorusVolumeBoostEngine,
         packageName: String,
         sessionId: Int,
+        ownPackageName: String = "com.horus.audiocompanion",
         onStateUpdated: (List<ExternalAppSessionStatus>) -> Unit,
     ) {
-        if (packageName.isBlank() || sessionId <= 0) return
+        val pkg = packageName.trim()
+        if (pkg.isEmpty() || sessionId <= 0) return
+        if (pkg == ownPackageName) return
+
         val pendingList = tracker.onSessionOpened(
-            packageName = packageName,
+            packageName = pkg,
             audioSessionId = sessionId,
             result = SessionEffectResult.PENDING,
             reason = "Pending effect creation and verification on session $sessionId",
         )
         onStateUpdated(pendingList)
 
-        boostEngine.onThirdPartySessionOpened(packageName, sessionId) { entry ->
+        boostEngine.onThirdPartySessionOpened(pkg, sessionId) { entry ->
             val (verifiedResult, verifiedReason) = tracker.mapVerifiedEngineOutcome(entry)
             val updated = tracker.onSessionOpened(
-                packageName = packageName,
+                packageName = pkg,
                 audioSessionId = sessionId,
                 result = verifiedResult,
                 reason = verifiedReason,
@@ -152,21 +191,44 @@ object HorusSessionAttachCoordinator {
             onStateUpdated(updated)
         }
     }
+
+    fun closeSession(
+        tracker: SessionBrainStateTracker,
+        boostEngine: HorusVolumeBoostEngine,
+        packageName: String,
+        sessionId: Int,
+        onStateUpdated: (List<ExternalAppSessionStatus>) -> Unit,
+    ) {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty() || sessionId <= 0) return
+        boostEngine.onThirdPartySessionClosed(pkg, sessionId)
+        onStateUpdated(tracker.onSessionClosed(pkg, sessionId))
+    }
+
+    fun syncBoostParameters(
+        boostEngine: HorusVolumeBoostEngine,
+        enabled: Boolean,
+        percent: Int,
+    ) {
+        boostEngine.setIntensity(percent.coerceIn(0, 100))
+        boostEngine.setMasterEnabled(enabled)
+    }
 }
 
 /**
- * Session Brain:
- * - Listens to AudioManager.registerAudioPlaybackCallback (active OS streams).
- * - Listens to ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION / CLOSE_AUDIO_EFFECT_CONTROL_SESSION (Tier 2).
- * - Attaches LoudnessEnhancer / DynamicsProcessing only to valid announced sessions, reporting
- *   honest APPLIED / REFUSED / UNSUPPORTED per app.
- * - Probes Tier 3 (sessionId = 0) on explicit demand only and never lies about universal support.
+ * Session Brain (3-Tier External-App Boost Architecture):
+ * - Tier 1: HORUS Music & Video via SoftwarePcmProcessor + HorusMedia3AudioProcessor (never double-stacked).
+ * - Tier 2: Listens to ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION / CLOSE_AUDIO_EFFECT_CONTROL_SESSION,
+ *           attaches LoudnessEnhancer via serialized HorusVolumeBoostEngine, and reports truthful
+ *           PENDING / STANDBY / APPLIED / REFUSED / UNSUPPORTED / FAILED / CLOSED per app.
+ * - Tier 3: Opt-in runtime-probed Session-0 global output mix (disabled by default; never assumed universal).
  */
 class HorusSessionBrain(
     private val context: Context,
-    private val boostEngine: com.horus.audiocompanion.audio.boost.HorusVolumeBoostEngine? = null,
+    private val boostEngine: HorusVolumeBoostEngine? = null,
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val _state = MutableStateFlow(SessionBrainUiState())
     val state: StateFlow<SessionBrainUiState> = _state.asStateFlow()
 
@@ -189,12 +251,22 @@ class HorusSessionBrain(
 
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
-            _state.value = _state.value.copy(activePlaybackCount = configs?.size ?: 0)
+            _state.update { it.copy(activePlaybackCount = configs?.size ?: 0) }
         }
     }
 
     init {
         register()
+        boostEngine?.let { engine ->
+            scope.launch {
+                engine.state.collect { engineUiState ->
+                    if (engineUiState.activeSessions.isNotEmpty()) {
+                        val synced = tracker.syncFromEngineSessions(engineUiState.activeSessions)
+                        _state.update { it.copy(externalSessions = synced) }
+                    }
+                }
+            }
+        }
     }
 
     private fun register() {
@@ -212,38 +284,56 @@ class HorusSessionBrain(
             receiverRegistered = true
         }
         runCatching { audioManager.registerAudioPlaybackCallback(playbackCallback, null) }
-        _state.value = _state.value.copy(
-            activePlaybackCount = runCatching { audioManager.activePlaybackConfigurations.size }.getOrDefault(0),
-        )
+        _state.update {
+            it.copy(
+                activePlaybackCount = runCatching { audioManager.activePlaybackConfigurations.size }.getOrDefault(0),
+            )
+        }
     }
 
     private fun handleOpenSession(pkg: String?, sessionId: Int) {
-        if (pkg.isNullOrBlank() || sessionId <= 0) return
-        if (boostEngine != null) {
+        val cleanPkg = pkg?.trim().orEmpty()
+        if (cleanPkg.isEmpty() || sessionId <= 0) return
+        if (cleanPkg == context.packageName) return
+
+        val engine = boostEngine
+        if (engine != null) {
             HorusSessionAttachCoordinator.openSessionAsync(
                 tracker = tracker,
-                boostEngine = boostEngine,
-                packageName = pkg,
+                boostEngine = engine,
+                packageName = cleanPkg,
                 sessionId = sessionId,
+                ownPackageName = context.packageName,
                 onStateUpdated = { updated ->
-                    _state.value = _state.value.copy(externalSessions = updated)
+                    _state.update { it.copy(externalSessions = updated) }
                 },
             )
             return
         }
         val (result, reason) = attachToSession(sessionId, targetGainMb = 0)
-        _state.value = _state.value.copy(
-            externalSessions = tracker.onSessionOpened(pkg, sessionId, result, reason),
-        )
+        _state.update {
+            it.copy(externalSessions = tracker.onSessionOpened(cleanPkg, sessionId, result, reason))
+        }
     }
 
     private fun handleCloseSession(pkg: String?, sessionId: Int) {
-        if (pkg.isNullOrBlank() || sessionId <= 0) return
-        boostEngine?.onThirdPartySessionClosed(pkg, sessionId)
-        releaseSessionEffects(sessionId)
-        _state.value = _state.value.copy(
-            externalSessions = tracker.onSessionClosed(pkg, sessionId),
-        )
+        val cleanPkg = pkg?.trim().orEmpty()
+        if (cleanPkg.isEmpty() || sessionId <= 0) return
+        val engine = boostEngine
+        if (engine != null) {
+            HorusSessionAttachCoordinator.closeSession(
+                tracker = tracker,
+                boostEngine = engine,
+                packageName = cleanPkg,
+                sessionId = sessionId,
+                onStateUpdated = { updated ->
+                    _state.update { it.copy(externalSessions = updated) }
+                },
+            )
+        } else {
+            releaseSessionEffects(sessionId)
+            _state.update { it.copy(externalSessions = tracker.onSessionClosed(cleanPkg, sessionId)) }
+        }
     }
 
     private fun attachToSession(sessionId: Int, targetGainMb: Int): Pair<SessionEffectResult, String> {
@@ -255,28 +345,53 @@ class HorusSessionBrain(
             attachedEnhancers.put(sessionId, enhancer)?.release()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 runCatching {
-                    val dp = DynamicsProcessing(0, sessionId, DynamicsProcessing.Config.Builder(
-                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                        2,
-                        true,
-                        10,
-                        false,
+                    val dp = DynamicsProcessing(
                         0,
-                        false,
-                        0,
-                        true,
-                    ).build())
+                        sessionId,
+                        DynamicsProcessing.Config.Builder(
+                            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                            2,
+                            true,
+                            10,
+                            false,
+                            0,
+                            false,
+                            0,
+                            true,
+                        ).build(),
+                    )
                     attachedDynamics.put(sessionId, dp)?.release()
                 }
             }
-            SessionEffectResult.APPLIED to "Attached LoudnessEnhancer (+DynamicsProcessing where supported) to session $sessionId"
+            val result = if (targetGainMb > 0) SessionEffectResult.APPLIED else SessionEffectResult.STANDBY
+            result to "Attached LoudnessEnhancer (+DynamicsProcessing where supported) to session $sessionId"
         }.getOrElse { exc ->
             val r = if (exc is UnsupportedOperationException) SessionEffectResult.UNSUPPORTED else SessionEffectResult.REFUSED
             r to (exc.message ?: "OS/OEM refused effect attachment on session $sessionId")
         }
     }
 
+    /**
+     * Synchronizes MaxBoost toggle and slider percentage to all Tier 2 external sessions
+     * through [HorusVolumeBoostEngine] without recreating existing effect handles.
+     */
+    fun syncBoostParameters(enabled: Boolean, percent: Int) {
+        val engine = boostEngine
+        if (engine != null) {
+            HorusSessionAttachCoordinator.syncBoostParameters(engine, enabled, percent)
+        } else {
+            val gainDb = if (enabled) MaxBoostMath.sliderPercentToGainDb(percent) else 0.0f
+            applyGainToTier2Sessions(gainDb)
+        }
+    }
+
     fun applyGainToTier2Sessions(gainDb: Float) {
+        val engine = boostEngine
+        if (engine != null) {
+            engine.setRequestedGainDb(gainDb)
+            engine.setMasterEnabled(gainDb > 0f)
+            return
+        }
         val gainMb = (gainDb.coerceIn(0f, 64f) * 100f).toInt()
         attachedEnhancers.values.forEach { enh ->
             runCatching {
@@ -288,7 +403,7 @@ class HorusSessionBrain(
 
     /**
      * Tier 3: Runtime-probed global output-mix (sessionId = 0) check.
-     * Never assumed universal; immediately releases and reports exact device/OEM outcome.
+     * Never assumed universal; immediately releases probe handle and reports exact device/OEM outcome.
      */
     fun probeTier3GlobalSessionZero(): SessionEffectResult {
         val (res, msg) = runCatching {
@@ -297,10 +412,36 @@ class HorusSessionBrain(
             eq.release()
             SessionEffectResult.APPLIED to "Session-0 Equalizer probed ($bands bands) — OEM/ROM may still ignore external apps"
         }.getOrElse { exc ->
-            SessionEffectResult.REFUSED to "Session-0 refused by Android/OEM (${exc.javaClass.simpleName})"
+            val result = if (exc is UnsupportedOperationException) {
+                SessionEffectResult.UNSUPPORTED
+            } else {
+                SessionEffectResult.REFUSED
+            }
+            result to "Session-0 refused by Android/OEM (${exc.javaClass.simpleName})"
         }
-        _state.value = _state.value.copy(tier3ProbeStatus = "Tier 3: ${res.name} — $msg")
+        _state.update { it.copy(tier3ProbeStatus = "Tier 3: ${res.name} — $msg") }
         return res
+    }
+
+    /**
+     * Opt-in Tier 3 global output-mix toggle: enables Session-0 fallback ONLY if runtime probe passes.
+     */
+    fun setTier3GlobalMixOptIn(enabled: Boolean): Boolean {
+        if (!enabled) {
+            boostEngine?.setGlobalMixEnabled(false)
+            _state.update {
+                it.copy(
+                    tier3GlobalMixEnabled = false,
+                    tier3ProbeStatus = "Tier 3 (Session-0 Global Mix): OPT_IN_DISABLED",
+                )
+            }
+            return false
+        }
+        val probeRes = probeTier3GlobalSessionZero()
+        val allowed = probeRes == SessionEffectResult.APPLIED
+        boostEngine?.setGlobalMixEnabled(allowed)
+        _state.update { it.copy(tier3GlobalMixEnabled = allowed) }
+        return allowed
     }
 
     private fun releaseSessionEffects(sessionId: Int) {
@@ -309,6 +450,7 @@ class HorusSessionBrain(
     }
 
     fun release() {
+        scope.cancel()
         if (receiverRegistered) {
             runCatching { context.unregisterReceiver(effectReceiver) }
             receiverRegistered = false

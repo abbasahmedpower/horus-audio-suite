@@ -141,4 +141,117 @@ class HorusSessionBrainTest {
         assertEquals(SessionEffectResult.UNSUPPORTED, tracker2.snapshot().single().result)
         engine2.shutdown()
     }
+
+    @Test
+    fun threeTierLifecycle_ownPackageSkipped_standbyToAppliedOnBoostToggle_sliderNoRecreate_controlLossAndClose() {
+        var creations = 0
+        var lastGainMb = 0
+        var enabledFlag = false
+        var releaseCount = 0
+        var capturedOnControlLost: ((com.horus.audiocompanion.audio.boost.AudioSessionId) -> Unit)? = null
+
+        val factory = HorusAudioEffectFactory { _, onControlLost ->
+            creations++
+            capturedOnControlLost = onControlLost
+            Result.success(
+                object : HorusEffectHandle {
+                    override val backendType: AudioEffectBackend = AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER
+                    override fun setTargetGainMillibels(mb: Int): AudioEffectStatus {
+                        lastGainMb = mb
+                        return AudioEffectStatus.UPDATED
+                    }
+                    override fun setEnabled(enabled: Boolean): AudioEffectStatus {
+                        enabledFlag = enabled
+                        return if (enabled) AudioEffectStatus.ENABLED else AudioEffectStatus.DISABLED
+                    }
+                    override fun hasControl(): Boolean = true
+                    override fun release(): AudioEffectStatus {
+                        releaseCount++
+                        enabledFlag = false
+                        return AudioEffectStatus.RELEASED
+                    }
+                },
+            )
+        }
+
+        val engine = HorusVolumeBoostEngine(
+            effectFactory = factory,
+            ownPackageName = "com.horus.audiocompanion",
+            enableGlobalMixByDefault = false,
+        )
+        val tracker = SessionBrainStateTracker()
+
+        // Tier 1 guard: HORUS own package must NEVER get a Tier 2 native effect (prevents double DSP)
+        HorusSessionAttachCoordinator.openSessionAsync(
+            tracker = tracker,
+            boostEngine = engine,
+            packageName = "com.horus.audiocompanion",
+            sessionId = 55,
+            ownPackageName = "com.horus.audiocompanion",
+            onStateUpdated = {},
+        )
+        assertTrue(engine.awaitIdleForTest())
+        assertEquals(0, creations)
+        assertTrue(tracker.snapshot().isEmpty())
+
+        // Tier 2: Spotify announces session while master boost is OFF -> PENDING -> STANDBY (never FAILED/APPLIED)
+        val openStates = CopyOnWriteArrayList<SessionEffectResult>()
+        HorusSessionAttachCoordinator.openSessionAsync(
+            tracker = tracker,
+            boostEngine = engine,
+            packageName = "com.spotify.music",
+            sessionId = 202,
+            onStateUpdated = { list -> list.firstOrNull()?.let { openStates.add(it.result) } },
+        )
+        assertTrue(engine.awaitIdleForTest())
+        assertEquals(listOf(SessionEffectResult.PENDING, SessionEffectResult.STANDBY), openStates.toList())
+        assertEquals(1, creations)
+        assertEquals(0, lastGainMb)
+
+        // User enables MaxBoost at 50% -> Tier 2 session transitions STANDBY -> APPLIED without recreating handle
+        HorusSessionAttachCoordinator.syncBoostParameters(engine, enabled = true, percent = 50)
+        assertTrue(engine.awaitIdleForTest())
+        val syncedActive = tracker.syncFromEngineSessions(engine.state.value.activeSessions)
+        assertEquals(1, creations)
+        assertTrue(enabledFlag)
+        assertEquals(300, lastGainMb)
+        assertEquals(SessionEffectResult.APPLIED, syncedActive.single().result)
+        assertTrue(syncedActive.single().reason.contains("+3.0 dB"))
+
+        // User drags slider to 100% -> gain updates to +6.0 dB without recreating handle
+        HorusSessionAttachCoordinator.syncBoostParameters(engine, enabled = true, percent = 100)
+        assertTrue(engine.awaitIdleForTest())
+        val syncedMax = tracker.syncFromEngineSessions(engine.state.value.activeSessions)
+        assertEquals(1, creations)
+        assertEquals(600, lastGainMb)
+        assertEquals(SessionEffectResult.APPLIED, syncedMax.single().result)
+        assertTrue(syncedMax.single().reason.contains("+6.0 dB"))
+
+        // Control loss callback from OEM HAL -> session honestly transitions to REFUSED
+        capturedOnControlLost?.invoke(com.horus.audiocompanion.audio.boost.AudioSessionId(202))
+        assertTrue(engine.awaitIdleForTest())
+        val syncedLost = tracker.syncFromEngineSessions(engine.state.value.activeSessions)
+        assertEquals(SessionEffectResult.REFUSED, syncedLost.single().result)
+
+        // User turns boost OFF -> STANDBY (+0.0 dB)
+        HorusSessionAttachCoordinator.syncBoostParameters(engine, enabled = false, percent = 100)
+        assertTrue(engine.awaitIdleForTest())
+        val syncedOff = tracker.syncFromEngineSessions(engine.state.value.activeSessions)
+        assertEquals(SessionEffectResult.STANDBY, syncedOff.single().result)
+        assertEquals(0, lastGainMb)
+
+        // ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION -> releases handle and marks CLOSED
+        var closedSnapshot: List<ExternalAppSessionStatus> = emptyList()
+        HorusSessionAttachCoordinator.closeSession(
+            tracker = tracker,
+            boostEngine = engine,
+            packageName = "com.spotify.music",
+            sessionId = 202,
+            onStateUpdated = { closedSnapshot = it },
+        )
+        assertTrue(engine.awaitIdleForTest())
+        assertEquals(1, releaseCount)
+        assertEquals(SessionEffectResult.CLOSED, closedSnapshot.single().result)
+        engine.shutdown()
+    }
 }

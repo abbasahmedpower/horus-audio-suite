@@ -93,6 +93,7 @@ class HorusVolumeBoostEngine(
             val handles = registry.activeHandles()
             var anyEnabled = false
             var lastStatus = if (enabled) AudioEffectStatus.ENABLED else AudioEffectStatus.DISABLED
+            val nowMs = System.currentTimeMillis()
 
             if (globalMixEnabled) {
                 if (enabled) {
@@ -104,19 +105,34 @@ class HorusVolumeBoostEngine(
                 }
             }
 
-            handles.forEach { h ->
-                val st = if (enabled) {
-                    h.setTargetGainMillibels(nextMb.millibels)
-                    h.setEnabled(true)
+            registry.forEachActiveSlot { entry, h ->
+                val st = if (enabled && nextMb.millibels > 0) {
+                    val upd = h.setTargetGainMillibels(nextMb.millibels)
+                    if (upd == AudioEffectStatus.UPDATE_FAILED) {
+                        upd
+                    } else {
+                        h.setEnabled(true)
+                    }
                 } else {
+                    h.setTargetGainMillibels(0)
                     h.setEnabled(false)
                 }
                 if (st == AudioEffectStatus.ENABLED) anyEnabled = true
                 lastStatus = st
+                entry.copy(
+                    status = st,
+                    appliedGainDb = if (st == AudioEffectStatus.ENABLED) nextDb.db else 0.0f,
+                    reason = when (st) {
+                        AudioEffectStatus.ENABLED -> "Active ${h.backendType.name} (+${"%.1f".format(nextDb.db)} dB)"
+                        AudioEffectStatus.DISABLED -> "Standby ${h.backendType.name} (+0.0 dB)"
+                        else -> "Effect update/enable failed ($st)"
+                    },
+                    updatedAtMs = nowMs,
+                )
             }
 
             val hasTargets = handles.isNotEmpty() || globalMixEnabled
-            val effectiveEnabled = if (hasTargets && enabled) anyEnabled else enabled
+            val effectiveEnabled = if (hasTargets && enabled && nextMb.millibels > 0) anyEnabled else enabled
             _state.value = cur.copy(
                 masterEnabled = effectiveEnabled,
                 targetGainDb = if (effectiveEnabled) nextDb else TargetGainDb(0.0f),
@@ -302,30 +318,44 @@ class HorusVolumeBoostEngine(
     }
 
     private fun applyGainToHandlesLocked(targetDb: TargetGainDb, targetMb: TargetGainMillibels) {
+        val nowMs = System.currentTimeMillis()
         if (globalMixEnabled) {
             val gh = globalHandle
             if (gh != null) {
                 gh.setTargetGainMillibels(targetMb.millibels)
-                if (targetMb.millibels > 0) gh.setEnabled(true)
+                gh.setEnabled(targetMb.millibels > 0)
             } else if (targetMb.millibels > 0) {
                 ensureGlobalHandleLocked(targetMb.millibels)
             }
         }
-        registry.activeHandles().forEach { handle ->
-            val st = handle.setTargetGainMillibels(targetMb.millibels)
-            if (targetMb.millibels > 0) {
-                handle.setEnabled(true)
+        var lastFailure: AudioEffectStatus? = null
+        registry.forEachActiveSlot { entry, handle ->
+            val setRes = handle.setTargetGainMillibels(targetMb.millibels)
+            val finalStatus = if (setRes == AudioEffectStatus.UPDATE_FAILED) {
+                lastFailure = setRes
+                setRes
+            } else if (targetMb.millibels > 0) {
+                val enRes = handle.setEnabled(true)
+                if (enRes != AudioEffectStatus.ENABLED) lastFailure = enRes
+                enRes
+            } else {
+                handle.setEnabled(false)
             }
-            if (st == AudioEffectStatus.UPDATE_FAILED) {
-                _state.value = _state.value.copy(activeStatus = AudioEffectStatus.UPDATE_FAILED)
-            }
+            entry.copy(
+                status = finalStatus,
+                appliedGainDb = if (finalStatus == AudioEffectStatus.ENABLED) targetDb.db else 0.0f,
+                reason = when (finalStatus) {
+                    AudioEffectStatus.ENABLED -> "Active ${handle.backendType.name} (+${"%.1f".format(targetDb.db)} dB)"
+                    AudioEffectStatus.DISABLED -> "Standby ${handle.backendType.name} (+0.0 dB)"
+                    else -> "Gain update failed ($finalStatus)"
+                },
+                updatedAtMs = nowMs,
+            )
         }
-        registry.snapshot().forEach { entry ->
-            registry.updateEntry(entry.packageIdentity, entry.sessionId) {
-                it.copy(appliedGainDb = targetDb.db)
-            }
-        }
-        _state.value = _state.value.copy(activeSessions = registry.snapshot())
+        _state.value = _state.value.copy(
+            activeStatus = lastFailure ?: if (targetMb.millibels > 0) AudioEffectStatus.ENABLED else AudioEffectStatus.DISABLED,
+            activeSessions = registry.snapshot(),
+        )
     }
 
     fun awaitIdleForTest(timeoutMs: Long = 1000L): Boolean {
