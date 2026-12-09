@@ -27,6 +27,7 @@ object DarkColors {
     val OnSurfaceVariant     = Color(0xFFA3A8B8)
     val Outline              = Color(0x55E0B94A)
     val OutlineVariant       = Color(0xFF2A2F40)   // Stitch Dark Hairline
+    val SwitchTrackOff       = Color(0xFF666E88)   // Stitch Dark Switch Off Track
     val Error                = Color(0xFFF0706F)   // Stitch Dark Error
     val OnError              = Color(0xFF2A0808)
     val ErrorContainer       = Color(0xFF7F1D1D)
@@ -53,6 +54,7 @@ object LightColors {
     val SurfaceVariant       = Color(0xFFF0EDE5)   // Stitch Light Elevated
     val OnSurfaceVariant     = Color(0xFF5C6070)
     val Outline              = Color(0xFFE3DFD3)   // Stitch Light Hairline
+    val SwitchTrackOff       = Color(0xFF767B8C)   // Stitch Light Switch Off Track
     val Error                = Color(0xFFBA3532)   // Stitch Light Error
     val OnError              = Color(0xFFFCFBF8)
 }

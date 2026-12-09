@@ -44,7 +44,21 @@ class DspViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val pcmPlayer: HorusPcmPlayer,
     private val dspEngine: HorusDspEngine,
+    private val transparencyMonitor: TransparencyMonitorEngine,
 ) : ViewModel() {
+    val transparencyState: StateFlow<TransparencyUiState> = transparencyMonitor.state
+
+    fun startTransparency() {
+        transparencyMonitor.start(userConsented = true)
+    }
+
+    fun stopTransparency(reason: String = "Normal mode selected — Transparency Monitor stopped") {
+        transparencyMonitor.stop(reason)
+    }
+
+    fun refreshTransparencyPermission() {
+        transparencyMonitor.refreshPermission()
+    }
     companion object {
         private const val KEY_PRESET = "dsp_preset"
         private const val KEY_GAIN = "dsp_gain"
@@ -211,6 +225,7 @@ class DspViewModel @Inject constructor(
     override fun onCleared() {
         pcmPlayer.stop()
         dspEngine.release()
+        transparencyMonitor.stop("DspViewModel cleared")
         super.onCleared()
     }
 }

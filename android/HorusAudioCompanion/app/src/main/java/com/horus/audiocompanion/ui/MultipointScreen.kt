@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.multipoint.MultipointUiState
+import com.horus.audiocompanion.ui.components.HorusSwitch
 
 @Composable
 fun MultipointScreen(
@@ -57,7 +58,11 @@ fun MultipointScreen(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text("Call Priority (Mode B)")
-                    Switch(checked = state.callPriorityEnabled, onCheckedChange = onToggleCallPriority)
+                    HorusSwitch(
+                        checked = state.callPriorityEnabled,
+                        onCheckedChange = onToggleCallPriority,
+                        contentDescriptionLabel = "Call Priority (Mode B)",
+                    )
                 }
             }
         }

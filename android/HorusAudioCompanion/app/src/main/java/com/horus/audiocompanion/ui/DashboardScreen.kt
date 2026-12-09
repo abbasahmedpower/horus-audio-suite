@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.ui.components.LiveWaveformChart
 import com.horus.audiocompanion.ui.theme.SemanticColors
+import com.horus.audiocompanion.ui.components.HorusSwitch
 import com.horus.audiocompanion.viewmodel.HorusDashboardUiState
 
 @Composable
@@ -119,7 +120,11 @@ private fun ToggleRowCard(title: String, subtitle: String, checked: Boolean, onC
                 Text(title, fontWeight = FontWeight.Bold)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall)
             }
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
+            HorusSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                contentDescriptionLabel = title,
+            )
         }
     }
 }

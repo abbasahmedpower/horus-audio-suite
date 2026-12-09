@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
-        // Diagnostics / POC uses ContextCompat.checkSelfPermission on next run
+        dspVm.refreshTransparencyPermission()
     }
 
     private val overlayPermissionLauncher = registerForActivityResult(
@@ -210,6 +210,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            horusVm.incrementSessionLaunchCount()
+        }
         handleNavigationIntent(intent)
         hasBluetoothPermissions = checkBluetoothPermissionsGranted()
         if (hasBluetoothPermissions) multipointVm.refreshObservedLink(true)
@@ -232,7 +235,11 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            HorusAudioTheme {
+            val settingsSnap by horusVm.settingsSnapshot.collectAsStateWithLifecycle()
+            HorusAudioTheme(
+                themeMode = settingsSnap.themeMode,
+                appLanguage = settingsSnap.appLanguage,
+            ) {
                 val quickBoostState by maxBoostVm.state.collectAsStateWithLifecycle()
                 val sessionBrainState by maxBoostVm.sessionBrainState.collectAsStateWithLifecycle()
                 if (showVideoPlayer) {

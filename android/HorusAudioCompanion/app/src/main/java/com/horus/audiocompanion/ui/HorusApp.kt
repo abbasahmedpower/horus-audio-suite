@@ -15,6 +15,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.SessionBrainUiState
 import com.horus.audiocompanion.media.iptv.HorusIptvScreen
+import com.horus.audiocompanion.ui.theme.HorusAdaptiveLayout
+import com.horus.audiocompanion.ui.theme.HorusDesignTokens
+import com.horus.audiocompanion.ui.theme.HorusNavigationChrome
 import com.horus.audiocompanion.viewmodel.DspViewModel
 import com.horus.audiocompanion.viewmodel.HorusViewModel
 import com.horus.audiocompanion.viewmodel.MultipointViewModel
@@ -59,6 +62,8 @@ fun HorusApp(
     val playerState by playerVm.playerState.collectAsStateWithLifecycle()
     val libraryState by playerVm.libraryState.collectAsStateWithLifecycle()
     val guardStatuses by horusVm.guardStatuses.collectAsStateWithLifecycle()
+    val settingsSnap by horusVm.settingsSnapshot.collectAsStateWithLifecycle()
+    val transparencyState by dspVm.transparencyState.collectAsStateWithLifecycle()
     val locatorState by playerVm.locatorState.collectAsStateWithLifecycle()
 
     LaunchedEffect(playerVm, dspVm) {
@@ -76,8 +81,15 @@ fun HorusApp(
 
     if (showSettings) {
         HorusSettingsScreen(
+            settingsSnapshot = settingsSnap,
             backgroundMonitoring = dashState.backgroundMonitoringActive,
             crashReportingOptIn = dashState.optInCrashReporting,
+            onSelectThemeMode = horusVm::setThemeMode,
+            onSelectAppLanguage = horusVm::setAppLanguage,
+            onUpdateBoostLimits = horusVm::setBoostLimits,
+            onToggleGuard = horusVm::setGuardEnabled,
+            onRestoreBackupSettings = horusVm::applyRestoredSettings,
+            onDismissRatingPrompt = horusVm::dismissRatingPrompt,
             onToggleBackgroundMonitoring = {
                 horusVm.setBackgroundMonitoring(it)
                 onToggleBackgroundMonitoring(it)
@@ -102,56 +114,111 @@ fun HorusApp(
         return
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(stringResource(R.string.app_title), fontWeight = FontWeight.Bold)
-                        Text(stringResource(R.string.developer_signature), style = MaterialTheme.typography.labelSmall)
-                    }
-                },
-                actions = {
-                    TextButton(onClick = onOpenQuickBoost) {
-                        Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.quickboost_title))
-                    }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.nav_settings))
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            NavigationBar {
-                tabs.forEachIndexed { idx, tab ->
-                    val icon = when (tab) {
-                        HorusSection.HOME -> Icons.Default.Home
-                        HorusSection.STUDIO -> Icons.Default.Equalizer
-                        HorusSection.MUSIC -> Icons.Default.MusicNote
-                        HorusSection.VIDEO -> Icons.Default.Movie
-                        HorusSection.LIVE -> Icons.Default.LiveTv
-                        HorusSection.DEVICES -> Icons.Default.Headphones
-                    }
-                    NavigationBarItem(
-                        selected = selectedIndex == idx,
-                        onClick = { horusVm.selectTab(idx) },
-                        icon = { Icon(icon, contentDescription = stringResource(tab.labelRes)) },
-                        label = { Text(stringResource(tab.labelRes)) },
-                    )
-                }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val adaptiveSpec = HorusAdaptiveLayout.compute(
+            widthDp = maxWidth.value.toInt(),
+            heightDp = maxHeight.value.toInt(),
+        )
+        val tabIcons: (HorusSection) -> androidx.compose.ui.graphics.vector.ImageVector = { tab ->
+            when (tab) {
+                HorusSection.HOME -> Icons.Default.Home
+                HorusSection.STUDIO -> Icons.Default.Equalizer
+                HorusSection.MUSIC -> Icons.Default.MusicNote
+                HorusSection.VIDEO -> Icons.Default.Movie
+                HorusSection.LIVE -> Icons.Default.LiveTv
+                HorusSection.DEVICES -> Icons.Default.Headphones
             }
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        }
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(stringResource(R.string.app_title), fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.developer_signature), style = MaterialTheme.typography.labelSmall)
+                        }
+                    },
+                    actions = {
+                        TextButton(onClick = onOpenQuickBoost) {
+                            Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.quickboost_title))
+                        }
+                        IconButton(onClick = { showSettings = true }) {
+                            Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.nav_settings))
+                        }
+                    },
+                )
+            },
+            bottomBar = {
+                if (adaptiveSpec.navigationChrome == HorusNavigationChrome.BOTTOM_BAR) {
+                    NavigationBar {
+                        tabs.forEachIndexed { idx, tab ->
+                            NavigationBarItem(
+                                selected = selectedIndex == idx,
+                                onClick = { horusVm.selectTab(idx) },
+                                icon = { Icon(tabIcons(tab), contentDescription = stringResource(tab.labelRes)) },
+                                label = { Text(stringResource(tab.labelRes)) },
+                            )
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                when (adaptiveSpec.navigationChrome) {
+                    HorusNavigationChrome.NAVIGATION_RAIL -> {
+                        NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                            tabs.forEachIndexed { idx, tab ->
+                                NavigationRailItem(
+                                    selected = selectedIndex == idx,
+                                    onClick = { horusVm.selectTab(idx) },
+                                    icon = { Icon(tabIcons(tab), contentDescription = stringResource(tab.labelRes)) },
+                                    label = { Text(stringResource(tab.labelRes)) },
+                                )
+                            }
+                        }
+                    }
+                    HorusNavigationChrome.PERSISTENT_SIDEBAR -> {
+                        Surface(
+                            modifier = Modifier
+                                .width(220.dp)
+                                .fillMaxHeight(),
+                            tonalElevation = 2.dp,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(HorusDesignTokens.SpaceMd),
+                                verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
+                            ) {
+                                tabs.forEachIndexed { idx, tab ->
+                                    NavigationDrawerItem(
+                                        selected = selectedIndex == idx,
+                                        onClick = { horusVm.selectTab(idx) },
+                                        icon = { Icon(tabIcons(tab), contentDescription = stringResource(tab.labelRes)) },
+                                        label = { Text(stringResource(tab.labelRes)) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    HorusNavigationChrome.BOTTOM_BAR -> Unit
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(horizontal = adaptiveSpec.horizontalMarginDp.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
             if (!hasBluetoothPermissions) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -230,6 +297,10 @@ fun HorusApp(
                             HorusNoiseControlCard(
                                 hardwareAncSupported = false,
                                 hardwareTransparencySupported = false,
+                                transparencyState = transparencyState,
+                                onStartTransparency = dspVm::startTransparency,
+                                onStopTransparency = { dspVm.stopTransparency() },
+                                onRequestMicPermission = onRequestMicPermission,
                             )
                             FindMyBudsScreen(
                                 locatorState = locatorState,
@@ -293,6 +364,8 @@ fun HorusApp(
                         }
                     }
                 }
+            }
+        }
             }
         }
     }

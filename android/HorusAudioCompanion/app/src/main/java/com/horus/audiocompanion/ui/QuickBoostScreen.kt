@@ -27,6 +27,7 @@ import com.horus.audiocompanion.audio.MaxBoostDspState
 import com.horus.audiocompanion.audio.MaxBoostUiState
 import com.horus.audiocompanion.audio.SessionBrainUiState
 import com.horus.audiocompanion.ui.components.HorusGainHeadroomGauge
+import com.horus.audiocompanion.ui.components.HorusSwitch
 import java.util.Locale
 
 @Composable
@@ -123,7 +124,7 @@ fun QuickBoostScreen(
                                     )
                                 }
                             }
-                            Switch(
+                            HorusSwitch(
                                 checked = state.overlayEnabled,
                                 onCheckedChange = { wantEnable ->
                                     if (wantEnable && !state.canDrawOverlays) {
@@ -132,6 +133,7 @@ fun QuickBoostScreen(
                                         onToggleOverlay(wantEnable)
                                     }
                                 },
+                                contentDescriptionLabel = stringResource(R.string.overlay_toggle_title),
                             )
                         }
                         if (!state.canDrawOverlays) {
@@ -188,9 +190,10 @@ fun QuickBoostScreen(
                                 )
                             }
                         }
-                        Switch(
+                        HorusSwitch(
                             checked = state.volumeBoostEnabled,
                             onCheckedChange = onToggleVolumeBoost,
+                            contentDescriptionLabel = stringResource(R.string.volume_boost_label),
                         )
                     }
 

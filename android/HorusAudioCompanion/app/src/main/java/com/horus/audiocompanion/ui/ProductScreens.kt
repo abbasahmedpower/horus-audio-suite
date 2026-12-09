@@ -42,6 +42,7 @@ import com.horus.audiocompanion.data.LocalAudioTrack
 import com.horus.audiocompanion.data.MusicLibraryTab
 import com.horus.audiocompanion.media.video.MxGestureMath
 import com.horus.audiocompanion.ui.components.HorusGainHeadroomGauge
+import com.horus.audiocompanion.ui.components.HorusSwitch
 import com.horus.audiocompanion.viewmodel.LibraryUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -273,7 +274,11 @@ fun SoundProductScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(stringResource(R.string.ab_compare_label))
-                        Switch(checked = playerState.abCompareOriginal, onCheckedChange = onToggleAbOriginal)
+                        HorusSwitch(
+                            checked = playerState.abCompareOriginal,
+                            onCheckedChange = onToggleAbOriginal,
+                            contentDescriptionLabel = stringResource(R.string.ab_compare_label),
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -330,7 +335,11 @@ fun SoundProductScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(stringResource(R.string.advanced_eq_label), style = MaterialTheme.typography.titleMedium)
-                Switch(checked = showAdvancedEq, onCheckedChange = { showAdvancedEq = it })
+                HorusSwitch(
+                    checked = showAdvancedEq,
+                    onCheckedChange = { showAdvancedEq = it },
+                    contentDescriptionLabel = stringResource(R.string.advanced_eq_label),
+                )
             }
         }
 

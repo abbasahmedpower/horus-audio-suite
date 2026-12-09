@@ -1,21 +1,46 @@
 package com.horus.audiocompanion.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
 /**
- * HORUS PRO Design System Tokens (4dp baseline grid, WCAG AA touch targets).
+ * HORUS Audio Design System Tokens (Google Stitch specification):
+ * Strict 4dp baseline grid, >= 48dp accessible touch targets, zero sharp corners.
  */
 object HorusDesignTokens {
+    // Spacing scale (4dp grid)
     val SpaceXs = 4.dp
     val SpaceSm = 8.dp
-    val SpaceMd = 16.dp
-    val SpaceLg = 24.dp
-    val SpaceXl = 32.dp
+    val SpaceMd = 12.dp
+    val SpaceLg = 16.dp
+    val SpaceXl = 20.dp
+    val Space2xl = 24.dp
+    val Space3xl = 32.dp
+    val PageMargin = 20.dp
+    val SectionGap = 24.dp
 
-    val RadiusCard = 20.dp
-    val RadiusButton = 16.dp
+    // Squircle radii (zero sharp corners anywhere)
     val RadiusChip = 12.dp
+    val RadiusButton = 16.dp
+    val RadiusTile = 20.dp
+    val RadiusArt = 24.dp
+    val RadiusCard = 28.dp
+    val RadiusSheet = 32.dp
+    val RadiusPill = 999.dp
 
+    // Accessibility & switch geometry
     val MinTouchTarget = 48.dp
+    val SwitchWidth = 52.dp
+    val SwitchHeight = 32.dp
+    val SwitchThumbSize = 26.dp
     val ElevationCard = 2.dp
 }
+
+val HorusShapes = Shapes(
+    extraSmall = RoundedCornerShape(HorusDesignTokens.RadiusChip),
+    small = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+    medium = RoundedCornerShape(HorusDesignTokens.RadiusTile),
+    large = RoundedCornerShape(HorusDesignTokens.RadiusCard),
+    extraLarge = RoundedCornerShape(HorusDesignTokens.RadiusSheet),
+)

@@ -7,9 +7,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.horus.audiocompanion.audio.guards.GuardId
+import com.horus.audiocompanion.ui.theme.AppLanguage
+import com.horus.audiocompanion.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -51,6 +55,13 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         val LIBRARY_AUDIO_CATEGORY = stringPreferencesKey("library_audio_category")
         val LIBRARY_MUSIC_TAB = stringPreferencesKey("library_music_tab")
         val LIBRARY_VIDEO_TAB = stringPreferencesKey("library_video_tab")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
+        val MAX_BOOST_LIMIT_DB = floatPreferencesKey("max_boost_limit_db")
+        val BOOST_WARN_THRESHOLD_DB = floatPreferencesKey("boost_warn_threshold_db")
+        val ENABLED_GUARDS = stringPreferencesKey("enabled_guards")
+        val SESSION_LAUNCH_COUNT = intPreferencesKey("session_launch_count")
+        val RATING_PROMPT_DISMISSED = booleanPreferencesKey("rating_prompt_dismissed")
     }
 
     private val safeData: Flow<Preferences> = context.horusDataStore.data.catch { exc ->
@@ -159,5 +170,69 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
 
     suspend fun setOverlayEnabled(enabled: Boolean) {
         context.horusDataStore.edit { it[Keys.OVERLAY_ENABLED] = enabled }
+    }
+
+    val settingsSnapshot: Flow<HorusSettingsSnapshot> = safeData.map { prefs ->
+        val theme = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK
+        val lang = prefs[Keys.APP_LANGUAGE]?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() } ?: AppLanguage.SYSTEM
+        val maxLimit = (prefs[Keys.MAX_BOOST_LIMIT_DB] ?: 20.0f).coerceIn(6.0f, 64.0f)
+        val warnThreshold = (prefs[Keys.BOOST_WARN_THRESHOLD_DB] ?: 20.0f).coerceIn(6.0f, 48.0f)
+        val guards = prefs[Keys.ENABLED_GUARDS]?.let { csv ->
+            if (csv.isBlank()) emptySet() else csv.split(",").mapNotNull { n -> runCatching { GuardId.valueOf(n) }.getOrNull() }.toSet()
+        } ?: GuardId.entries.toSet()
+        HorusSettingsSnapshot(
+            themeMode = theme,
+            appLanguage = lang,
+            maxBoostLimitDb = maxLimit,
+            boostWarningThresholdDb = warnThreshold,
+            enabledGuards = guards,
+            sessionLaunchCount = (prefs[Keys.SESSION_LAUNCH_COUNT] ?: 0).coerceAtLeast(0),
+            ratingPromptDismissed = prefs[Keys.RATING_PROMPT_DISMISSED] ?: false,
+        )
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.horusDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        context.horusDataStore.edit { it[Keys.APP_LANGUAGE] = language.name }
+    }
+
+    suspend fun setBoostLimits(maxBoostLimitDb: Float, warningThresholdDb: Float) {
+        context.horusDataStore.edit {
+            it[Keys.MAX_BOOST_LIMIT_DB] = maxBoostLimitDb.coerceIn(6.0f, 64.0f)
+            it[Keys.BOOST_WARN_THRESHOLD_DB] = warningThresholdDb.coerceIn(6.0f, 48.0f)
+        }
+    }
+
+    suspend fun setGuardEnabled(guardId: GuardId, enabled: Boolean) {
+        context.horusDataStore.edit { prefs ->
+            val current = prefs[Keys.ENABLED_GUARDS]?.let { csv ->
+                if (csv.isBlank()) emptySet() else csv.split(",").mapNotNull { n -> runCatching { GuardId.valueOf(n) }.getOrNull() }.toSet()
+            } ?: GuardId.entries.toSet()
+            val updated = if (enabled) current + guardId else current - guardId
+            prefs[Keys.ENABLED_GUARDS] = updated.sortedBy { it.ordinal }.joinToString(",") { it.name }
+        }
+    }
+
+    suspend fun applyRestoredSettings(snapshot: HorusSettingsSnapshot) {
+        context.horusDataStore.edit {
+            it[Keys.THEME_MODE] = snapshot.themeMode.name
+            it[Keys.APP_LANGUAGE] = snapshot.appLanguage.name
+            it[Keys.MAX_BOOST_LIMIT_DB] = snapshot.maxBoostLimitDb.coerceIn(6.0f, 64.0f)
+            it[Keys.BOOST_WARN_THRESHOLD_DB] = snapshot.boostWarningThresholdDb.coerceIn(6.0f, 48.0f)
+            it[Keys.ENABLED_GUARDS] = snapshot.enabledGuards.sortedBy { g -> g.ordinal }.joinToString(",") { g -> g.name }
+        }
+    }
+
+    suspend fun incrementSessionLaunchCount() {
+        context.horusDataStore.edit { prefs ->
+            prefs[Keys.SESSION_LAUNCH_COUNT] = (prefs[Keys.SESSION_LAUNCH_COUNT] ?: 0) + 1
+        }
+    }
+
+    suspend fun dismissRatingPrompt() {
+        context.horusDataStore.edit { it[Keys.RATING_PROMPT_DISMISSED] = true }
     }
 }

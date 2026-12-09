@@ -31,8 +31,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -52,6 +50,7 @@ import com.horus.audiocompanion.audio.MaxBoostMath
 import com.horus.audiocompanion.audio.boost.HorusBoostStatusMapper
 import com.horus.audiocompanion.audio.boost.HorusSystemVolumeController
 import com.horus.audiocompanion.audio.boost.HorusVolumeBoostEngine
+import com.horus.audiocompanion.ui.components.HorusSwitch
 import com.horus.audiocompanion.ui.theme.HorusAudioTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -183,16 +182,13 @@ class QuickPanelActivity : ComponentActivity() {
                                         color = Color(0xFFD8A93B),
                                         modifier = Modifier.padding(end = 8.dp),
                                     )
-                                    Switch(
+                                    HorusSwitch(
                                         checked = maxBoostState.volumeBoostEnabled,
                                         onCheckedChange = { enabled ->
                                             maxBoostController.setVolumeBoostEnabled(enabled)
                                             boostEngine.setMasterEnabled(enabled)
                                         },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Color(0xFF0B0D10),
-                                            checkedTrackColor = Color(0xFFD8A93B),
-                                        ),
+                                        contentDescriptionLabel = stringResource(R.string.quick_panel_volume_boost),
                                     )
                                 }
                             }

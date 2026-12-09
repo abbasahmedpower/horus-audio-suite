@@ -43,6 +43,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import com.horus.audiocompanion.ui.components.HorusSwitch
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -1121,7 +1122,11 @@ private fun HorusAudioStudioOverlayDrawer(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Path A HORUS DSP", color = Color.White)
-                Switch(checked = dspEnabled, onCheckedChange = onToggleDsp)
+                HorusSwitch(
+                    checked = dspEnabled,
+                    onCheckedChange = onToggleDsp,
+                    contentDescriptionLabel = "Path A HORUS DSP",
+                )
             }
 
             Text(

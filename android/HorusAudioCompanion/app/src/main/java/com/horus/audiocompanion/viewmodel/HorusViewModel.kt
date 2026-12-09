@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.horus.audiocompanion.audio.guards.GuardId
 import com.horus.audiocompanion.audio.guards.GuardStatus
 import com.horus.audiocompanion.audio.guards.HorusGuardsRegistry
 import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
@@ -13,6 +14,9 @@ import com.horus.audiocompanion.bluetooth.BleScannerManager
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
 import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import com.horus.audiocompanion.data.HorusPreferencesRepository
+import com.horus.audiocompanion.data.HorusSettingsSnapshot
+import com.horus.audiocompanion.ui.theme.AppLanguage
+import com.horus.audiocompanion.ui.theme.ThemeMode
 import com.horus.audiocompanion.engine.BatteryEtaEstimate
 import com.horus.audiocompanion.engine.BatteryPredictor
 import com.horus.audiocompanion.engine.ConnectionRiskPrediction
@@ -60,6 +64,11 @@ class HorusViewModel @Inject constructor(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = guardsRegistry.snapshot(),
+    )
+    val settingsSnapshot: StateFlow<HorusSettingsSnapshot> = prefs.settingsSnapshot.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = HorusSettingsSnapshot(),
     )
 
     fun manualRefresh(hasPermissions: Boolean) {
@@ -168,6 +177,34 @@ class HorusViewModel @Inject constructor(
 
     fun setOptInCrashReporting(enabled: Boolean) {
         viewModelScope.launch { prefs.setOptInCrashReporting(enabled) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { prefs.setThemeMode(mode) }
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        viewModelScope.launch { prefs.setAppLanguage(language) }
+    }
+
+    fun setBoostLimits(maxBoostLimitDb: Float, warningThresholdDb: Float) {
+        viewModelScope.launch { prefs.setBoostLimits(maxBoostLimitDb, warningThresholdDb) }
+    }
+
+    fun setGuardEnabled(guardId: GuardId, enabled: Boolean) {
+        viewModelScope.launch { prefs.setGuardEnabled(guardId, enabled) }
+    }
+
+    fun applyRestoredSettings(snapshot: HorusSettingsSnapshot) {
+        viewModelScope.launch { prefs.applyRestoredSettings(snapshot) }
+    }
+
+    fun incrementSessionLaunchCount() {
+        viewModelScope.launch { prefs.incrementSessionLaunchCount() }
+    }
+
+    fun dismissRatingPrompt() {
+        viewModelScope.launch { prefs.dismissRatingPrompt() }
     }
 
     fun onLifecycleStart(hasScanPerm: Boolean) {
