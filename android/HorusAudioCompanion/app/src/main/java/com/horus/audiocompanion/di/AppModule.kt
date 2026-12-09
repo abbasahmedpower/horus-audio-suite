@@ -14,6 +14,8 @@ import com.horus.audiocompanion.audio.TransparencyMonitorEngine
 import com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory
 import com.horus.audiocompanion.audio.boost.HorusSystemVolumeController
 import com.horus.audiocompanion.audio.boost.HorusVolumeBoostEngine
+import com.horus.audiocompanion.audio.guards.HorusGuardsRegistry
+import com.horus.audiocompanion.audio.guards.SessionGuard
 import com.horus.audiocompanion.bluetooth.BleScannerManager
 import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import com.horus.audiocompanion.data.HorusPreferencesRepository
@@ -129,4 +131,11 @@ object AppModule {
     @Singleton
     fun provideHorusSystemVolumeController(@ApplicationContext context: Context): HorusSystemVolumeController =
         HorusSystemVolumeController(context)
+
+    @Provides
+    @Singleton
+    fun provideHorusGuardsRegistry(@ApplicationContext context: Context): HorusGuardsRegistry =
+        HorusGuardsRegistry(
+            sessionGuard = SessionGuard(ownPackageName = context.packageName),
+        )
 }

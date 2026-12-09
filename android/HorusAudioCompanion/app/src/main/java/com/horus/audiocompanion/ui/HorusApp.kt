@@ -58,6 +58,7 @@ fun HorusApp(
     val mpState by multipointVm.state.collectAsStateWithLifecycle()
     val playerState by playerVm.playerState.collectAsStateWithLifecycle()
     val libraryState by playerVm.libraryState.collectAsStateWithLifecycle()
+    val guardStatuses by horusVm.guardStatuses.collectAsStateWithLifecycle()
     val locatorState by playerVm.locatorState.collectAsStateWithLifecycle()
 
     LaunchedEffect(playerVm, dspVm) {
@@ -278,6 +279,7 @@ fun HorusApp(
                                     )
                                     3 -> DiagnosticsScreen(
                                         sessionBrainState = sessionBrainState,
+                                        guardStatuses = guardStatuses,
                                         onRequestMicPermission = onRequestMicPermission,
                                     )
                                     else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

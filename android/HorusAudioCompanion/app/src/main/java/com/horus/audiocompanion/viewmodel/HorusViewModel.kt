@@ -5,6 +5,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.horus.audiocompanion.audio.guards.GuardStatus
+import com.horus.audiocompanion.audio.guards.HorusGuardsRegistry
 import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
 import com.horus.audiocompanion.bluetooth.BleDeviceTelemetry
 import com.horus.audiocompanion.bluetooth.BleScannerManager
@@ -51,8 +53,14 @@ class HorusViewModel @Inject constructor(
     private val scanner: BleScannerManager,
     private val prefs: HorusPreferencesRepository,
     private val authoritativeRepo: AuthoritativeDeviceRepository,
+    val guardsRegistry: HorusGuardsRegistry,
 ) : ViewModel() {
     val authoritativeSnapshot: StateFlow<AuthoritativeBatterySnapshot> = authoritativeRepo.snapshot
+    val guardStatuses: StateFlow<List<GuardStatus>> = guardsRegistry.allStatuses.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = guardsRegistry.snapshot(),
+    )
 
     fun manualRefresh(hasPermissions: Boolean) {
         if (!hasPermissions) {

@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.audio.BoostPocResult
 import com.horus.audiocompanion.audio.HorusBoostPoc
 import com.horus.audiocompanion.audio.SessionBrainUiState
+import com.horus.audiocompanion.audio.guards.GuardSeverity
+import com.horus.audiocompanion.audio.guards.GuardStatus
 import com.horus.audiocompanion.engine.HorusLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -26,6 +28,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun DiagnosticsScreen(
     sessionBrainState: SessionBrainUiState,
+    guardStatuses: List<GuardStatus> = emptyList(),
     onRequestMicPermission: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -78,6 +81,49 @@ fun DiagnosticsScreen(
                     Text(sessionBrainState.tier1Status, style = MaterialTheme.typography.bodySmall)
                     Text(sessionBrainState.tier3ProbeStatus, style = MaterialTheme.typography.bodySmall)
                     Text(sessionBrainState.tier4RootStatus, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        if (guardStatuses.isNotEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "HORUS Safety Guards (${guardStatuses.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        guardStatuses.forEach { guard ->
+                            val badgeColor = when (guard.severity) {
+                                GuardSeverity.OK -> MaterialTheme.colorScheme.primary
+                                GuardSeverity.WARNING -> MaterialTheme.colorScheme.tertiary
+                                GuardSeverity.INTERVENING -> MaterialTheme.colorScheme.secondary
+                                GuardSeverity.BLOCKED -> MaterialTheme.colorScheme.error
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "${guard.title} • ${guard.severity.name}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = badgeColor,
+                                    )
+                                    Text(guard.summary, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (guard.metric.isNotEmpty()) {
+                                    Text(
+                                        guard.metric,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
