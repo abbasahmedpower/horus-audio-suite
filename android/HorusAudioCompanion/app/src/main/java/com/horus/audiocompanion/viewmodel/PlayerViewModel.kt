@@ -16,9 +16,11 @@ import com.horus.audiocompanion.audio.MusicPlayerUiState
 import com.horus.audiocompanion.audio.SoundProfile
 import com.horus.audiocompanion.data.AudioLibraryCategory
 import com.horus.audiocompanion.data.HorusPreferencesRepository
+import com.horus.audiocompanion.data.LibrarySortOrder
 import com.horus.audiocompanion.data.LocalAudioLibraryRepository
 import com.horus.audiocompanion.data.LocalAudioTrack
 import com.horus.audiocompanion.data.MusicLibraryTab
+import com.horus.audiocompanion.data.VideoLibraryTab
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -43,6 +45,7 @@ class PlayerViewModel @Inject constructor(
     private val librarySync = LibrarySyncUseCase(
         dataSource = libraryRepo,
         scope = viewModelScope,
+        preferencesStore = prefs,
     )
     val libraryState: StateFlow<LibraryUiState> = librarySync.state
 
@@ -79,6 +82,14 @@ class PlayerViewModel @Inject constructor(
     fun selectAudioCategory(category: AudioLibraryCategory) = librarySync.selectAudioCategory(category)
 
     fun selectLibraryTab(tab: MusicLibraryTab) = librarySync.selectLibraryTab(tab)
+
+    fun selectVideoTab(tab: VideoLibraryTab) = librarySync.selectVideoTab(tab)
+
+    fun selectAudioSortOrder(sortOrder: LibrarySortOrder) = librarySync.selectAudioSortOrder(sortOrder)
+
+    fun selectVideoSortOrder(sortOrder: LibrarySortOrder) = librarySync.selectVideoSortOrder(sortOrder)
+
+    fun clearSearchAndFilters() = librarySync.clearSearchAndFilters()
 
     fun bindMusicAudioSessionListener(onBound: (Int) -> Unit) {
         musicPlayer.onAudioSessionIdBound = onBound

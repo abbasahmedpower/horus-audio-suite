@@ -1,17 +1,27 @@
 package com.horus.audiocompanion.viewmodel
 
+import com.horus.audiocompanion.data.AudioLibraryCategory
+import com.horus.audiocompanion.data.LibraryPreferences
+import com.horus.audiocompanion.data.LibraryPreferencesStore
+import com.horus.audiocompanion.data.LibrarySortOrder
 import com.horus.audiocompanion.data.LocalAudioTrack
 import com.horus.audiocompanion.data.LocalVideoItem
 import com.horus.audiocompanion.data.MediaLibraryDataSource
+import com.horus.audiocompanion.data.MusicLibraryTab
+import com.horus.audiocompanion.data.VideoLibraryTab
 import com.horus.audiocompanion.data.VideoPermissionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.Closeable
@@ -25,6 +35,8 @@ class LibrarySyncUseCaseTest {
         var videoPerm: VideoPermissionState = VideoPermissionState.DENIED,
         var audioTracks: List<LocalAudioTrack> = emptyList(),
         var videoItems: List<LocalVideoItem> = emptyList(),
+        var throwOnAudioScan: Throwable? = null,
+        var throwOnVideoScan: Throwable? = null,
     ) : MediaLibraryDataSource {
         val audioScanCalls = AtomicInteger(0)
         val videoScanCalls = AtomicInteger(0)
@@ -37,11 +49,13 @@ class LibrarySyncUseCaseTest {
 
         override suspend fun scanDeviceLibrary(): List<LocalAudioTrack> {
             audioScanCalls.incrementAndGet()
+            throwOnAudioScan?.let { throw it }
             return if (audioGranted) audioTracks else emptyList()
         }
 
         override suspend fun scanDeviceVideos(): List<LocalVideoItem> {
             videoScanCalls.incrementAndGet()
+            throwOnVideoScan?.let { throw it }
             return if (videoPerm != VideoPermissionState.DENIED) videoItems else emptyList()
         }
 
@@ -53,6 +67,35 @@ class LibrarySyncUseCaseTest {
 
         fun emitAudioMediaChange() = onAudioChangedCb?.invoke()
         fun emitVideoMediaChange() = onVideoChangedCb?.invoke()
+    }
+
+    private class FakeLibraryPreferencesStore(
+        initial: LibraryPreferences = LibraryPreferences(),
+    ) : LibraryPreferencesStore {
+        private val flow = MutableStateFlow(initial)
+        override val libraryPreferences: Flow<LibraryPreferences> = flow
+
+        override suspend fun setAudioSortOrder(sortOrder: LibrarySortOrder) {
+            flow.value = flow.value.copy(audioSortOrder = sortOrder)
+        }
+
+        override suspend fun setVideoSortOrder(sortOrder: LibrarySortOrder) {
+            flow.value = flow.value.copy(videoSortOrder = sortOrder)
+        }
+
+        override suspend fun setAudioCategory(category: AudioLibraryCategory) {
+            flow.value = flow.value.copy(audioCategory = category)
+        }
+
+        override suspend fun setMusicTab(tab: MusicLibraryTab) {
+            flow.value = flow.value.copy(musicTab = tab)
+        }
+
+        override suspend fun setVideoTab(tab: VideoLibraryTab) {
+            flow.value = flow.value.copy(videoTab = tab)
+        }
+
+        fun snapshot(): LibraryPreferences = flow.value
     }
 
     private fun sampleTrack(id: Long, title: String) = LocalAudioTrack(
@@ -187,6 +230,100 @@ class LibrarySyncUseCaseTest {
 
         useCase.close()
         assertTrue(ds.observerClosed.get())
+        scope.cancel()
+    }
+
+    @Test
+    fun preferencesStore_persistsAndRestoresSortCategoryAndVideoTabsAndUnifiedSearch() = runBlocking {
+        val store = FakeLibraryPreferencesStore(
+            LibraryPreferences(
+                audioSortOrder = LibrarySortOrder.DURATION_DESC,
+                videoSortOrder = LibrarySortOrder.FOLDER_ASC,
+                audioCategory = AudioLibraryCategory.ALL_AUDIO,
+                musicTab = MusicLibraryTab.FOLDERS,
+                videoTab = VideoLibraryTab.FOLDERS,
+            ),
+        )
+        val ds = FakeMediaLibraryDataSource(
+            audioGranted = true,
+            videoPerm = VideoPermissionState.FULL_ACCESS,
+            audioTracks = listOf(
+                sampleTrack(1L, "أحمد").copy(durationMs = 100_000L),
+                sampleTrack(2L, "كِتَاب").copy(durationMs = 300_000L),
+            ),
+            videoItems = listOf(
+                sampleVideo(10L, "مدرسة").copy(folderName = "Zulu"),
+                sampleVideo(11L, "أحمد فيديو").copy(folderName = "Alpha"),
+            ),
+        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val useCase = LibrarySyncUseCase(ds, scope, observerDebounceMs = 20L, preferencesStore = store)
+
+        // Restored preferences applied immediately
+        assertEquals(LibrarySortOrder.DURATION_DESC, useCase.state.value.audioSortOrder)
+        assertEquals(LibrarySortOrder.FOLDER_ASC, useCase.state.value.videoSortOrder)
+        assertEquals(MusicLibraryTab.FOLDERS, useCase.state.value.selectedTab)
+        assertEquals(VideoLibraryTab.FOLDERS, useCase.state.value.selectedVideoTab)
+        assertEquals(listOf(2L, 1L), useCase.state.value.filteredTracks.map { it.id })
+        assertEquals(listOf(11L, 10L), useCase.state.value.filteredVideos.map { it.id })
+
+        // Unified search filters both audio and video with Arabic normalization
+        useCase.updateSearchQuery("احمد")
+        assertEquals(1, useCase.state.value.filteredTracks.size)
+        assertEquals(1, useCase.state.value.filteredVideos.size)
+        assertEquals(2, useCase.state.value.unifiedMatchCount)
+
+        // Updating sort/tab persists back to preferencesStore
+        useCase.selectVideoSortOrder(LibrarySortOrder.TITLE_DESC)
+        useCase.selectAudioCategory(AudioLibraryCategory.MUSIC)
+        useCase.selectVideoTab(VideoLibraryTab.VIDEOS)
+        assertEquals(LibrarySortOrder.TITLE_DESC, store.snapshot().videoSortOrder)
+        assertEquals(AudioLibraryCategory.MUSIC, store.snapshot().audioCategory)
+        assertEquals(VideoLibraryTab.VIDEOS, store.snapshot().videoTab)
+
+        // Clear search & filters restores full lists
+        useCase.clearSearchAndFilters()
+        assertEquals("", useCase.state.value.searchQuery)
+        assertEquals(AudioLibraryCategory.ALL_AUDIO, useCase.state.value.selectedCategory)
+        assertEquals(2, useCase.state.value.filteredTracks.size)
+        assertEquals(2, useCase.state.value.filteredVideos.size)
+
+        useCase.close()
+        scope.cancel()
+    }
+
+    @Test
+    fun scanErrors_surfaceHonestlyAndClearOnRetry() = runBlocking {
+        val ds = FakeMediaLibraryDataSource(
+            audioGranted = true,
+            videoPerm = VideoPermissionState.FULL_ACCESS,
+            audioTracks = listOf(sampleTrack(1L, "Recovered Track")),
+            videoItems = listOf(sampleVideo(10L, "Recovered Video")),
+            throwOnAudioScan = SecurityException("Audio MediaStore denied"),
+            throwOnVideoScan = IllegalStateException("Video cursor unavailable"),
+        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val useCase = LibrarySyncUseCase(ds, scope, observerDebounceMs = 20L)
+
+        assertNotNull(useCase.state.value.audioScanError)
+        assertTrue(useCase.state.value.audioScanError!!.contains("Audio MediaStore denied"))
+        assertNotNull(useCase.state.value.videoScanError)
+        assertTrue(useCase.state.value.videoScanError!!.contains("Video cursor unavailable"))
+        assertFalse(useCase.state.value.isScanning)
+        assertFalse(useCase.state.value.isVideoScanning)
+
+        // Retry after transient error resolves
+        ds.throwOnAudioScan = null
+        ds.throwOnVideoScan = null
+        useCase.scanDeviceLibrary()
+        useCase.scanDeviceVideos()
+
+        assertNull(useCase.state.value.audioScanError)
+        assertNull(useCase.state.value.videoScanError)
+        assertEquals(1, useCase.state.value.filteredTracks.size)
+        assertEquals(1, useCase.state.value.filteredVideos.size)
+
+        useCase.close()
         scope.cancel()
     }
 }

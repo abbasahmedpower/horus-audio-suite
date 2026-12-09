@@ -1,6 +1,7 @@
 package com.horus.audiocompanion.ui
 
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -29,10 +30,13 @@ import com.horus.audiocompanion.audio.*
 import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
 import com.horus.audiocompanion.bluetooth.HorusConnectionState
 import com.horus.audiocompanion.bluetooth.IdentityConfidence
+import com.horus.audiocompanion.data.AudioLibraryCategory
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
+import com.horus.audiocompanion.data.LibrarySortOrder
 import com.horus.audiocompanion.data.LocalAudioLibraryFilter
 import com.horus.audiocompanion.data.LocalAudioTrack
 import com.horus.audiocompanion.data.MusicLibraryTab
+import com.horus.audiocompanion.media.video.MxGestureMath
 import com.horus.audiocompanion.ui.components.HorusGainHeadroomGauge
 import com.horus.audiocompanion.viewmodel.LibraryUiState
 import kotlinx.coroutines.Dispatchers
@@ -334,6 +338,10 @@ fun PlayerScreen(
     onToggleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
     onSelectLibraryTab: (MusicLibraryTab) -> Unit = {},
+    onSelectAudioCategory: (AudioLibraryCategory) -> Unit = {},
+    onSelectAudioSortOrder: (LibrarySortOrder) -> Unit = {},
+    onClearSearchAndFilters: () -> Unit = {},
+    onPlayMatchingVideo: (Uri) -> Unit = {},
     onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
     onSetPlaybackSpeed: (Float) -> Unit = {},
     onSetSleepTimerMinutes: (Int) -> Unit = {},
@@ -557,15 +565,25 @@ fun PlayerScreen(
             }
         }
 
-        if (libraryState.hasAudioPermission) {
+        if (libraryState.hasAudioPermission || libraryState.hasVideoPermission) {
             OutlinedTextField(
                 value = libraryState.searchQuery,
                 onValueChange = onSearchQueryChange,
-                label = { Text(stringResource(R.string.search_library_hint)) },
+                label = { Text(stringResource(R.string.search_unified_hint)) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (libraryState.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.clear_search))
+                        }
+                    }
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+
+        if (libraryState.hasAudioPermission) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(MusicLibraryTab.entries) { tab ->
                     FilterChip(
@@ -576,6 +594,65 @@ fun PlayerScreen(
                         },
                         label = { Text(tab.label) },
                     )
+                }
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(AudioLibraryCategory.entries) { category ->
+                    val catLabel = when (category) {
+                        AudioLibraryCategory.ALL_AUDIO -> stringResource(R.string.cat_all_audio)
+                        AudioLibraryCategory.MUSIC -> stringResource(R.string.cat_music)
+                        AudioLibraryCategory.PODCASTS -> stringResource(R.string.cat_podcasts)
+                        AudioLibraryCategory.AUDIOBOOKS -> stringResource(R.string.cat_audiobooks)
+                        AudioLibraryCategory.RECORDINGS -> stringResource(R.string.cat_recordings)
+                    }
+                    FilterChip(
+                        selected = libraryState.selectedCategory == category,
+                        onClick = { onSelectAudioCategory(category) },
+                        label = { Text(catLabel) },
+                    )
+                }
+                items(LibrarySortOrder.entries) { order ->
+                    FilterChip(
+                        selected = libraryState.audioSortOrder == order,
+                        onClick = { onSelectAudioSortOrder(order) },
+                        label = { Text(sortOrderLabel(order)) },
+                    )
+                }
+            }
+        }
+
+        if (libraryState.isScanning) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
+        libraryState.audioScanError?.let { err ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.library_scan_error_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                    TextButton(onClick = onScanLibrary) {
+                        Text(stringResource(R.string.retry_scan))
+                    }
                 }
             }
         }
@@ -689,13 +766,73 @@ fun PlayerScreen(
                         }
                     }
                 }
-            } else if (libraryState.hasAudioPermission && libraryState.hasScannedOnce && !libraryState.isScanning) {
+            } else if (libraryState.hasAudioPermission && libraryState.hasScannedOnce && !libraryState.isScanning && libraryState.audioScanError == null) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val hasFilter = libraryState.searchQuery.isNotBlank() ||
+                                libraryState.selectedCategory != AudioLibraryCategory.ALL_AUDIO
+                            Text(
+                                text = if (libraryState.searchQuery.isNotBlank()) {
+                                    stringResource(R.string.no_search_matches, libraryState.searchQuery)
+                                } else {
+                                    stringResource(R.string.no_library_tracks_found)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (hasFilter) {
+                                OutlinedButton(onClick = onClearSearchAndFilters) {
+                                    Text(stringResource(R.string.clear_search_and_filters))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Unified cross-library matches: show matching Videos when searching from Music tab
+            if (libraryState.searchQuery.isNotBlank() && libraryState.filteredVideos.isNotEmpty()) {
                 item {
                     Text(
-                        stringResource(R.string.no_library_tracks_found),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(vertical = 8.dp),
+                        stringResource(R.string.unified_matching_videos, libraryState.filteredVideos.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 6.dp),
                     )
+                }
+                items(libraryState.filteredVideos.take(8), key = { "uvideo_${it.id}" }) { vid ->
+                    Card(
+                        onClick = { onPlayMatchingVideo(Uri.parse(vid.uriString)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.Movie, contentDescription = null)
+                                Column {
+                                    Text(vid.title, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    Text(
+                                        "${vid.folderName} • ${MxGestureMath.formatDurationMs(vid.durationMs)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Play ${vid.title}")
+                        }
+                    }
                 }
             }
         }

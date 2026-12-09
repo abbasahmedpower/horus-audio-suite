@@ -20,7 +20,24 @@ private val Context.horusDataStore: DataStore<Preferences> by preferencesDataSto
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
-class HorusPreferencesRepository(private val context: Context) {
+data class LibraryPreferences(
+    val audioSortOrder: LibrarySortOrder = LibrarySortOrder.TITLE_ASC,
+    val videoSortOrder: LibrarySortOrder = LibrarySortOrder.TITLE_ASC,
+    val audioCategory: AudioLibraryCategory = AudioLibraryCategory.ALL_AUDIO,
+    val musicTab: MusicLibraryTab = MusicLibraryTab.TRACKS,
+    val videoTab: VideoLibraryTab = VideoLibraryTab.VIDEOS,
+)
+
+interface LibraryPreferencesStore {
+    val libraryPreferences: Flow<LibraryPreferences>
+    suspend fun setAudioSortOrder(sortOrder: LibrarySortOrder)
+    suspend fun setVideoSortOrder(sortOrder: LibrarySortOrder)
+    suspend fun setAudioCategory(category: AudioLibraryCategory)
+    suspend fun setMusicTab(tab: MusicLibraryTab)
+    suspend fun setVideoTab(tab: VideoLibraryTab)
+}
+
+class HorusPreferencesRepository(private val context: Context) : LibraryPreferencesStore {
     private object Keys {
         val OPT_IN_CRASH_REPORTING = booleanPreferencesKey("opt_in_crash_reporting")
         val SELECTED_DEVICE_ADDR = stringPreferencesKey("selected_device_address")
@@ -29,10 +46,55 @@ class HorusPreferencesRepository(private val context: Context) {
         val MAXBOOST_ENABLED = booleanPreferencesKey("maxboost_enabled")
         val MAXBOOST_PERCENT = intPreferencesKey("maxboost_percent")
         val OVERLAY_ENABLED = booleanPreferencesKey("overlay_enabled")
+        val LIBRARY_AUDIO_SORT = stringPreferencesKey("library_audio_sort")
+        val LIBRARY_VIDEO_SORT = stringPreferencesKey("library_video_sort")
+        val LIBRARY_AUDIO_CATEGORY = stringPreferencesKey("library_audio_category")
+        val LIBRARY_MUSIC_TAB = stringPreferencesKey("library_music_tab")
+        val LIBRARY_VIDEO_TAB = stringPreferencesKey("library_video_tab")
     }
 
     private val safeData: Flow<Preferences> = context.horusDataStore.data.catch { exc ->
         if (exc is IOException) emit(emptyPreferences()) else throw exc
+    }
+
+    override val libraryPreferences: Flow<LibraryPreferences> = safeData.map { prefs ->
+        LibraryPreferences(
+            audioSortOrder = prefs[Keys.LIBRARY_AUDIO_SORT]
+                ?.let { runCatching { LibrarySortOrder.valueOf(it) }.getOrNull() }
+                ?: LibrarySortOrder.TITLE_ASC,
+            videoSortOrder = prefs[Keys.LIBRARY_VIDEO_SORT]
+                ?.let { runCatching { LibrarySortOrder.valueOf(it) }.getOrNull() }
+                ?: LibrarySortOrder.TITLE_ASC,
+            audioCategory = prefs[Keys.LIBRARY_AUDIO_CATEGORY]
+                ?.let { runCatching { AudioLibraryCategory.valueOf(it) }.getOrNull() }
+                ?: AudioLibraryCategory.ALL_AUDIO,
+            musicTab = prefs[Keys.LIBRARY_MUSIC_TAB]
+                ?.let { runCatching { MusicLibraryTab.valueOf(it) }.getOrNull() }
+                ?: MusicLibraryTab.TRACKS,
+            videoTab = prefs[Keys.LIBRARY_VIDEO_TAB]
+                ?.let { runCatching { VideoLibraryTab.valueOf(it) }.getOrNull() }
+                ?: VideoLibraryTab.VIDEOS,
+        )
+    }
+
+    override suspend fun setAudioSortOrder(sortOrder: LibrarySortOrder) {
+        context.horusDataStore.edit { it[Keys.LIBRARY_AUDIO_SORT] = sortOrder.name }
+    }
+
+    override suspend fun setVideoSortOrder(sortOrder: LibrarySortOrder) {
+        context.horusDataStore.edit { it[Keys.LIBRARY_VIDEO_SORT] = sortOrder.name }
+    }
+
+    override suspend fun setAudioCategory(category: AudioLibraryCategory) {
+        context.horusDataStore.edit { it[Keys.LIBRARY_AUDIO_CATEGORY] = category.name }
+    }
+
+    override suspend fun setMusicTab(tab: MusicLibraryTab) {
+        context.horusDataStore.edit { it[Keys.LIBRARY_MUSIC_TAB] = tab.name }
+    }
+
+    override suspend fun setVideoTab(tab: VideoLibraryTab) {
+        context.horusDataStore.edit { it[Keys.LIBRARY_VIDEO_TAB] = tab.name }
     }
 
     val optInCrashReporting: Flow<Boolean> = safeData.map {

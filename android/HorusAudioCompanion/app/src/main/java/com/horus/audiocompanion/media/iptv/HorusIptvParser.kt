@@ -126,39 +126,10 @@ object HorusIptvParser {
 
     /**
      * Unicode-safe Arabic & English query normalization:
-     * lowercases Latin/Unicode, strips Arabic tashkeel/tatweel, normalizes Alef/Teh-Marbuta/Alef-Maksura.
+     * delegates to shared [com.horus.audiocompanion.data.HorusTextNormalizer].
      */
-    fun normalizeSearchText(input: String): String {
-        if (input.isEmpty()) return ""
-        val sb = StringBuilder(input.length)
-        var prevSpace = true
-        for (ch in input) {
-            val code = ch.code
-            if (code == 0x0640 || code in 0x064B..0x065F || code == 0x0670 || code in 0x06D6..0x06ED) {
-                continue
-            }
-            val mapped = when (ch) {
-                '\u0622', '\u0623', '\u0625', '\u0671' -> '\u0627' // آ أ إ ٱ -> ا
-                '\u0629' -> '\u0647'                               // ة -> ه
-                '\u0649', '\u0626' -> '\u064A'                     // ى ئ -> ي
-                '\u0624' -> '\u0648'                               // ؤ -> و
-                else -> ch
-            }
-            if (mapped.isWhitespace()) {
-                if (!prevSpace) {
-                    sb.append(' ')
-                    prevSpace = true
-                }
-            } else {
-                sb.append(mapped.lowercaseChar())
-                prevSpace = false
-            }
-        }
-        if (sb.isNotEmpty() && sb[sb.length - 1] == ' ') {
-            sb.setLength(sb.length - 1)
-        }
-        return sb.toString()
-    }
+    fun normalizeSearchText(input: String): String =
+        com.horus.audiocompanion.data.HorusTextNormalizer.normalize(input)
 
     private fun extractDisplayTitle(extinfLine: String): String? {
         var inQuotes = false
