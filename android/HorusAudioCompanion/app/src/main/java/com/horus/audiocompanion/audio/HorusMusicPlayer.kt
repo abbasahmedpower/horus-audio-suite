@@ -1,6 +1,9 @@
 package com.horus.audiocompanion.audio
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -9,9 +12,13 @@ import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadata
 import android.media.MediaMetadataRetriever
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,72 +75,9 @@ data class MusicPlayerUiState(
 )
 
 /**
- * Pure deterministic audio-focus state machine:
- * Never resumes on AUDIOFOCUS_GAIN if the user manually paused playback.
- */
-class PlaybackFocusController {
-    var manuallyPaused: Boolean = false
-        private set
-    var pausedByFocusLoss: Boolean = false
-        private set
-    var ducked: Boolean = false
-        private set
-
-    fun onUserPause() {
-        manuallyPaused = true
-        pausedByFocusLoss = false
-    }
-
-    fun onUserResume() {
-        manuallyPaused = false
-        pausedByFocusLoss = false
-    }
-
-    fun onNewPlaybackStarted() {
-        manuallyPaused = false
-        pausedByFocusLoss = false
-        ducked = false
-    }
-
-    /** Returns true if playback should pause. */
-    fun onAudioFocusChange(change: Int): FocusAction = when (change) {
-        AudioManager.AUDIOFOCUS_LOSS -> {
-            pausedByFocusLoss = false
-            FocusAction.STOP
-        }
-        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-            if (!manuallyPaused) {
-                pausedByFocusLoss = true
-                FocusAction.PAUSE
-            } else {
-                FocusAction.NONE
-            }
-        }
-        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-            ducked = true
-            FocusAction.DUCK
-        }
-        AudioManager.AUDIOFOCUS_GAIN -> {
-            val wasDucked = ducked
-            ducked = false
-            if (!manuallyPaused && pausedByFocusLoss) {
-                pausedByFocusLoss = false
-                FocusAction.RESUME
-            } else if (wasDucked) {
-                FocusAction.UNDUCK
-            } else {
-                FocusAction.NONE
-            }
-        }
-        else -> FocusAction.NONE
-    }
-
-    enum class FocusAction { NONE, PAUSE, RESUME, STOP, DUCK, UNDUCK }
-}
-
-/**
  * Local Music Player decoding SAF audio files (MP3/M4A/AAC/WAV/FLAC/OGG) via MediaExtractor + MediaCodec
  * into SoftwarePcmProcessor (HORUS DSP) and AudioTrack output.
+ * Backed by PlaybackLifecycleCoordinator for AudioFocus, ACTION_AUDIO_BECOMING_NOISY, and MediaSession controls.
  */
 class HorusMusicPlayer(
     private val context: Context,
@@ -143,7 +87,6 @@ class HorusMusicPlayer(
     val state: StateFlow<MusicPlayerUiState> = _state.asStateFlow()
 
     private val processor = SoftwarePcmProcessor(sampleRate = 48000, limiterCeilingDb = -1.0f)
-    private val focusController = PlaybackFocusController()
     private val eqUndoStack = ArrayDeque<Pair<SoundProfile, FloatArray>>()
 
     private val sessionGen = AtomicLong(0L)
@@ -159,20 +102,109 @@ class HorusMusicPlayer(
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var focusRequest: AudioFocusRequest? = null
+    private var mediaSession: MediaSession? = null
+    private var noisyReceiver: BroadcastReceiver? = null
+
+    private val becomingNoisyRegistrar = object : BecomingNoisyRegistrar {
+        override fun register(onBecomingNoisy: () -> Unit) {
+            if (noisyReceiver != null) return
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                        onBecomingNoisy()
+                    }
+                }
+            }
+            val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            val registered = runCatching {
+                ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+                true
+            }.getOrDefault(false)
+            if (registered) {
+                noisyReceiver = receiver
+            }
+        }
+
+        override fun unregister() {
+            val receiver = noisyReceiver ?: return
+            noisyReceiver = null
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+
+    private val lifecycleCoordinator = PlaybackLifecycleCoordinator(
+        transport = object : PlaybackTransport {
+            override fun isPlaying(): Boolean = _state.value.isPlaying
+            override fun isPaused(): Boolean = _state.value.isPaused
+            override fun playCurrentOrFirst() {
+                val s = _state.value
+                if (s.playlist.isNotEmpty()) playIndex(s.currentIndex.coerceAtLeast(0))
+            }
+            override fun pause(byUser: Boolean) = applyPauseState()
+            override fun resume(byUser: Boolean) = applyResumeState()
+            override fun stopAndRelease() = stopInternal(notifyCoordinator = false)
+            override fun setDucking(ducked: Boolean) = processor.setOutputTrim(if (ducked) 0.35f else 1.0f)
+            override fun next() = nextTrack()
+            override fun previous() = previousTrack()
+            override fun seekTo(positionMs: Long) = this@HorusMusicPlayer.seekTo(positionMs)
+        },
+        noisyRegistrar = becomingNoisyRegistrar,
+    )
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        when (focusController.onAudioFocusChange(change)) {
-            PlaybackFocusController.FocusAction.PAUSE -> pauseInternal(byUser = false)
-            PlaybackFocusController.FocusAction.RESUME -> resumeInternal(byUser = false)
-            PlaybackFocusController.FocusAction.STOP -> stop()
-            PlaybackFocusController.FocusAction.DUCK -> processor.setOutputTrim(0.35f)
-            PlaybackFocusController.FocusAction.UNDUCK -> processor.setOutputTrim(1.0f)
-            PlaybackFocusController.FocusAction.NONE -> Unit
-        }
+        lifecycleCoordinator.onAudioFocusChange(change)
     }
 
     init {
         applyActiveDsp()
+    }
+
+    private fun ensureMediaSession(): MediaSession? {
+        mediaSession?.let { return it }
+        return runCatching {
+            MediaSession(context, "HorusMusicPlayerSession").apply {
+                setCallback(object : MediaSession.Callback() {
+                    override fun onPlay() = lifecycleCoordinator.onMediaSessionPlay()
+                    override fun onPause() = lifecycleCoordinator.onMediaSessionPause()
+                    override fun onStop() = lifecycleCoordinator.onMediaSessionStop()
+                    override fun onSkipToNext() = lifecycleCoordinator.onMediaSessionNext()
+                    override fun onSkipToPrevious() = lifecycleCoordinator.onMediaSessionPrevious()
+                    override fun onSeekTo(pos: Long) = lifecycleCoordinator.onMediaSessionSeekTo(pos)
+                })
+                mediaSession = this
+            }
+        }.getOrNull()
+    }
+
+    private fun publishMediaSessionState(playbackStateCode: Int, trackItem: MusicTrackItem? = null) {
+        val session = if (playbackStateCode == PlaybackState.STATE_STOPPED) mediaSession else ensureMediaSession()
+        if (session == null) return
+        val s = _state.value
+        val active = playbackStateCode == PlaybackState.STATE_PLAYING || playbackStateCode == PlaybackState.STATE_PAUSED
+        runCatching {
+            if (trackItem != null) {
+                val meta = MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, trackItem.title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, trackItem.artist)
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, trackItem.durationMs)
+                    .build()
+                session.setMetadata(meta)
+            }
+            val actions = PlaybackState.ACTION_PLAY or
+                PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_PLAY_PAUSE or
+                PlaybackState.ACTION_STOP or
+                PlaybackState.ACTION_SKIP_TO_NEXT or
+                PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+                PlaybackState.ACTION_SEEK_TO
+            val speed = if (playbackStateCode == PlaybackState.STATE_PLAYING) s.playbackSpeed else 0f
+            val pbState = PlaybackState.Builder()
+                .setActions(actions)
+                .setState(playbackStateCode, s.positionMs, speed)
+                .build()
+            session.setPlaybackState(pbState)
+            session.isActive = active
+        }
     }
 
     fun restorePreferences(profile: SoundProfile, customBandsDb: FloatArray) {
@@ -371,7 +403,6 @@ class HorusMusicPlayer(
         val list = _state.value.playlist
         if (index !in list.indices) return
         stopPlaybackNonBlocking()
-        focusController.onNewPlaybackStarted()
         _state.value = _state.value.copy(currentIndex = index, positionMs = 0L, errorMessage = null)
         startWorker(list[index])
     }
@@ -385,27 +416,33 @@ class HorusMusicPlayer(
         }
     }
 
-    fun pause() = pauseInternal(byUser = true)
+    fun pause() = lifecycleCoordinator.onUserPause()
 
-    fun resume() = resumeInternal(byUser = true)
+    fun resume() = lifecycleCoordinator.onUserResume()
 
-    private fun pauseInternal(byUser: Boolean) {
+    private fun applyPauseState() {
         if (!_state.value.isPlaying) return
-        if (byUser) focusController.onUserPause()
         paused = true
         _state.value = _state.value.copy(isPaused = true)
+        publishMediaSessionState(PlaybackState.STATE_PAUSED)
     }
 
-    private fun resumeInternal(byUser: Boolean) {
+    private fun applyResumeState() {
         if (!_state.value.isPlaying) return
-        if (byUser) focusController.onUserResume()
         paused = false
         _state.value = _state.value.copy(isPaused = false)
+        publishMediaSessionState(PlaybackState.STATE_PLAYING)
     }
 
     fun seekTo(positionMs: Long) {
         seekTargetUs = max(0L, positionMs) * 1000L
         _state.value = _state.value.copy(positionMs = max(0L, positionMs))
+        val cur = _state.value
+        if (cur.isPlaying) {
+            publishMediaSessionState(
+                if (cur.isPaused) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING,
+            )
+        }
     }
 
     fun nextTrack() {
@@ -434,10 +471,17 @@ class HorusMusicPlayer(
         _state.value = _state.value.copy(shuffleEnabled = !_state.value.shuffleEnabled)
     }
 
-    fun stop() {
+    fun stop() = stopInternal(notifyCoordinator = true)
+
+    private fun stopInternal(notifyCoordinator: Boolean) {
         stopPlaybackNonBlocking()
         abandonAudioFocus()
+        becomingNoisyRegistrar.unregister()
         _state.value = _state.value.copy(isPlaying = false, isPaused = false, positionMs = 0L)
+        publishMediaSessionState(PlaybackState.STATE_STOPPED)
+        if (notifyCoordinator) {
+            lifecycleCoordinator.onPlaybackEndedOrStopped()
+        }
     }
 
     private fun stopPlaybackNonBlocking() {
@@ -529,6 +573,8 @@ class HorusMusicPlayer(
         activeCancelFlag = cancelFlag
         paused = false
         _state.value = _state.value.copy(isPlaying = true, isPaused = false, durationMs = trackItem.durationMs)
+        lifecycleCoordinator.onPlaybackStarted()
+        publishMediaSessionState(PlaybackState.STATE_PLAYING, trackItem)
 
         worker = thread(start = true, name = "HorusMusicPlayerThread-$mySessionId") {
             val extractor = MediaExtractor()
@@ -773,7 +819,9 @@ class HorusMusicPlayer(
                 runCatching { extractor.release() }
                 if (sessionGen.get() == mySessionId) {
                     abandonAudioFocus()
+                    lifecycleCoordinator.onPlaybackEndedOrStopped()
                     _state.value = _state.value.copy(isPlaying = false, isPaused = false)
+                    publishMediaSessionState(PlaybackState.STATE_STOPPED)
                     if (completedNaturally && !cancelFlag.get()) {
                         val cur = _state.value
                         if (cur.repeatEnabled) {

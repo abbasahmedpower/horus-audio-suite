@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import com.horus.audiocompanion.R
@@ -72,7 +73,12 @@ class HorusAudioService : Service() {
         } else {
             "Monitoring paused — Bluetooth or permission unavailable"
         }
-        startForeground(NOTIFICATION_ID, buildNotification(initialText))
+        val notif = buildNotification(initialText)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } else {
+            startForeground(NOTIFICATION_ID, notif)
+        }
 
         observerJob?.cancel()
         observerJob = serviceScope.launch {
