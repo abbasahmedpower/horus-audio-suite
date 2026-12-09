@@ -10,6 +10,8 @@ data class HorusIptvRepoState(
     val favoriteIds: Set<String> = emptySet(),
     val epgPrograms: List<HorusEpgProgram> = emptyList(),
     val activeChannelId: String? = null,
+    val backupStreamUrl: String? = null,
+    val customUserAgent: String = StoredIptvCredentials.DEFAULT_IPTV_USER_AGENT,
     val connectionState: IptvStreamConnectionState = IptvStreamConnectionState.IDLE,
     val reconnectNotice: String? = null,
 ) {
@@ -47,14 +49,19 @@ object HorusIptvRepository {
         }
     }
 
-    fun selectActiveChannel(channel: HorusIptvChannel?) {
+    fun selectActiveChannel(channel: HorusIptvChannel?, backupUrl: String? = null) {
         _state.update {
             it.copy(
                 activeChannelId = channel?.id,
+                backupStreamUrl = backupUrl?.takeIf { u -> HorusIptvParser.isSafeStreamUrl(u) },
                 connectionState = if (channel != null) IptvStreamConnectionState.CONNECTING else IptvStreamConnectionState.IDLE,
                 reconnectNotice = null,
             )
         }
+    }
+
+    fun setCustomUserAgent(userAgent: String?) {
+        _state.update { it.copy(customUserAgent = IptvPlaybackPolicy.sanitizeUserAgent(userAgent)) }
     }
 
     fun updateConnectionStatus(state: IptvStreamConnectionState, notice: String? = null) {

@@ -49,21 +49,25 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.HorusDspMath
 import com.horus.audiocompanion.audio.HorusDspPreset
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
+import com.horus.audiocompanion.media.iptv.FailoverAction
 import com.horus.audiocompanion.media.iptv.HorusIptvChannel
 import com.horus.audiocompanion.media.iptv.HorusIptvParser
 import com.horus.audiocompanion.media.iptv.HorusIptvRepository
+import com.horus.audiocompanion.media.iptv.IptvPlaybackPolicy
 import com.horus.audiocompanion.media.iptv.IptvStreamConnectionState
-import com.horus.audiocompanion.media.iptv.StreamReconnectBackoff
+import com.horus.audiocompanion.media.iptv.StreamFailoverCoordinator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -131,7 +135,11 @@ fun HorusVideoPlayerScreen(
 
     val supportedDecoders = remember { DeviceCodecInspector.listSupportedVideoDecoders() }
     val resumePositions = remember { mutableMapOf<String, Long>() }
-    val reconnectBackoff = remember { StreamReconnectBackoff(baseDelayMs = 1_500L, maxDelayMs = 16_000L, maxAttempts = 5) }
+    val failoverCoordinator = remember(videoUri, iptvState.backupStreamUrl) {
+        val primary = videoUri?.toString().orEmpty()
+        val backups = listOfNotNull(iptvState.backupStreamUrl)
+        StreamFailoverCoordinator(primaryUrl = primary, backupUrls = backups)
+    }
 
     fun pushStudioDsp(bands: FloatArray = eqBandsDb, gainDb: Float = boostDb, enabled: Boolean = dspEnabled) {
         val safeGain = HorusDspMath.clampDigitalGainDb(gainDb)
@@ -147,7 +155,7 @@ fun HorusVideoPlayerScreen(
         )
     }
 
-    val exoPlayer = remember(context, horusAudioProcessor) {
+    val exoPlayer = remember(context, horusAudioProcessor, iptvState.customUserAgent) {
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 ctx: Context,
@@ -159,7 +167,13 @@ fun HorusVideoPlayerScreen(
                 .build()
         }.setEnableDecoderFallback(true)
 
+        val httpFactory = IptvPlaybackPolicy.createHttpDataSourceFactory(iptvState.customUserAgent)
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
         ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(IptvPlaybackPolicy.createLiveLoadControl())
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -210,7 +224,7 @@ fun HorusVideoPlayerScreen(
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (playing) {
-                    reconnectBackoff.markConnected()
+                    failoverCoordinator.onConnected()
                     HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.PLAYING, null)
                 }
             }
@@ -240,22 +254,32 @@ fun HorusVideoPlayerScreen(
                 isPlaying = false
                 val isIptvStream = iptvState.activeChannel != null
                 if (isIptvStream) {
-                    val delayMs = reconnectBackoff.onDisconnect()
-                    if (delayMs != null) {
-                        val notice = "Reconnecting (${reconnectBackoff.attempts}/${reconnectBackoff.maxAttempts}) in ${delayMs / 1000}s..."
-                        HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.RECONNECTING, notice)
-                        errorMsg = notice
-                        scope.launch {
-                            delay(delayMs)
-                            if (videoUri != null) {
-                                exoPlayer.prepare()
-                                exoPlayer.playWhenReady = true
+                    when (val action = failoverCoordinator.onStreamError(error.errorCodeName)) {
+                        is FailoverAction.RetryCurrent -> {
+                            val notice = "Reconnecting (${action.attempt}/${action.maxAttempts}) in ${action.delayMs / 1000}s..."
+                            HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.RECONNECTING, notice)
+                            errorMsg = notice
+                            scope.launch {
+                                delay(action.delayMs)
+                                if (videoUri != null) {
+                                    exoPlayer.prepare()
+                                    exoPlayer.playWhenReady = true
+                                }
                             }
                         }
-                    } else {
-                        val failText = "Stream failed (${error.errorCodeName}): ${error.localizedMessage ?: "Connection lost"}"
-                        HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.FAILED, failText)
-                        errorMsg = failText
+                        is FailoverAction.SwitchToBackup -> {
+                            val notice = "Primary stream failed — switching to backup endpoint..."
+                            HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.RECONNECTING, notice)
+                            errorMsg = notice
+                            exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(action.backupUrl)))
+                            exoPlayer.prepare()
+                            exoPlayer.playWhenReady = true
+                        }
+                        is FailoverAction.Exhausted -> {
+                            val failText = "Stream failed (${error.errorCodeName}): ${action.reason}"
+                            HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.FAILED, failText)
+                            errorMsg = failText
+                        }
                     }
                 } else {
                     errorMsg = "Media3 playback error (${error.errorCodeName}): ${error.localizedMessage ?: "Unsupported format"}"
@@ -283,10 +307,8 @@ fun HorusVideoPlayerScreen(
     }
 
     LaunchedEffect(videoUri) {
-        reconnectBackoff.reset()
         if (videoUri != null) {
             errorMsg = null
-            reconnectBackoff.markConnecting()
             HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.CONNECTING, null)
             exoPlayer.setMediaItem(MediaItem.fromUri(videoUri))
             val savedPos = resumePositions[videoUri.toString()] ?: 0L
