@@ -267,6 +267,33 @@ class HorusMusicPlayer(
         playIndex(startIndex)
     }
 
+    /**
+     * Plays a single external `content://` or `file://` audio URI directly via ContentResolver
+     * (uses OS-granted FLAG_GRANT_READ_URI_PERMISSION; requires NO READ_EXTERNAL_STORAGE permission).
+     */
+    fun playExternalUri(uri: Uri, fallbackTitle: String = "External Audio") {
+        ioExecutor.execute {
+            val item = runCatching {
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(context, uri)
+                    val title = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                        ?.takeIf { it.isNotBlank() } ?: fallbackTitle
+                    val artist = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                        ?.takeIf { it.isNotBlank() } ?: "External Audio"
+                    val dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                    MusicTrackItem(uri.toString(), title, artist, dur)
+                } finally {
+                    runCatching { mmr.release() }
+                }
+            }.getOrElse {
+                MusicTrackItem(uri.toString(), fallbackTitle, "External Audio", 0L)
+            }
+            setPlaylistAndPlay(listOf(item), startIndex = 0)
+        }
+    }
+
     fun selectProfile(profile: SoundProfile) {
         _state.value = _state.value.copy(activeProfile = profile, abCompareOriginal = profile.isBypass)
         applyActiveDsp()

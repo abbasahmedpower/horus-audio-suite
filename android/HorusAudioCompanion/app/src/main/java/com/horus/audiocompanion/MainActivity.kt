@@ -187,22 +187,18 @@ class MainActivity : ComponentActivity() {
 
     private fun handleNavigationIntent(incoming: Intent?) {
         if (incoming == null) return
-        if (incoming.getBooleanExtra(QuickPanelActivity.EXTRA_SKIP_QUICK_BOOST, false)) {
+        val decision = HorusNavigationIntentRouter.resolve(
+            skipQuickBoostExtra = incoming.getBooleanExtra(QuickPanelActivity.EXTRA_SKIP_QUICK_BOOST, false),
+            targetTab = incoming.getStringExtra(QuickPanelActivity.EXTRA_TARGET_TAB),
+        )
+        if (decision.skipQuickBoost) {
             showQuickBoost = false
         }
-        when (incoming.getStringExtra(QuickPanelActivity.EXTRA_TARGET_TAB)) {
-            "settings" -> {
-                showQuickBoost = false
-                openSettingsRequested = true
-            }
-            "music" -> {
-                showQuickBoost = false
-                horusVm.selectTab(HorusSection.MUSIC.ordinal)
-            }
-            "video" -> {
-                showQuickBoost = false
-                horusVm.selectTab(HorusSection.VIDEO.ordinal)
-            }
+        if (decision.openSettings) {
+            openSettingsRequested = true
+        }
+        decision.targetSection?.let { section ->
+            horusVm.selectTab(section.ordinal)
         }
     }
 
