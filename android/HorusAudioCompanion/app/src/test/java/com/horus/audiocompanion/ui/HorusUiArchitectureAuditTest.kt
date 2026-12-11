@@ -218,6 +218,10 @@ class HorusUiArchitectureAuditTest {
         assertTrue(src.contains("fun BoostHeroScreenPreview"))
         assertTrue(src.contains("fun EarbudsHubScreenPreview"))
         assertTrue(src.contains("fun LibraryHubScreenPreview"))
+
+        val horusAppSrc = File(appRoot(), "java/com/horus/audiocompanion/ui/HorusApp.kt").readText()
+        assertTrue("TopAppBar must guard against header clipping", horusAppSrc.contains("TextOverflow.Ellipsis"))
+        assertTrue("TopAppBar must bound title lines", horusAppSrc.contains("maxLines = 1"))
         assertTrue(src.contains("fun LabSettingsHubScreenPreview"))
     }
 

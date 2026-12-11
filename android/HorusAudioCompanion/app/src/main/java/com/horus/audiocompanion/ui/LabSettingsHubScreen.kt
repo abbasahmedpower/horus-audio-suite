@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.SessionBrainUiState
 import com.horus.audiocompanion.audio.anc.DualMicCaptureSessionSnapshot
@@ -91,7 +92,11 @@ fun LabSettingsHubScreen(
                     shape = SegmentedButtonDefaults.itemShape(index = idx, count = segments.size),
                     modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
                 ) {
-                    Text(stringResource(seg.labelRes))
+                    Text(
+                        text = stringResource(seg.labelRes),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horus.audiocompanion.R
@@ -196,8 +197,20 @@ fun HorusApp(
                 TopAppBar(
                     title = {
                         Column {
-                            Text(stringResource(R.string.app_title), fontWeight = FontWeight.Bold)
-                            Text(stringResource(R.string.developer_signature), style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = stringResource(R.string.app_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(R.string.developer_signature),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     },
                     actions = {
@@ -205,9 +218,9 @@ fun HorusApp(
                             onClick = onOpenQuickBoost,
                             modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
                         ) {
-                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = stringResource(R.string.quickboost_title), modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(HorusDesignTokens.SpaceXs))
-                            Text(stringResource(R.string.quickboost_title))
+                            Text(stringResource(R.string.quickboost_title), maxLines = 1)
                         }
                     },
                 )
