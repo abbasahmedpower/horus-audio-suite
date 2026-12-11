@@ -405,4 +405,8 @@
     <string name="video_try_sw_decoder">تجربة مفكّك البرمجيات (SW)</string>
     <string name="video_rotate_landscape_cd">تدوير للوضع الأفقي بملء الشاشة</string>
     <string name="video_exit_landscape_cd">العودة للوضع الرأسي</string>
+    <string name="iptv_http_consent_title">السماح ببث HTTP غير مشفر؟</string>
+    <string name="iptv_http_consent_body">هذا الرابط يستخدم بروتوكول HTTP غير مشفر، وقد يمكن رصد الاتصال على الشبكة. هل تسمح بتشغيل روابط IPTV عبر HTTP؟</string>
+    <string name="iptv_http_consent_allow">السماح ببث HTTP</string>
+    <string name="earbud_image_wifi_only_label">تنزيل صور السماعة عبر Wi-Fi فقط</string>
 </resources>

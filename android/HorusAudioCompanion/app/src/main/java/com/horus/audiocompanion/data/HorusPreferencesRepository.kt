@@ -71,6 +71,7 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         val PER_DEVICE_PROFILES = stringPreferencesKey("per_device_audio_profiles_v1")
         val LATENCY_LAB_RECORDS = stringPreferencesKey("latency_lab_records_v1")
         val ALLOW_MOBILE_DATA_IMAGES = booleanPreferencesKey("allow_mobile_data_images")
+        val ALLOW_CLEARTEXT_IPTV_HTTP = booleanPreferencesKey("allow_cleartext_iptv_http")
     }
 
     private val safeData: Flow<Preferences> = context.horusDataStore.data.catch { exc ->
@@ -275,6 +276,12 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
 
     suspend fun setAllowMobileDataForImages(allowed: Boolean) {
         context.horusDataStore.edit { it[Keys.ALLOW_MOBILE_DATA_IMAGES] = allowed }
+    }
+
+    val allowCleartextIptvHttp: Flow<Boolean> = safeData.map { it[Keys.ALLOW_CLEARTEXT_IPTV_HTTP] ?: false }
+
+    suspend fun setAllowCleartextIptvHttp(allowed: Boolean) {
+        context.horusDataStore.edit { it[Keys.ALLOW_CLEARTEXT_IPTV_HTTP] = allowed }
     }
 
     val latencyLabRecords: Flow<Map<String, LatencyLabRecord>> = safeData.map { prefs ->

@@ -405,4 +405,8 @@
     <string name="video_try_sw_decoder">Try software decoder</string>
     <string name="video_rotate_landscape_cd">Rotate to landscape fullscreen</string>
     <string name="video_exit_landscape_cd">Exit landscape fullscreen</string>
+    <string name="iptv_http_consent_title">Allow unencrypted HTTP stream?</string>
+    <string name="iptv_http_consent_body">This IPTV link uses unencrypted http://. Traffic can be observed or altered on your network. Allow cleartext HTTP for your IPTV streams?</string>
+    <string name="iptv_http_consent_allow">Allow HTTP stream</string>
+    <string name="earbud_image_wifi_only_label">Download earbud images on Wi-Fi only</string>
 </resources>

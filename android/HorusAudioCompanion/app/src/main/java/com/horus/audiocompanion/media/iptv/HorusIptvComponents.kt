@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
@@ -22,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -211,4 +213,33 @@ internal fun IptvStreamRowCard(
             }
         }
     }
+}
+
+@Composable
+internal fun IptvCleartextConsentDialog(
+    onAllow: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(HorusDesignTokens.RadiusCard),
+        title = { Text(stringResource(R.string.iptv_http_consent_title)) },
+        text = { Text(stringResource(R.string.iptv_http_consent_body)) },
+        confirmButton = {
+            Button(
+                onClick = onAllow,
+                modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+            ) {
+                Text(stringResource(R.string.iptv_http_consent_allow))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+            ) {
+                Text(stringResource(R.string.action_close))
+            }
+        },
+    )
 }

@@ -99,4 +99,23 @@ object IptvPlaybackPolicy {
             .setConnectTimeoutMs(10_000)
             .setReadTimeoutMs(15_000)
             .setAllowCrossProtocolRedirects(true)
+
+    fun isCleartextHttpUrl(url: String?): Boolean =
+        url?.trim()?.startsWith("http://", ignoreCase = true) == true
+
+    /**
+     * Returns true when a valid user IPTV URL uses unencrypted `http://` and the user has
+     * not yet opted in to cleartext IPTV playback. `https://` never requires extra consent.
+     */
+    fun requiresCleartextConsent(url: String?, userConsentedCleartext: Boolean): Boolean {
+        val clean = url?.trim().orEmpty()
+        if (!HorusIptvParser.isSafeStreamUrl(clean)) return false
+        return isCleartextHttpUrl(clean) && !userConsentedCleartext
+    }
+
+    fun isAllowedPlaybackUrl(url: String?, userConsentedCleartext: Boolean): Boolean {
+        val clean = url?.trim().orEmpty()
+        if (!HorusIptvParser.isSafeStreamUrl(clean)) return false
+        return !isCleartextHttpUrl(clean) || userConsentedCleartext
+    }
 }

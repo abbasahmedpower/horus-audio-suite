@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.horus.audiocompanion.R
+import com.horus.audiocompanion.data.HorusPreferencesRepository
 import com.horus.audiocompanion.ui.components.HorusScreenStateCard
 import com.horus.audiocompanion.ui.components.HorusScreenStateKind
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
@@ -48,6 +49,13 @@ fun HorusIptvScreen(
     val credentialStore = remember(context) { EncryptedIptvCredentialStore(context) }
     val catalogStore = remember(context) { RoomIptvCatalogStore(HorusIptvDatabase.getInstance(context).catalogDao()) }
     val xtreamClient = remember { XtreamCodesClient() }
+    val prefsRepo = remember(context) { HorusPreferencesRepository(context) }
+    val cleartextConsented by prefsRepo.allowCleartextIptvHttp.collectAsState(initial = false)
+    var pendingHttpAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    fun runWithHttpConsent(url: String, action: () -> Unit) {
+        if (IptvPlaybackPolicy.requiresCleartextConsent(url, cleartextConsented)) pendingHttpAction = action else action()
+    }
 
     var ui by remember { mutableStateOf(IptvScreenUiState()) }
     var isOnline by remember { mutableStateOf(IptvNetworkHelper.isOnline(context)) }
@@ -227,8 +235,10 @@ fun HorusIptvScreen(
                         subtitle = ch.groupTitle,
                         isFavorite = ch.isFavorite,
                         onPlay = {
-                            HorusIptvRepository.selectActiveChannel(ch)
-                            onPlayStreamUri(Uri.parse(ch.streamUrl))
+                            runWithHttpConsent(ch.streamUrl) {
+                                HorusIptvRepository.selectActiveChannel(ch)
+                                onPlayStreamUri(Uri.parse(ch.streamUrl))
+                            }
                         },
                         onToggleFavorite = { HorusIptvRepository.toggleFavorite(ch.id) },
                     )
@@ -268,22 +278,16 @@ fun HorusIptvScreen(
                         subtitle = item.mediaType.name,
                         isFavorite = item.isFavorite,
                         onPlay = {
-                            val now = System.currentTimeMillis()
-                            scope.launch(Dispatchers.IO) { catalogStore.markWatched(item.id, now) }
-                            ui = ui.copy(xtreamItems = ui.xtreamItems.map { if (it.id == item.id) it.copy(lastWatchedEpochMs = now) else it })
-                            HorusIptvRepository.selectActiveChannel(
-                                channel = HorusIptvChannel(
-                                    id = item.id,
-                                    name = item.title,
-                                    streamUrl = item.streamUrl,
-                                    groupTitle = item.mediaType.name,
-                                    tvgLogo = item.logoUrl,
-                                    tvgId = item.tvgId,
-                                    isFavorite = item.isFavorite,
-                                ),
-                                backupUrl = item.backupStreamUrl,
-                            )
-                            onPlayStreamUri(Uri.parse(item.streamUrl))
+                            runWithHttpConsent(item.streamUrl) {
+                                val now = System.currentTimeMillis()
+                                scope.launch(Dispatchers.IO) { catalogStore.markWatched(item.id, now) }
+                                ui = ui.copy(xtreamItems = ui.xtreamItems.map { if (it.id == item.id) it.copy(lastWatchedEpochMs = now) else it })
+                                HorusIptvRepository.selectActiveChannel(
+                                    channel = HorusIptvChannel(id = item.id, name = item.title, streamUrl = item.streamUrl, groupTitle = item.mediaType.name, tvgLogo = item.logoUrl, tvgId = item.tvgId, isFavorite = item.isFavorite),
+                                    backupUrl = item.backupStreamUrl,
+                                )
+                                onPlayStreamUri(Uri.parse(item.streamUrl))
+                            }
                         },
                         onToggleFavorite = {
                             val nextFav = !item.isFavorite
@@ -300,5 +304,15 @@ fun HorusIptvScreen(
                 description = stringResource(R.string.iptv_empty_desc),
             )
         }
+    }
+    pendingHttpAction?.let { action ->
+        IptvCleartextConsentDialog(
+            onAllow = {
+                pendingHttpAction = null
+                scope.launch { prefsRepo.setAllowCleartextIptvHttp(true) }
+                action()
+            },
+            onDismiss = { pendingHttpAction = null },
+        )
     }
 }

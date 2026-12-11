@@ -34,8 +34,8 @@ data class ResolvedEarbudsImage(
  * 3) Guaranteed offline fallback drawable (`ic_earbuds_generic`).
  */
 object EarbudsImageResolver {
-    private const val MAX_IMAGE_BYTES = 512 * 1024
-    private const val CACHE_SUBDIR = "earbuds_images"
+    private const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
+    private const val PERSISTENT_SUBDIR = "earbuds"
 
     @DrawableRes
     fun bundledDrawableFor(kind: EarbudsArtworkKind): Int = when (kind) {
@@ -65,7 +65,43 @@ object EarbudsImageResolver {
     fun cacheFileForUrl(cacheRoot: File, url: String): File {
         val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
         val hex = digest.joinToString("") { "%02x".format(it) }.take(24)
-        return File(File(cacheRoot, CACHE_SUBDIR), "$hex.img")
+        return File(File(cacheRoot, PERSISTENT_SUBDIR), "$hex.webp")
+    }
+
+    /**
+     * Persists a user-selected local image into `filesDir/earbuds/<model_id>/{full,left,right,case}.webp`
+     * alongside its SHA-256 metadata JSON for offline persistence.
+     */
+    fun persistUserProvidedImage(
+        filesDir: File,
+        modelId: String,
+        slot: EarbudsImageSlot,
+        rawBytes: ByteArray,
+    ): PersistedSlotResult {
+        if (rawBytes.isEmpty() || rawBytes.size > MAX_IMAGE_BYTES) {
+            return PersistedSlotResult(slot = slot, file = null, loadState = PersistedImageLoadState.DOWNLOAD_FAILED)
+        }
+        val repo = EarbudsImageRepository(filesDir = filesDir)
+        val target = repo.slotFile(modelId, slot)
+        val metaFile = repo.metadataFile(modelId, slot)
+        val sha = EarbudsImageRepository.sha256Hex(rawBytes)
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${slot.fileStem}.tmp")
+        tmp.writeBytes(rawBytes)
+        if (target.exists()) target.delete()
+        tmp.renameTo(target)
+        metaFile.writeText(
+            """{"sha256":"$sha","url":"local://user-provided","license":"User-Provided","source_page":"local://gallery","fetched_date":"user"}""",
+            Charsets.UTF_8,
+        )
+        return PersistedSlotResult(
+            slot = slot,
+            file = target,
+            loadState = PersistedImageLoadState.PERSISTENT_LOCAL,
+            sha256 = sha,
+            license = "User-Provided",
+            sourcePage = "local://gallery",
+        )
     }
 
     suspend fun resolveWithOptionalLicensedCache(
@@ -83,7 +119,7 @@ object EarbudsImageResolver {
             return offline
         }
 
-        val target = cacheFileForUrl(context.cacheDir, url!!)
+        val target = cacheFileForUrl(context.filesDir, url!!)
         if (target.exists() && target.length() in 1..MAX_IMAGE_BYTES) {
             return ResolvedEarbudsImage(
                 bundledDrawableRes = offline.bundledDrawableRes,
