@@ -46,6 +46,15 @@ class MaxBoostViewModel @Inject constructor(
         }
     }
 
+    fun acceptCalibrationConsent() = sessionBrain.acceptCalibrationConsent()
+    fun declineCalibrationConsent() = sessionBrain.declineCalibrationConsent()
+    fun ensureRouteCalibrated(reason: String = "ui") = sessionBrain.ensureRouteCalibrated(debounceMs = 0L, reason = reason)
+    fun runSessionZeroStackingProbe() {
+        viewModelScope.launch {
+            sessionBrain.runSessionZeroStackingProbe()
+        }
+    }
+
     fun probeTier3GlobalSessionZero() = sessionBrain.probeTier3GlobalSessionZero()
     fun setTier3GlobalMixOptIn(enabled: Boolean) = sessionBrain.setTier3GlobalMixOptIn(enabled)
     fun setShizukuDiscoveryOptIn(enabled: Boolean) = sessionBrain.setShizukuDiscoveryOptIn(enabled)

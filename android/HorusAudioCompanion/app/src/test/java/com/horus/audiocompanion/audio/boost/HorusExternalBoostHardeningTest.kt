@@ -427,4 +427,119 @@ class HorusExternalBoostHardeningTest {
         assertFalse(mapped.reason == "UNSUPPORTED")
         assertTrue(mapped.formatBadgeText().startsWith("UNSUPPORTED("))
     }
+
+    // --- WP1.1: 7-day freshness check & route-bound persistence ---
+
+    @Test
+    fun truthProbeFreshness_respectsSevenDayTtlAndExactRouteKey() {
+        val spkKey = DeviceRouteKey("Xiaomi", "23117RA68G", 36, "Phone Speaker")
+        val btKey = DeviceRouteKey("Xiaomi", "23117RA68G", 36, "Redmi Buds 4 Lite (Bluetooth A2DP)")
+        val ev = TruthProbeEvaluator.evaluateMeasurement(
+            "LoudnessEnhancer(0)", 0, true, true, true, 6f, -30f, -26.5f, ProbeMeasurementMethod.VISUALIZER_RMS,
+        )
+        val nowMs = 1_800_000_000_000L
+        val sixDaysAgo = nowMs - (6L * 24 * 60 * 60 * 1000)
+        val eightDaysAgo = nowMs - (8L * 24 * 60 * 60 * 1000)
+
+        val freshRec = DeviceTruthProbeRecord(spkKey, sixDaysAgo, ev, ev, ev)
+        val staleRec = DeviceTruthProbeRecord(spkKey, eightDaysAgo, ev, ev, ev)
+
+        assertTrue(TruthProbeEvaluator.isRecordFresh(freshRec, spkKey, nowMs))
+        assertFalse(TruthProbeEvaluator.isRecordFresh(staleRec, spkKey, nowMs))
+        assertFalse(TruthProbeEvaluator.isRecordFresh(freshRec, btKey, nowMs))
+        assertFalse(TruthProbeEvaluator.isRecordFresh(null, spkKey, nowMs))
+    }
+
+    // --- WP1.3: Structured failure reasons & non-mixed EN/AR status mapping ---
+
+    @Test
+    fun statusMapper_surfacesStructuredFailureReasonsWithoutGenericWaitingOrMixedLanguage() {
+        val reasons = listOf(
+            TruthProbeFailureReason.PERMISSION_RECORD_AUDIO_MISSING,
+            TruthProbeFailureReason.DELTA_BELOW_THRESHOLD,
+            TruthProbeFailureReason.EFFECT_CREATION_FAILED,
+            TruthProbeFailureReason.OFFLOAD_OR_DIRECT_OUTPUT,
+            TruthProbeFailureReason.EFFECT_NOT_ATTACHED_TO_OUTPUT_THREAD,
+            TruthProbeFailureReason.NO_AUDIO_PLAYING,
+            TruthProbeFailureReason.CONSENT_REQUIRED,
+        )
+        reasons.forEach { reason ->
+            val st = HorusBoostStatusMapper.map(
+                boostEnabled = true,
+                requestedGainDb = 6.0f,
+                horusPcmActive = false,
+                effectStatus = AudioEffectStatus.DISABLED,
+                hasActiveThirdPartySession = false,
+                globalProbeActive = false,
+                probeFailureReason = reason,
+            )
+            assertEquals(BoostPrimaryPath.BLOCKED, st.primaryPath)
+            assertEquals(reason, st.failureReason)
+            assertFalse("Must never say generic waiting when cause is $reason", st.headlineEn.contains("Waiting for external"))
+            assertFalse("English detail must not contain Arabic chars for $reason", st.secondaryDetailEn.any { it in '\u0600'..'\u06FF' })
+            assertTrue("Arabic headline must contain Arabic chars for $reason", st.headlineAr.any { it in '\u0600'..'\u06FF' })
+        }
+
+        val calibrating = HorusBoostStatusMapper.map(
+            boostEnabled = true,
+            requestedGainDb = 6.0f,
+            horusPcmActive = false,
+            effectStatus = AudioEffectStatus.DISABLED,
+            hasActiveThirdPartySession = false,
+            globalProbeActive = false,
+            probeFailureReason = TruthProbeFailureReason.ROUTE_CHANGED_RECALIBRATING,
+            isCalibrating = true,
+        )
+        assertEquals(TruthProbeFailureReason.ROUTE_CHANGED_RECALIBRATING, calibrating.failureReason)
+        assertTrue(calibrating.headlineEn.contains("Calibrating", ignoreCase = true))
+    }
+
+    // --- WP1.4: Single cap source invariant across every tier and backend ---
+
+    @Test
+    fun singleCapSource_noTierOrBackendExceedsHorusBoostPolicyCeiling() {
+        for (tier in BoostPolicyTier.entries) {
+            for (backend in AudioEffectBackend.entries) {
+                val maxCap = HorusBoostPolicy.maxGainDbFor(tier, backend)
+                val clamped = HorusBoostPolicy.clampGainDbFor(999.0f, tier, backend)
+                val mb = HorusBoostPolicy.dbToMillibelsFor(999.0f, tier, backend)
+                assertTrue("Clamped ${clamped.db} exceeded policy max $maxCap for $tier/$backend", clamped.db <= maxCap)
+                assertTrue("Millibels ${mb.millibels} exceeded policy max ${maxCap * 100} for $tier/$backend", mb.millibels <= (maxCap * 100f).toInt())
+                if (backend == AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO) {
+                    assertTrue("Default Session-0 cap must stay <= 12 dB until WP1.6 raises it", maxCap <= 12.0f)
+                }
+                if (backend == AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER || backend == AudioEffectBackend.ANDROID_DYNAMICS_PROCESSING) {
+                    assertTrue("Native per-session cap must stay <= 20 dB", maxCap <= 20.0f)
+                }
+            }
+        }
+    }
+
+    // --- WP1.8: Per-app active playback mapping with verified Session-0 vs failure ---
+
+    @Test
+    fun perAppActivePlaybacks_mapToAppliedWithMeasuredDbWhenSessionZeroActiveOrUnsupportedOnFailure() {
+        val tracker = SessionBrainStateTracker()
+        tracker.updateActivePlaybackLabels(listOf("Media Stream #1"))
+
+        val activeRows = tracker.perAppSnapshot(
+            sessionZeroActive = true,
+            sessionZeroConfiguredDb = 6.0f,
+            sessionZeroMeasuredDeltaDb = 3.42f,
+            sessionZeroFailureReason = TruthProbeFailureReason.NONE,
+        )
+        assertEquals(1, activeRows.size)
+        assertEquals(PerAppBoostOutcome.APPLIED, activeRows[0].outcome)
+        assertTrue(activeRows[0].formatBadgeText().contains("+3.4 dB measured"))
+
+        val failedRows = tracker.perAppSnapshot(
+            sessionZeroActive = false,
+            sessionZeroConfiguredDb = 0.0f,
+            sessionZeroMeasuredDeltaDb = null,
+            sessionZeroFailureReason = TruthProbeFailureReason.OFFLOAD_OR_DIRECT_OUTPUT,
+        )
+        assertEquals(1, failedRows.size)
+        assertEquals(PerAppBoostOutcome.UNSUPPORTED, failedRows[0].outcome)
+        assertTrue(failedRows[0].reason.contains("OFFLOAD_OR_DIRECT_OUTPUT"))
+    }
 }

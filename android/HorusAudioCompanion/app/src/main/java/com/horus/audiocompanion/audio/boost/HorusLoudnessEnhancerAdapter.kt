@@ -31,11 +31,17 @@ class HorusLoudnessEnhancerHandle(
 
     override fun setTargetGainMillibels(mb: Int): AudioEffectStatus {
         if (released) return AudioEffectStatus.RELEASED
+        // WP1.4: Single cap source enforced defensively against HorusBoostPolicy
+        val cappedMb = HorusBoostPolicy.dbToMillibelsFor(
+            requestedDb = mb / 100.0f,
+            tier = BoostPolicyTier.LAB,
+            backend = backendType,
+        ).millibels
         return try {
-            enhancer.setTargetGain(mb)
+            enhancer.setTargetGain(cappedMb)
             AudioEffectStatus.UPDATED
         } catch (t: Throwable) {
-            HorusLog.log("HorusLoudness", "setTargetGain($mb) failed: ${t.javaClass.simpleName}: ${t.message}")
+            HorusLog.log("HorusLoudness", "setTargetGain($cappedMb) failed: ${t.javaClass.simpleName}: ${t.message}")
             AudioEffectStatus.UPDATE_FAILED
         }
     }

@@ -135,6 +135,13 @@ class HorusDebugVerificationReceiver : BroadcastReceiver() {
         // 1C. Session-0 Multi-Gain Ladder (0, +3, +6, +12 dB) + hold for live AudioFlinger dump
         measureSessionZeroLadder(listOf(0.0f, 3.0f, 6.0f, 12.0f), holdSec).forEach(::emit)
 
+        // 1D. WP1.6 Stacking Test: LE(0), DP(0), LE(0)+DP(0) on active route
+        val stack = HorusDeviceTruthProbeRunner.runSessionZeroStackingProbe(ctx, routeLabel)
+        emit("WP1_6_STACK_SUMMARY safeAbove12=${stack.safeToRaiseAbove12Db} summary=${stack.summary}")
+        stack.points.forEach { pt ->
+            emit("WP1_6_STACK_POINT label=${pt.label} created=${pt.created} enabled=${pt.enabledReported} hasControl=${pt.hasControl} ${pt.detail}")
+        }
+
         // 3A. Phase 3 Latency Lab Loopback Impulse + DualMic Probe
         val latRec = measurer.measureActiveRouteLoopback(48_000)
         emit("LATENCY_LAB_SUMMARY ${latRec.honestySummary}")

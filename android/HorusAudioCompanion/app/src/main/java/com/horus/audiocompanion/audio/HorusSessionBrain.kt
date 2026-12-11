@@ -33,16 +33,20 @@ import com.horus.audiocompanion.audio.boost.PerAppBoostOutcome
 import com.horus.audiocompanion.audio.boost.PerAppExternalBoostUiModel
 import com.horus.audiocompanion.audio.boost.PlaybackCaptureUiState
 import com.horus.audiocompanion.audio.boost.SessionDiscoverySource
+import com.horus.audiocompanion.audio.boost.SessionZeroStackingProbeResult
 import com.horus.audiocompanion.audio.boost.ShizukuDiscoveryUiState
 import com.horus.audiocompanion.audio.boost.SpoofedBroadcastValidator
 import com.horus.audiocompanion.audio.boost.TruthProbeEvaluator
+import com.horus.audiocompanion.audio.boost.TruthProbeFailureReason
 import com.horus.audiocompanion.data.HorusPreferencesRepository
 import com.horus.audiocompanion.engine.HorusLog
 import com.horus.audiocompanion.service.HorusMediaNotificationListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,7 +90,7 @@ data class SessionBrainUiState(
     val activePlaybackCount: Int = 0,
     val activeRouteKey: DeviceRouteKey = DeviceRouteKey("unknown", "unknown", 0, "Phone Speaker"),
     val tier1Status: String = "Tier 1 (HORUS Music & Video): ACTIVE via SoftwarePcmProcessor + HorusMedia3AudioProcessor (-1.0 dBTP)",
-    val tier3ProbeStatus: String = "Tier 3 (Session-0 Global Mix): OPT_IN_DISABLED (requires measured Truth Probe on active route)",
+    val tier3ProbeStatus: String = "Tier 3 (Session-0 Global Mix): awaiting route calibration",
     val tier3GlobalMixEnabled: Boolean = false,
     val tier4RootStatus: String = "Tier 4 (Shizuku Non-Root Discovery): DISABLED (opt-in; never requests root)",
     val externalSessions: List<ExternalAppSessionStatus> = emptyList(),
@@ -95,14 +99,19 @@ data class SessionBrainUiState(
     val shizukuState: ShizukuDiscoveryUiState = ShizukuDiscoveryUiState(),
     val playbackCaptureState: PlaybackCaptureUiState = PlaybackCaptureUiState(),
     val lastSafetyReleaseNotice: String? = null,
+    val calibrationConsentState: String = "UNSET",
+    val isCalibrating: Boolean = false,
+    val calibrationFailureReason: TruthProbeFailureReason = TruthProbeFailureReason.NONE,
+    val stackingProbeResult: SessionZeroStackingProbeResult? = null,
 )
 
 /**
- * Pure JVM-testable tracker for third-party audio effect sessions (Tier 2 + Shizuku + Unannounced).
+ * Pure JVM-testable tracker for third-party audio effect sessions (Tier 2 + Shizuku + Unannounced + Active Playbacks).
  */
 class SessionBrainStateTracker {
     private val sessions = linkedMapOf<Pair<String, Int>, ExternalAppSessionStatus>()
     private val unannouncedPackages = linkedSetOf<String>()
+    private var activePlaybackConfigLabels: List<String> = emptyList()
 
     @Synchronized
     fun onSessionOpened(
@@ -238,14 +247,27 @@ class SessionBrainStateTracker {
     @Synchronized
     fun snapshot(): List<ExternalAppSessionStatus> = sessions.values.toList()
 
+    @Synchronized
+    fun updateActivePlaybackLabels(labels: List<String>) {
+        activePlaybackConfigLabels = labels.distinct()
+    }
+
     /**
-     * Produces the strict 5-state per-app UI list (Task 8):
+     * Produces the strict 5-state per-app UI list (WP1.8):
      * NOT_ANNOUNCED / PENDING / APPLIED(+dB measured) / REFUSED(reason) / UNSUPPORTED(reason).
      */
     @Synchronized
-    fun perAppSnapshot(nowMs: Long = System.currentTimeMillis()): List<PerAppExternalBoostUiModel> {
+    fun perAppSnapshot(
+        nowMs: Long = System.currentTimeMillis(),
+        sessionZeroActive: Boolean = false,
+        sessionZeroConfiguredDb: Float = 0.0f,
+        sessionZeroMeasuredDeltaDb: Float? = null,
+        sessionZeroFailureReason: TruthProbeFailureReason = TruthProbeFailureReason.NONE,
+    ): List<PerAppExternalBoostUiModel> {
         val list = mutableListOf<PerAppExternalBoostUiModel>()
+        val coveredPkgs = mutableSetOf<String>()
         sessions.values.forEach { s ->
+            coveredPkgs += s.packageName
             val outcome = when (s.result) {
                 SessionEffectResult.PENDING, SessionEffectResult.STANDBY -> PerAppBoostOutcome.PENDING
                 SessionEffectResult.APPLIED -> PerAppBoostOutcome.APPLIED
@@ -266,19 +288,57 @@ class SessionBrainStateTracker {
                 updatedAtMs = s.updatedAtMs,
             )
         }
-        unannouncedPackages.forEach { pkg ->
-            list += HorusBoostStatusMapper.mapPerAppStatus(
-                packageName = pkg,
-                audioSessionId = null,
-                announced = false,
-                pending = false,
-                effectStatus = null,
-                configuredGainDb = 0.0f,
-                measuredDeltaDb = null,
-                discoverySource = SessionDiscoverySource.MEDIA_NOTIFICATION_ONLY,
-                rawReason = "Playback detected, but app did not announce ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION",
-                updatedAtMs = nowMs,
-            )
+        val activeUnannounced = buildList {
+            addAll(unannouncedPackages)
+            if (isEmpty() && sessions.values.none { it.result == SessionEffectResult.APPLIED }) {
+                addAll(activePlaybackConfigLabels)
+            }
+        }.filterNot { it in coveredPkgs }
+
+        activeUnannounced.forEach { pkg ->
+            if (sessionZeroActive && sessionZeroConfiguredDb > 0.0f) {
+                list += HorusBoostStatusMapper.mapPerAppStatus(
+                    packageName = pkg,
+                    audioSessionId = 0,
+                    announced = true,
+                    pending = false,
+                    effectStatus = AudioEffectStatus.ENABLED,
+                    configuredGainDb = sessionZeroConfiguredDb,
+                    measuredDeltaDb = sessionZeroMeasuredDeltaDb,
+                    discoverySource = SessionDiscoverySource.EXPERIMENTAL_SESSION_ZERO,
+                    rawReason = "Reached via calibrated Session-0 output mixer (no per-app broadcast required)",
+                    updatedAtMs = nowMs,
+                )
+            } else if (sessionZeroFailureReason != TruthProbeFailureReason.NONE &&
+                sessionZeroFailureReason != TruthProbeFailureReason.CONSENT_REQUIRED &&
+                sessionZeroFailureReason != TruthProbeFailureReason.ROUTE_CHANGED_RECALIBRATING
+            ) {
+                list += HorusBoostStatusMapper.mapPerAppStatus(
+                    packageName = pkg,
+                    audioSessionId = null,
+                    announced = true,
+                    pending = false,
+                    effectStatus = AudioEffectStatus.UNSUPPORTED,
+                    configuredGainDb = 0.0f,
+                    measuredDeltaDb = null,
+                    discoverySource = SessionDiscoverySource.MEDIA_NOTIFICATION_ONLY,
+                    rawReason = "Session-0 unavailable (${sessionZeroFailureReason.name}) and app did not broadcast OPEN_AUDIO_EFFECT_CONTROL_SESSION",
+                    updatedAtMs = nowMs,
+                )
+            } else {
+                list += HorusBoostStatusMapper.mapPerAppStatus(
+                    packageName = pkg,
+                    audioSessionId = null,
+                    announced = false,
+                    pending = false,
+                    effectStatus = null,
+                    configuredGainDb = 0.0f,
+                    measuredDeltaDb = null,
+                    discoverySource = SessionDiscoverySource.MEDIA_NOTIFICATION_ONLY,
+                    rawReason = "Playback detected, but app did not announce ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION",
+                    updatedAtMs = nowMs,
+                )
+            }
         }
         return list
     }
@@ -434,6 +494,9 @@ class HorusSessionBrain(
     private var noisyReceiverRegistered = false
     private var audioDeviceCallbackRegistered = false
     private var lastKnownRouteLabel: String = detectActiveOutputRouteLabel()
+    private var lastObservedSampleRateHz: Int = 0
+    @Volatile private var calibrationConsentCache: String = "UNSET"
+    private var calibrationJob: Job? = null
 
     private val effectReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -473,7 +536,38 @@ class HorusSessionBrain(
 
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
-            _state.update { it.copy(activePlaybackCount = configs?.size ?: 0) }
+            val list = configs.orEmpty()
+            val mediaLabels = list
+                .filter { cfg ->
+                    val usage = cfg.audioAttributes.usage
+                    usage == android.media.AudioAttributes.USAGE_MEDIA ||
+                        usage == android.media.AudioAttributes.USAGE_GAME
+                }
+                .mapIndexed { idx, cfg ->
+                    val usageName = when (cfg.audioAttributes.usage) {
+                        android.media.AudioAttributes.USAGE_GAME -> "Game Audio"
+                        else -> "Media Stream"
+                    }
+                    "$usageName #${idx + 1}"
+                }
+            tracker.updateActivePlaybackLabels(mediaLabels)
+
+            // WP1.7: Detect output sample-rate change and re-attach verified Session-0 cleanly
+            val curSr = runCatching {
+                audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0
+            }.getOrDefault(0)
+            if (curSr > 0 && lastObservedSampleRateHz > 0 && curSr != lastObservedSampleRateHz) {
+                HorusLog.log("HorusSessionBrain", "Sample rate changed $lastObservedSampleRateHz -> $curSr Hz; reattaching verified Session-0")
+                boostEngine?.reattachGlobalMix()
+            }
+            if (curSr > 0) lastObservedSampleRateHz = curSr
+
+            _state.update { cur ->
+                cur.copy(
+                    activePlaybackCount = list.size,
+                    perAppResults = buildPerAppSnapshot(cur),
+                )
+            }
         }
     }
 
@@ -485,13 +579,12 @@ class HorusSessionBrain(
             synchronized(probeRecordsByKey) {
                 probeRecordsByKey.putAll(decoded)
             }
+            val consent = prefs?.calibrationConsentState?.first() ?: "UNSET"
+            calibrationConsentCache = consent
+            _state.update { it.copy(calibrationConsentState = consent) }
             refreshRouteProbeState()
-            // Decision Ladder T-A: Restore verified probe-gated Session-0 automatically ONLY when
-            // a persisted Truth Probe already measured >= +1.5 dB on the EXACT current device+route.
-            val currentRec = getCurrentRouteProbe()
-            if (currentRec != null && currentRec.sessionZeroVerified) {
-                setTier3GlobalMixOptIn(true)
-            }
+            // WP1.1: Automatic route calibration on startup (respecting consent & 7-day freshness)
+            ensureRouteCalibrated(debounceMs = 0L, reason = "startup")
         }
         boostEngine?.let { engine ->
             scope.launch {
@@ -501,13 +594,13 @@ class HorusSessionBrain(
                     } else {
                         tracker.snapshot()
                     }
-                    _state.update {
-                        it.copy(
+                    _state.update { cur ->
+                        val next = cur.copy(
                             externalSessions = synced,
-                            perAppResults = tracker.perAppSnapshot(),
                             tier3GlobalMixEnabled = engineUiState.globalMixEnabled,
                             tier3ProbeStatus = "Tier 3 (Session-0): ${engineUiState.globalMixReason}",
                         )
+                        next.copy(perAppResults = buildPerAppSnapshot(next))
                     }
                 }
             }
@@ -515,7 +608,7 @@ class HorusSessionBrain(
         scope.launch {
             HorusMediaNotificationListener.activeMediaPackages.collect { pkgs ->
                 tracker.updateObservedMediaPackages(pkgs, ownPackageName = context.packageName)
-                _state.update { it.copy(perAppResults = tracker.perAppSnapshot()) }
+                _state.update { cur -> cur.copy(perAppResults = buildPerAppSnapshot(cur)) }
             }
         }
         scope.launch {
@@ -582,6 +675,162 @@ class HorusSessionBrain(
         }
     }
 
+    private fun buildPerAppSnapshot(cur: SessionBrainUiState): List<PerAppExternalBoostUiModel> {
+        val engineState = boostEngine?.state?.value
+        val s0Active = cur.tier3GlobalMixEnabled && (engineState?.masterEnabled == true)
+        val s0Configured = if (s0Active) {
+            HorusBoostPolicy.clampGainDbFor(
+                requestedDb = engineState?.targetGainDb?.db ?: 0f,
+                tier = engineState?.policyTier ?: BoostPolicyTier.DEFAULT_SAFE,
+                backend = AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO,
+            ).db
+        } else {
+            0.0f
+        }
+        return tracker.perAppSnapshot(
+            sessionZeroActive = s0Active,
+            sessionZeroConfiguredDb = s0Configured,
+            sessionZeroMeasuredDeltaDb = cur.currentRouteProbe?.globalSessionZeroLoudness?.measuredDeltaDb,
+            sessionZeroFailureReason = cur.calibrationFailureReason,
+        )
+    }
+
+    /**
+     * WP1.1 — First-run calibration consent handlers.
+     */
+    fun acceptCalibrationConsent() {
+        calibrationConsentCache = "ACCEPTED"
+        _state.update {
+            it.copy(
+                calibrationConsentState = "ACCEPTED",
+                calibrationFailureReason = TruthProbeFailureReason.NONE,
+            )
+        }
+        scope.launch {
+            prefs?.setCalibrationConsent(true)
+            ensureRouteCalibrated(debounceMs = 0L, reason = "consent_accepted")
+        }
+    }
+
+    fun declineCalibrationConsent() {
+        calibrationConsentCache = "DECLINED"
+        calibrationJob?.cancel()
+        _state.update {
+            it.copy(
+                calibrationConsentState = "DECLINED",
+                isCalibrating = false,
+                calibrationFailureReason = TruthProbeFailureReason.CONSENT_REQUIRED,
+                tier3ProbeStatus = "Tier 3 (Session-0): CONSENT_REQUIRED — user declined calibration tone",
+            )
+        }
+        scope.launch { prefs?.setCalibrationConsent(false) }
+    }
+
+    /**
+     * WP1.1 & WP1.2 — Automatic debounced route calibration:
+     * Runs on service start, route change (1500 ms debounce, canceling stale jobs), missing record,
+     * or record older than 7 days. Never runs without consent.
+     */
+    fun ensureRouteCalibrated(debounceMs: Long = 0L, reason: String = "auto") {
+        calibrationJob?.cancel()
+        calibrationJob = scope.launch(Dispatchers.IO) {
+            if (debounceMs > 0L) {
+                _state.update {
+                    it.copy(
+                        isCalibrating = true,
+                        calibrationFailureReason = TruthProbeFailureReason.ROUTE_CHANGED_RECALIBRATING,
+                    )
+                }
+                delay(debounceMs)
+            }
+
+            val consent = prefs?.calibrationConsentState?.first() ?: calibrationConsentCache
+            calibrationConsentCache = consent
+            if (consent != "ACCEPTED") {
+                _state.update { cur ->
+                    val next = cur.copy(
+                        calibrationConsentState = consent,
+                        isCalibrating = false,
+                        calibrationFailureReason = TruthProbeFailureReason.CONSENT_REQUIRED,
+                        tier3ProbeStatus = "Tier 3 (Session-0): CONSENT_REQUIRED ($reason)",
+                    )
+                    next.copy(perAppResults = buildPerAppSnapshot(next))
+                }
+                return@launch
+            }
+
+            val routeLabel = detectActiveOutputRouteLabel()
+            val routeKey = DeviceRouteKey.current(routeLabel)
+            val existing = synchronized(probeRecordsByKey) { probeRecordsByKey[routeKey.storageKey] }
+            if (TruthProbeEvaluator.isRecordFresh(existing, routeKey)) {
+                val rec = existing!!
+                HorusLog.log("HorusSessionBrain", "AUTO_CALIBRATION_CACHE_HIT route=$routeLabel verified=${rec.sessionZeroVerified} reason=$reason")
+                val ok = setTier3GlobalMixOptIn(rec.sessionZeroVerified)
+                val failReason = if (ok) TruthProbeFailureReason.NONE else rec.globalSessionZeroLoudness.failureReason
+                _state.update { cur ->
+                    val next = cur.copy(
+                        isCalibrating = false,
+                        calibrationFailureReason = failReason,
+                    )
+                    next.copy(perAppResults = buildPerAppSnapshot(next))
+                }
+                return@launch
+            }
+
+            // WP1.1(b): If media is currently playing, wait briefly before the short -20 dBFS 250 ms tone
+            _state.update { it.copy(isCalibrating = true, calibrationFailureReason = TruthProbeFailureReason.ROUTE_CHANGED_RECALIBRATING) }
+            var waitedMs = 0L
+            while (runCatching { audioManager.isMusicActive }.getOrDefault(false) && waitedMs < 1500L) {
+                delay(300L)
+                waitedMs += 300L
+            }
+
+            HorusLog.log("HorusSessionBrain", "AUTO_CALIBRATION_START route=$routeLabel reason=$reason waitedMs=$waitedMs")
+            val record = runPerDeviceTruthProbe()
+            val failReason = if (record.sessionZeroVerified) {
+                TruthProbeFailureReason.NONE
+            } else {
+                record.globalSessionZeroLoudness.failureReason.takeIf { it != TruthProbeFailureReason.NONE }
+                    ?: TruthProbeFailureReason.DELTA_BELOW_THRESHOLD
+            }
+            _state.update { cur ->
+                val next = cur.copy(
+                    isCalibrating = false,
+                    calibrationFailureReason = failReason,
+                )
+                next.copy(perAppResults = buildPerAppSnapshot(next))
+            }
+            HorusLog.log("HorusSessionBrain", "AUTO_CALIBRATION_DONE route=$routeLabel verified=${record.sessionZeroVerified} failReason=${failReason.name} delta=${record.globalSessionZeroLoudness.measuredDeltaDb}")
+        }
+    }
+
+    /**
+     * WP1.6 — Stacking test (LE(0), DP(0), LE(0)+DP(0)) on active route.
+     */
+    suspend fun runSessionZeroStackingProbe(): SessionZeroStackingProbeResult = withContext(Dispatchers.IO) {
+        val routeLabel = detectActiveOutputRouteLabel()
+        val result = HorusDeviceTruthProbeRunner.runSessionZeroStackingProbe(context, routeLabel)
+        _state.update { it.copy(stackingProbeResult = result) }
+        HorusLog.log("HorusSessionBrain", "STACKING_PROBE route=$routeLabel safeAbove12=${result.safeToRaiseAbove12Db} summary=${result.summary}")
+        result
+    }
+
+    /**
+     * WP1.7 — Called when audio focus returns or service restarts to re-attach verified Session-0.
+     */
+    fun onAudioFocusOrServiceRestored(trigger: String) {
+        ensureReceiversRegistered()
+        val currentRec = getCurrentRouteProbe()
+        val routeKey = DeviceRouteKey.current(detectActiveOutputRouteLabel())
+        if (TruthProbeEvaluator.isRecordFresh(currentRec, routeKey) && currentRec!!.sessionZeroVerified) {
+            setTier3GlobalMixOptIn(true)
+            boostEngine?.reattachGlobalMix()
+            HorusLog.log("HorusSessionBrain", "RESTORED_VERIFIED_SESSION_ZERO trigger=$trigger route=${routeKey.outputRoute}")
+        } else {
+            ensureRouteCalibrated(debounceMs = 500L, reason = trigger)
+        }
+    }
+
     /**
      * Task 1: Run Per-Device Truth Probe on IO dispatcher for current `(device, outputRoute)`
      * and persist the measured result.
@@ -597,7 +846,17 @@ class HorusSessionBrain(
         refreshRouteProbeState()
         // Decision Ladder T-A: Auto-enable safe (0..+12 dB) Session-0 external boost when Truth Probe
         // proves real measured digital gain on this exact device+route; otherwise enforce OFF.
-        setTier3GlobalMixOptIn(record.sessionZeroVerified)
+        val enabled = setTier3GlobalMixOptIn(record.sessionZeroVerified)
+        val failReason = if (enabled) {
+            TruthProbeFailureReason.NONE
+        } else {
+            record.globalSessionZeroLoudness.failureReason.takeIf { it != TruthProbeFailureReason.NONE }
+                ?: TruthProbeFailureReason.DELTA_BELOW_THRESHOLD
+        }
+        _state.update { cur ->
+            val next = cur.copy(isCalibrating = false, calibrationFailureReason = failReason)
+            next.copy(perAppResults = buildPerAppSnapshot(next))
+        }
         record
     }
 
@@ -901,9 +1160,9 @@ class HorusSessionBrain(
     }
 
     /**
-     * Task 9: Instant safety release on route change or headset disconnect.
-     * Drops boost immediately, releases external effect handles, stops experimental capture,
-     * and invalidates Session-0 opt-in until re-probed on the new route.
+     * WP1.2 & R-10: Instant safety release on route change or headset disconnect,
+     * followed immediately by scheduling debounced (1500 ms) [ensureRouteCalibrated] for the new route.
+     * No state may remain stuck at "re-probe required" with nothing scheduled.
      */
     private fun handleRouteChangeSafety(isHeadsetDisconnect: Boolean, trigger: String) {
         val newRouteLabel = detectActiveOutputRouteLabel()
@@ -911,9 +1170,9 @@ class HorusSessionBrain(
         lastKnownRouteLabel = newRouteLabel
         val newKey = DeviceRouteKey.current(newRouteLabel)
         val reason = if (isHeadsetDisconnect) {
-            "Safety release ($trigger): headset disconnected -> external effects released & boost reset to 0 dB"
+            "Safety release ($trigger): headset disconnected -> external effects released & boost reset to 0 dB; scheduling recalibration for $newRouteLabel"
         } else {
-            "Safety release ($trigger): output route switched to $newRouteLabel -> Session-0 cleared, re-probe required"
+            "Safety release ($trigger): output route switched to $newRouteLabel -> Session-0 cleared; scheduling recalibration in 1500 ms"
         }
         HorusLog.log("HorusSessionBrain", reason)
         boostEngine?.onOutputRouteChanged(newKey, isHeadsetDisconnect)
@@ -922,18 +1181,22 @@ class HorusSessionBrain(
         playbackCaptureController.stopOnRouteSafety(reason)
         val cleared = tracker.clearActiveOnRouteSafety(reason)
         val nextProbe = synchronized(probeRecordsByKey) { probeRecordsByKey[newKey.storageKey] }
-        _state.update {
-            it.copy(
+        _state.update { cur ->
+            val next = cur.copy(
                 activeRouteKey = newKey,
                 currentRouteProbe = nextProbe,
                 tier3GlobalMixEnabled = false,
                 tier3ProbeStatus = "Tier 3 (Session-0): $reason",
                 externalSessions = cleared,
-                perAppResults = tracker.perAppSnapshot(),
                 lastSafetyReleaseNotice = reason,
+                isCalibrating = true,
+                calibrationFailureReason = TruthProbeFailureReason.ROUTE_CHANGED_RECALIBRATING,
             )
+            next.copy(perAppResults = buildPerAppSnapshot(next))
         }
         onRouteSafetyDisconnect?.invoke(reason)
+        // WP1.2: Always schedule debounced recalibration for the new route
+        ensureRouteCalibrated(debounceMs = 1500L, reason = "route_change:$trigger")
     }
 
     private fun isExternalOutputType(type: Int): Boolean = when (type) {

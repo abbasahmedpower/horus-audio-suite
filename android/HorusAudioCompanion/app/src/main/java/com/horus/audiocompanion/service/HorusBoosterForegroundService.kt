@@ -41,12 +41,13 @@ class HorusBoosterForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
-        // Task 7: Re-register AudioEffect & route-safety receivers immediately after OEM process restart
+        // WP1.1 & WP1.7: Re-register AudioEffect & route-safety receivers and trigger route calibration
         sessionBrain.ensureReceiversRegistered()
+        sessionBrain.ensureRouteCalibrated(debounceMs = 0L, reason = "fgs_onCreate")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Re-verify dynamic receivers on every start / START_STICKY OEM restart (intent == null)
+        // WP1.7: Re-verify dynamic receivers and verified Session-0 on every start / START_STICKY OEM restart
         sessionBrain.ensureReceiversRegistered()
         when (intent?.action) {
             ACTION_STOP_SERVICE -> {
@@ -59,11 +60,18 @@ class HorusBoosterForegroundService : Service() {
                 maxBoostController.setVolumeBoostEnabled(!cur)
                 val updated = maxBoostController.state.value
                 sessionBrain.syncBoostParameters(updated.volumeBoostEnabled, updated.volumeBoostPercent)
+                if (updated.volumeBoostEnabled) {
+                    sessionBrain.onAudioFocusOrServiceRestored("fgs_toggle_on")
+                }
             }
             null -> {
                 // START_STICKY restart after OEM kill: restore safe boost state (never auto-escalate high gain)
                 val restored = maxBoostController.state.value
                 sessionBrain.syncBoostParameters(restored.volumeBoostEnabled, restored.volumeBoostPercent)
+                sessionBrain.onAudioFocusOrServiceRestored("fgs_sticky_restart")
+            }
+            else -> {
+                sessionBrain.onAudioFocusOrServiceRestored("fgs_start")
             }
         }
 

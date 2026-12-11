@@ -67,6 +67,7 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         val SESSION_LAUNCH_COUNT = intPreferencesKey("session_launch_count")
         val RATING_PROMPT_DISMISSED = booleanPreferencesKey("rating_prompt_dismissed")
         val DEVICE_TRUTH_PROBES = stringPreferencesKey("device_truth_probes_v1")
+        val CALIBRATION_CONSENT = stringPreferencesKey("calibration_consent_v1")
         val PER_DEVICE_PROFILES = stringPreferencesKey("per_device_audio_profiles_v1")
         val LATENCY_LAB_RECORDS = stringPreferencesKey("latency_lab_records_v1")
     }
@@ -247,6 +248,13 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
 
     suspend fun saveDeviceTruthProbesRaw(encoded: String) {
         context.horusDataStore.edit { it[Keys.DEVICE_TRUTH_PROBES] = encoded }
+    }
+
+    /** "UNSET" | "ACCEPTED" | "DECLINED" */
+    val calibrationConsentState: Flow<String> = safeData.map { it[Keys.CALIBRATION_CONSENT] ?: "UNSET" }
+
+    suspend fun setCalibrationConsent(accepted: Boolean) {
+        context.horusDataStore.edit { it[Keys.CALIBRATION_CONSENT] = if (accepted) "ACCEPTED" else "DECLINED" }
     }
 
     val perDeviceProfiles: Flow<Map<String, PerDeviceAudioProfile>> = safeData.map { prefs ->
