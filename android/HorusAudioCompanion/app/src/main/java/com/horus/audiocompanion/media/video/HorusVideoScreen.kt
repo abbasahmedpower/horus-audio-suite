@@ -79,6 +79,7 @@ fun HorusVideoPlayerScreen(
     var decoderPref by remember { mutableStateOf(VideoDecoderPreference.HW) }
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var subtitleDelayMs by remember { mutableLongStateOf(0L) }
+    var btAvSyncMs by remember { mutableLongStateOf(0L) }
     var aspectMode by remember { mutableStateOf(VideoAspectMode.FIT) }
     var activeAudioSessionId by remember { mutableIntStateOf(0) }
     var panels by remember { mutableStateOf(VideoOverlayPanelFlags()) }
@@ -115,8 +116,8 @@ fun HorusVideoPlayerScreen(
         act.window.attributes = lp
     }
 
-    val exoPlayer = remember(context, horusAudioProcessor, iptvState.customUserAgent) {
-        HorusVideoExoPlayerFactory.build(context, horusAudioProcessor, iptvState.customUserAgent)
+    val exoPlayer = remember(context, horusAudioProcessor, iptvState.customUserAgent, decoderPref) {
+        HorusVideoExoPlayerFactory.build(context, horusAudioProcessor, iptvState.customUserAgent, decoderPref)
     }
 
     DisposableEffect(exoPlayer) {
@@ -178,8 +179,8 @@ fun HorusVideoPlayerScreen(
         }
     }
 
-    val activeSub = remember(subtitleCues, positionMs, subtitleDelayMs) {
-        SrtVttSubtitleParser.findActiveCue(subtitleCues, positionMs, subtitleDelayMs)
+    val activeSub = remember(subtitleCues, positionMs, subtitleDelayMs, btAvSyncMs) {
+        SrtVttSubtitleParser.findActiveCue(subtitleCues, positionMs, subtitleDelayMs + btAvSyncMs)
     }
     val media3ResizeMode = when (aspectMode) {
         VideoAspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -303,7 +304,7 @@ fun HorusVideoPlayerScreen(
             }, { subtitleDelayMs = it }, { panels = panels.copy(showSubtitleDialog = false) })
         }
         if (panels.showAudioTrackDialog) {
-            VideoAudioTrackDialog(audioTracks, activeAudioSessionId, { tr ->
+            VideoAudioTrackDialog(audioTracks, activeAudioSessionId, btAvSyncMs, { btAvSyncMs = it }, { tr ->
                 exoPlayer.currentTracks.groups.getOrNull(tr.groupIndex)?.let { g ->
                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, tr.trackIndex)).build()
                 }

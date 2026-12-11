@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
 import com.horus.audiocompanion.media.iptv.FailoverAction
@@ -39,7 +40,16 @@ internal object HorusVideoExoPlayerFactory {
         context: Context,
         horusAudioProcessor: HorusMedia3AudioProcessor,
         customUserAgent: String,
+        decoderPref: VideoDecoderPreference = VideoDecoderPreference.HW,
     ): ExoPlayer {
+        val codecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            val all = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+            when (decoderPref) {
+                VideoDecoderPreference.SW -> all.sortedByDescending { it.softwareOnly }
+                VideoDecoderPreference.HW -> all.sortedBy { it.softwareOnly }
+                VideoDecoderPreference.HW_PLUS -> all
+            }
+        }
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 ctx: Context,
@@ -49,7 +59,8 @@ internal object HorusVideoExoPlayerFactory {
                 .setAudioProcessors(arrayOf(horusAudioProcessor))
                 .setEnableFloatOutput(enableFloatOutput)
                 .build()
-        }.setEnableDecoderFallback(true)
+        }.setMediaCodecSelector(codecSelector)
+            .setEnableDecoderFallback(true)
         val httpFactory = IptvPlaybackPolicy.createHttpDataSourceFactory(customUserAgent)
         return ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory)))

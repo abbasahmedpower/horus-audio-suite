@@ -357,4 +357,5 @@
     <string name="noise_ctrl_hw_anc_unsupported">Hardware ANC is not exposed by this headset. Host noise reduction and call ENC are NOT in-ear ANC.</string>
     <string name="noise_ctrl_hw_anc_supported">Native hardware ANC is verified on this headset.</string>
     <string name="noise_ctrl_default_honest">Normal mode active — Hardware ANC not exposed; Ambient Passthrough (NOT ANC) uses phone mic when enabled.</string>
+    <string name="video_bt_sync_fmt">Bluetooth A/V Sync Offset: %1$+d ms</string>
 </resources>

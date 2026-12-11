@@ -352,8 +352,11 @@ class HorusDebugVerificationReceiver : BroadcastReceiver() {
                     runCatching { ex.release() }
                 }
 
-                val hwDec = codecs.firstOrNull { ci -> ci.supportedTypes.any { it.equals(vMime, true) } && !ci.isSoftwareOnly }?.name ?: "none"
-                val swDec = codecs.firstOrNull { ci -> ci.supportedTypes.any { it.equals(vMime, true) } && ci.isSoftwareOnly }?.name ?: "none"
+                val isSwCodec: (android.media.MediaCodecInfo) -> Boolean = { ci ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ci.isSoftwareOnly else ci.name.startsWith("OMX.google.") || ci.name.startsWith("c2.android.")
+                }
+                val hwDec = codecs.firstOrNull { ci -> ci.supportedTypes.any { it.equals(vMime, true) } && !isSwCodec(ci) }?.name ?: "none"
+                val swDec = codecs.firstOrNull { ci -> ci.supportedTypes.any { it.equals(vMime, true) } && isSwCodec(ci) }?.name ?: "none"
                 var frameOk = false
                 val mmr = MediaMetadataRetriever()
                 try {

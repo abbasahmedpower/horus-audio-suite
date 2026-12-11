@@ -210,8 +210,11 @@ class HorusLiveDeviceVerificationTest {
                     runCatching { ex.release() }
                 }
 
-                val hwDec = codecs.firstOrNull { ci -> ci.supportedTypes.any { it.equals(videoMime, true) } && !ci.isSoftwareOnly }?.name ?: "none"
-                val swDec = codecs.firstOrNull { ci -> ci.supportedTypes.any { it.equals(videoMime, true) } && ci.isSoftwareOnly }?.name ?: "none"
+                val isSwCodec: (android.media.MediaCodecInfo) -> Boolean = { ci ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ci.isSoftwareOnly else ci.name.startsWith("OMX.google.") || ci.name.startsWith("c2.android.")
+                }
+                val hwDec = codecs.firstOrNull { ci -> ci.supportedTypes.any { it.equals(videoMime, true) } && !isSwCodec(ci) }?.name ?: "none"
+                val swDec = codecs.firstOrNull { ci -> ci.supportedTypes.any { it.equals(videoMime, true) } && isSwCodec(ci) }?.name ?: "none"
                 var frameDecoded = false
                 val mmr = MediaMetadataRetriever()
                 try {

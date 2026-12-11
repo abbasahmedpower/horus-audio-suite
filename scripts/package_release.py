@@ -13,7 +13,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 VERSION_FILE = PROJECT_ROOT / "VERSION"
-EXCLUDE_DIRS = {".git", "backups", "logs", "__pycache__", "build", ".gradle", ".idea", ".venv", ".vs", ".pytest_cache", "target", "research_archive"}
+EXCLUDE_DIRS = {".git", "backups", "logs", "__pycache__", "build", "dist", ".gradle", ".idea", ".venv", ".vs", ".pytest_cache", "target", "research_archive"}
 EXCLUDE_EXTS = {".pyc", ".pyo", ".iml", ".wav", ".jsonl", ".pem", ".key", ".log"}
 EXCLUDE_FILES = {"local.properties", "secrets.properties", "google-services.json"}
 

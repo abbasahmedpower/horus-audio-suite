@@ -88,6 +88,8 @@ internal fun VideoSubtitleDialog(
 internal fun VideoAudioTrackDialog(
     audioTracks: List<MediaTrackOption>,
     audioSessionId: Int,
+    btAvSyncMs: Long = 0L,
+    onBtAvSyncChange: (Long) -> Unit = {},
     onSelectAudioTrack: (MediaTrackOption) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -116,6 +118,21 @@ internal fun VideoAudioTrackDialog(
                             if (tr.selected) Text("✓", color = MaterialTheme.colorScheme.primary)
                         }
                     }
+                }
+                HorizontalDivider()
+                Text(
+                    text = stringResource(R.string.video_bt_sync_fmt, btAvSyncMs),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Slider(
+                    value = btAvSyncMs.toFloat(),
+                    onValueChange = { onBtAvSyncChange(MxGestureMath.clampBtAvSyncMs(it.toLong())) },
+                    valueRange = MxGestureMath.BT_AV_SYNC_MIN_MS.toFloat()..MxGestureMath.BT_AV_SYNC_MAX_MS.toFloat(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm)) {
+                    OutlinedButton(onClick = { onBtAvSyncChange(-200L) }) { Text("-200ms") }
+                    OutlinedButton(onClick = { onBtAvSyncChange(0L) }) { Text("0ms") }
+                    OutlinedButton(onClick = { onBtAvSyncChange(150L) }) { Text("+150ms") }
                 }
             }
         },

@@ -54,3 +54,20 @@ All notable engineering phases executed cleanly on branch `work/horus-next-integ
 - Verified zero hardcoded secrets or tracked keystores (`SECRET_HITS=0`) and scoped `network_security_config.xml`.
 - Authored `docs/ARCHITECTURE.md`, `docs/AUDIO_LIMITS.md`, `docs/TEST_MATRIX.md`, and `CHANGELOG.md`.
 - Ran fresh verification suites (`cargo test`, Python unit tests, Gradle `lintDebug testDebugUnitTest assembleDebug`, `assembleRelease`, `bundleRelease`), packaged `dist/9.0.0/` release artifacts (Android APK/AAB, Windows portable + WiX MSI, Linux DEB/RPM/tar.gz), and generated `dist/9.0.0/SHA256SUMS.txt` & `RELEASE_MANIFEST.json`.
+
+---
+
+## [9.0.0 — End-to-End Hardware Verification & Final Hardening] — 2026-12-11
+
+Executed directly on `main` and verified against physical **Xiaomi Redmi Note 13 Pro (`23117RA68G`, Android 16 / HyperOS `OS3.0.308.0.WNFMIXM`)**:
+
+- **Phase 0 (Baseline):** Recorded live ADB device properties, permissions, Doze status, AudioFlinger baseline (`MiSound` + `Dolby DAP` on Session 0), and toolchain inventory in `docs/evidence/device_baseline.md`.
+- **Phase 1 (Boost Truth — Major Root-Cause Fixes):**
+  - Fixed `Visualizer` normalization blindness (`SCALING_MODE_NORMALIZED` -> `SCALING_MODE_AS_PLAYED` + `MEASUREMENT_MODE_PEAK_RMS`) in `HorusDeviceTruthProbe.kt` and `HorusBoostPoc.kt`.
+  - Fixed `AudioOut_D` vs `AudioOut_15` (`DEEP_BUFFER`) mixer split by upgrading the Truth Probe `AudioTrack` to stereo `250 ms` deep-buffer (`-20 dBFS`).
+  - Proved live via `dumpsys media.audio_flinger` (`Effect ID 9619 Loudness Enhancer Enabled=y` on `AudioOut_15` alongside YouTube `session 8449` + `MiSound` + `Dolby DAP`) and `Visualizer` RMS: **`LoudnessEnhancer(ownSession) = +3.80 dB`**, **`DynamicsProcessing(ownSession) = +9.90 dB`**, **`LoudnessEnhancer(0) = +3.42 dB @ +6 dB` (`+7.27 dB @ +12 dB`)**, and **HORUS Tier-1 PCM = `0.00 / +3.00 / +6.00 / +12.00 dB` (ISP `-1.50 dBTP <= -1.0 dBTP`, `0` clips)**.
+  - Wired Decision Ladder **T-A** in `HorusSessionBrain.kt` (auto-enables safe `0..+12 dB` Session-0 external boost ONLY when Truth Probe verifies `>= +1.5 dB` on the exact active route; instant safety release + re-probe required on route switch/headset disconnect).
+- **Phase 2 & 3 (Earbuds & Latency Lab):** Verified read-only GATT/Fast Pair evidence (`M2231E1`, `0x08C750`, SBC-only), documented Wireshark filters for manual HCI snoop (`NEEDS_HUMAN`), and verified live `DualMicrophoneAcquisition = DEGRADED_SINGLE_MIC_ONLY` + zero-fabrication `UNMEASURED` latency gate on `qwwkus4tca9xvwj7`.
+- **Phase 4 & 5 (Video & Music Live Verification):** Added `HW`/`HW+`/`SW` `MediaCodecSelector` + fallback, `0.25–4.0x` playback speeds, Bluetooth A/V sync offset (`-500..+500 ms`, EN/AR strings), verified `9/12` real user video files (`docs/evidence/video_matrix.md`), and verified live MediaStore scan (`2,595` audio incl. `506` `duration=NULL` recovered + `2,421` videos + live Arabic search `"قران"` = `47`, `"سورة"` = `151`).
+- **Phase 6 & 7 (UI Screenshots & Hygiene):** Captured real phone screenshots (`docs/evidence/ui/*.png`), fixed `scripts/package_release.py` to exclude `dist/` (`70/70` Python tests passing in `13.6 s`), verified `0` forbidden tracked files and `0` MAC leaks across all reports/evidence.
+- **Phase 8 (Packaging & Final Report):** Packaged Android Debug + Release unsigned APK/AAB, Linux DEB + RPM + `tar.gz` (nFPM `v2.37.1`), Windows portable ZIP (WiX MSI gated on interactive EULA `NEEDS_HUMAN`), generated `dist/9.0.0/SHA256SUMS.txt`, `docs/INSTALL_UNINSTALL.md`, and `docs/FINAL_REPORT_AR.md`.

@@ -67,10 +67,15 @@ object DeviceCodecInspector {
 object MxGestureMath {
     const val SUBTITLE_OFFSET_MIN_MS = -10_000L
     const val SUBTITLE_OFFSET_MAX_MS = 10_000L
-    val PLAYBACK_SPEED_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+    const val BT_AV_SYNC_MIN_MS = -500L
+    const val BT_AV_SYNC_MAX_MS = 500L
+    val PLAYBACK_SPEED_OPTIONS = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f)
 
     fun clampSubtitleOffsetMs(offsetMs: Long): Long =
         offsetMs.coerceIn(SUBTITLE_OFFSET_MIN_MS, SUBTITLE_OFFSET_MAX_MS)
+
+    fun clampBtAvSyncMs(offsetMs: Long): Long =
+        offsetMs.coerceIn(BT_AV_SYNC_MIN_MS, BT_AV_SYNC_MAX_MS)
 
     fun formatDurationMs(ms: Long): String {
         val totalSec = (ms.coerceAtLeast(0L) / 1000L)

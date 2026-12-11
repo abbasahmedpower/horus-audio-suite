@@ -357,4 +357,5 @@
     <string name="noise_ctrl_hw_anc_unsupported">عزل الضوضاء العتادي (Hardware ANC) غير مدعوم من هذه السماعة. تقليل الضوضاء على الهاتف أو المكالمات (ENC) ليس ANC داخل الأذن.</string>
     <string name="noise_ctrl_hw_anc_supported">عزل الضوضاء العتادي (Hardware ANC) موثّق على هذه السماعة.</string>
     <string name="noise_ctrl_default_honest">الوضع العادي نشط — ANC العتادي غير مكشوف؛ الشفافية (ليست ANC) تستخدم ميكروفون الهاتف عند التفعيل.</string>
+    <string name="video_bt_sync_fmt">تزامن الصوت والصورة (بلوتوث): %1$+d مللي ثانية</string>
 </resources>
