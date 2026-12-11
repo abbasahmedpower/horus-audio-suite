@@ -2,6 +2,7 @@ package com.horus.audiocompanion.ui
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.MusicPlayerUiState
 import com.horus.audiocompanion.data.AudioLibraryCategory
@@ -81,12 +83,13 @@ fun LibraryHubScreen(
                     shape = SegmentedButtonDefaults.itemShape(index = idx, count = segments.size),
                     modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
                 ) {
-                    Text(stringResource(seg.labelRes))
+                    Text(stringResource(seg.labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
 
-        when (activeSegment) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (activeSegment) {
             LibrarySegment.MUSIC -> PlayerScreen(
                 playerState = playerState,
                 libraryState = libraryState,
@@ -130,6 +133,7 @@ fun LibraryHubScreen(
             LibrarySegment.LIVE -> HorusIptvScreen(
                 onPlayStreamUri = onPlayIptvStream,
             )
+            }
         }
     }
 }

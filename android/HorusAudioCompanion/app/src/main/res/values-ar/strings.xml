@@ -403,4 +403,6 @@
     <string name="why_no_anc_body">إلغاء الضوضاء النشط يتطلب تأخيراً كلياً &lt;= 1.5 مللي ثانية، بينما يضيف البلوتوث A2DP تأخيراً ~100–300 مللي ثانية، وهذه السماعة لا تحتوي على معالج ANC عتادي. يوفر حورس تعويض ضوضاء محدوداً (رفع نطاق الكلام دون تسجيل).</string>
     <string name="video_error_title">تعذّر تشغيل الفيديو</string>
     <string name="video_try_sw_decoder">تجربة مفكّك البرمجيات (SW)</string>
+    <string name="video_rotate_landscape_cd">تدوير للوضع الأفقي بملء الشاشة</string>
+    <string name="video_exit_landscape_cd">العودة للوضع الرأسي</string>
 </resources>

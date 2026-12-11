@@ -77,6 +77,8 @@ fun HorusVideoPlayerScreen(
     var durationMs by remember { mutableLongStateOf(0L) }
     var speed by remember { mutableFloatStateOf(1.0f) }
     var decoderPref by remember { mutableStateOf(VideoDecoderPreference.HW) }
+    var isLandscapeFullscreen by remember { mutableStateOf(false) }
+    VideoImmersiveOrientationEffect(isLandscapeFullscreen)
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var subtitleDelayMs by remember { mutableLongStateOf(0L) }
     var btAvSyncMs by remember { mutableLongStateOf(0L) }
@@ -253,16 +255,14 @@ fun HorusVideoPlayerScreen(
                 modifier = Modifier.align(Alignment.TopCenter),
             )
             VideoBottomTransportBar(
-                hasVideo = videoUri != null,
-                isPlaying = isPlaying,
-                activeSubtitle = activeSub,
-                displayPositionMs = if (isSeekingPreview) seekPreviewMs else positionMs,
-                durationMs = durationMs,
-                aspectMode = aspectMode,
+                hasVideo = videoUri != null, isPlaying = isPlaying, activeSubtitle = activeSub,
+                displayPositionMs = if (isSeekingPreview) seekPreviewMs else positionMs, durationMs = durationMs,
+                aspectMode = aspectMode, isLandscapeFullscreen = isLandscapeFullscreen,
                 onTogglePlayPause = { if (isPlaying) exoPlayer.pause() else exoPlayer.play() },
                 onSeekPreview = { isSeekingPreview = true; seekPreviewMs = it },
                 onSeekCommit = { positionMs = seekPreviewMs; exoPlayer.seekTo(seekPreviewMs); isSeekingPreview = false },
                 onCycleAspect = { aspectMode = aspectMode.next(); gestureHudText = aspectMode.label; scope.launch { delay(900); gestureHudText = null } },
+                onToggleLandscape = { isLandscapeFullscreen = !isLandscapeFullscreen },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }

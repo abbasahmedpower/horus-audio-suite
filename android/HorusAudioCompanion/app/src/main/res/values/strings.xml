@@ -403,4 +403,6 @@
     <string name="why_no_anc_body">Active noise cancellation requires total loop latency &lt;= 1.5 ms. Bluetooth A2DP adds ~100–300 ms, and Redmi Buds 4 Lite has no internal ANC DSP. HORUS offers bounded Noise Compensation (speech-band EQ lift, zero recording) instead.</string>
     <string name="video_error_title">Playback failed</string>
     <string name="video_try_sw_decoder">Try software decoder</string>
+    <string name="video_rotate_landscape_cd">Rotate to landscape fullscreen</string>
+    <string name="video_exit_landscape_cd">Exit landscape fullscreen</string>
 </resources>

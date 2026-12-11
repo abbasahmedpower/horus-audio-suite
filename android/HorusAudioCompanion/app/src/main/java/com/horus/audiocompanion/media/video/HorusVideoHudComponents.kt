@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
@@ -233,10 +235,12 @@ internal fun VideoBottomTransportBar(
     displayPositionMs: Long,
     durationMs: Long,
     aspectMode: VideoAspectMode,
+    isLandscapeFullscreen: Boolean = false,
     onTogglePlayPause: () -> Unit,
     onSeekPreview: (Long) -> Unit,
     onSeekCommit: () -> Unit,
     onCycleAspect: () -> Unit,
+    onToggleLandscape: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -286,10 +290,16 @@ internal fun VideoBottomTransportBar(
                     onClick = onCycleAspect,
                     modifier = Modifier.defaultMinSize(HorusDesignTokens.MinTouchTarget, HorusDesignTokens.MinTouchTarget),
                 ) {
+                    Icon(painter = painterResource(R.drawable.ic_player_aspect), contentDescription = "${stringResource(R.string.video_aspect_cd)} (${aspectMode.label})", tint = DarkColors.Primary)
+                }
+                IconButton(
+                    onClick = onToggleLandscape,
+                    modifier = Modifier.defaultMinSize(HorusDesignTokens.MinTouchTarget, HorusDesignTokens.MinTouchTarget),
+                ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_player_aspect),
-                        contentDescription = "${stringResource(R.string.video_aspect_cd)} (${aspectMode.label})",
-                        tint = DarkColors.Primary,
+                        imageVector = if (isLandscapeFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.ScreenRotation,
+                        contentDescription = stringResource(if (isLandscapeFullscreen) R.string.video_exit_landscape_cd else R.string.video_rotate_landscape_cd),
+                        tint = DarkColors.OnBackground,
                     )
                 }
             }
