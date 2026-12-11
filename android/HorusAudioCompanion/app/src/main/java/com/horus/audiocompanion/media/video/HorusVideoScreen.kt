@@ -269,9 +269,16 @@ fun HorusVideoPlayerScreen(
 
         gestureHudText?.let { VideoGestureHud(it, Modifier.align(Alignment.Center)) }
         errorMsg?.let { err ->
-            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.align(Alignment.Center).padding(HorusDesignTokens.SpaceXl), shape = RoundedCornerShape(HorusDesignTokens.RadiusButton)) {
-                Text(err, modifier = Modifier.padding(HorusDesignTokens.SpaceLg), color = MaterialTheme.colorScheme.onErrorContainer)
-            }
+            VideoErrorBanner(
+                errorMessage = err,
+                showTrySoftwareDecoder = decoderPref != VideoDecoderPreference.SW,
+                onTrySoftwareDecoder = {
+                    decoderPref = VideoDecoderPreference.SW
+                    errorMsg = null
+                },
+                onDismiss = { errorMsg = null },
+                modifier = Modifier.align(Alignment.Center),
+            )
         }
         if (panels.showIptvDrawer && !panels.controlsLocked) {
             IptvOverlayDrawer(

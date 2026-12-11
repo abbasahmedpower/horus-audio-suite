@@ -14,11 +14,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 
@@ -172,4 +174,52 @@ internal fun VideoSpeedDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
     )
+}
+
+@Composable
+internal fun VideoErrorBanner(
+    errorMessage: String,
+    showTrySoftwareDecoder: Boolean,
+    onTrySoftwareDecoder: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        modifier = modifier.padding(HorusDesignTokens.SpaceXl),
+        shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+    ) {
+        Column(
+            modifier = Modifier.padding(HorusDesignTokens.SpaceLg),
+            verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
+        ) {
+            Text(
+                text = stringResource(R.string.video_error_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm)) {
+                if (showTrySoftwareDecoder) {
+                    Button(
+                        onClick = onTrySoftwareDecoder,
+                        modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                    ) {
+                        Text(stringResource(R.string.video_try_sw_decoder))
+                    }
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                ) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+        }
+    }
 }
