@@ -20,8 +20,12 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.bluetooth.ActiveBluetoothCodecSnapshot
 import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
-import com.horus.audiocompanion.bluetooth.EarbudsBatteryFormatter
+import com.horus.audiocompanion.bluetooth.EarbudsCatalogEntry
 import com.horus.audiocompanion.bluetooth.EarbudsCatalogParser
 import com.horus.audiocompanion.bluetooth.EarbudsIdentityResolver
 import com.horus.audiocompanion.bluetooth.EarbudsImageResolver
@@ -43,6 +47,8 @@ import com.horus.audiocompanion.bluetooth.IdentityConfidence
 import com.horus.audiocompanion.bluetooth.LidEventState
 import com.horus.audiocompanion.bluetooth.TelemetrySource
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
+import com.horus.audiocompanion.ui.components.BatterySlotCard
+import com.horus.audiocompanion.ui.components.EarbudsModelPickerDialog
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -60,18 +66,42 @@ fun EarbudsBatteryHeroSection(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     activeCodec: ActiveBluetoothCodecSnapshot? = null,
+    onSelectManualModel: (EarbudsCatalogEntry?) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val identityResolver = remember(context) {
-        EarbudsIdentityResolver(EarbudsCatalogParser.loadFromAssets(context).entries)
+    val catalogEntries = remember(context) {
+        EarbudsCatalogParser.loadFromAssets(context).entries
     }
-    val resolvedIdentity = remember(snap.deviceName, snap.fastPairModelIdHex, snap.deviceAddress, identityResolver) {
-        identityResolver.resolve(
-            bluetoothName = snap.deviceName,
-            fastPairModelIdHex = snap.fastPairModelIdHex,
-            macAddress = snap.deviceAddress,
-        )
+    val identityResolver = remember(catalogEntries) {
+        EarbudsIdentityResolver(catalogEntries)
     }
+    val manualEntry = remember(snap.manualCatalogOverrideModelId, catalogEntries) {
+        snap.manualCatalogOverrideModelId?.let { overrideId ->
+            catalogEntries.firstOrNull { it.modelId.equals(overrideId, ignoreCase = true) }
+        }
+    }
+    val resolvedIdentity = remember(
+        snap.deviceName,
+        snap.fastPairModelIdHex,
+        snap.deviceAddress,
+        manualEntry,
+        identityResolver,
+    ) {
+        if (manualEntry != null) {
+            EarbudsIdentityResolver(listOf(manualEntry)).resolve(
+                bluetoothName = manualEntry.displayName,
+                fastPairModelIdHex = manualEntry.fastPairModelId,
+                macAddress = snap.deviceAddress,
+            )
+        } else {
+            identityResolver.resolve(
+                bluetoothName = snap.deviceName,
+                fastPairModelIdHex = snap.fastPairModelIdHex,
+                macAddress = snap.deviceAddress,
+            )
+        }
+    }
+    var showModelPicker by remember { mutableStateOf(false) }
     val resolvedImage = remember(resolvedIdentity) { EarbudsImageResolver.resolveOffline(resolvedIdentity) }
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     val updatedText = snap.lastUpdatedEpochMs?.let { timeFmt.format(Date(it)) }
@@ -169,15 +199,26 @@ fun EarbudsBatteryHeroSection(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(resolvedIdentity.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             val confPct = (resolvedIdentity.confidenceScore * 100f).roundToInt()
+                            val matchBadge = if (manualEntry != null) {
+                                stringResource(R.string.manual_match_badge)
+                            } else {
+                                stringResource(R.string.best_match_badge)
+                            }
                             Text(
                                 text = if (resolvedIdentity.isCatalogMatch) {
-                                    "${resolvedIdentity.modelId} • ${resolvedIdentity.vendorId} • ${stringResource(R.string.confidence_score_fmt, confPct)}"
+                                    "$matchBadge • ${resolvedIdentity.modelId} • ${resolvedIdentity.vendorId} • ${stringResource(R.string.confidence_score_fmt, confPct)}"
                                 } else {
-                                    "$confidenceLabel • ${stringResource(R.string.confidence_score_fmt, confPct)}"
+                                    "$matchBadge • $confidenceLabel • ${stringResource(R.string.confidence_score_fmt, confPct)}"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
+                            TextButton(
+                                onClick = { showModelPicker = true },
+                                modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                            ) {
+                                Text(stringResource(R.string.change_model_action))
+                            }
                         }
                     }
                     FilledTonalButton(
@@ -221,41 +262,12 @@ fun EarbudsBatteryHeroSection(
             unavailableHint = stringResource(R.string.not_exposed_by_device),
         )
     }
-}
 
-@Composable
-private fun BatterySlotCard(
-    title: String,
-    percent: Int?,
-    charging: Boolean,
-    source: TelemetrySource,
-    modifier: Modifier = Modifier,
-    unavailableHint: String? = null,
-) {
-    val unavailableText = stringResource(R.string.not_exposed_by_device)
-    val validPercent = percent?.takeIf { it in 0..100 }
-    Card(modifier = modifier, shape = RoundedCornerShape(HorusDesignTokens.RadiusTile)) {
-        Column(modifier = Modifier.padding(HorusDesignTokens.SpaceLg), verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs)) {
-            Text(title, style = MaterialTheme.typography.labelLarge)
-            Text(
-                text = EarbudsBatteryFormatter.formatPercentOrUnavailable(validPercent, unavailableText),
-                style = if (validPercent != null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            if (validPercent != null) {
-                Text(
-                    text = if (charging) stringResource(R.string.charging_label) else stringResource(R.string.discharging_label),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            } else if (unavailableHint != null) {
-                Text(unavailableHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text(
-                text = stringResource(R.string.source_tag_fmt, source.shortCode),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    if (showModelPicker) {
+        EarbudsModelPickerDialog(
+            catalogEntries = catalogEntries,
+            onSelectModel = onSelectManualModel,
+            onDismiss = { showModelPicker = false },
+        )
     }
 }

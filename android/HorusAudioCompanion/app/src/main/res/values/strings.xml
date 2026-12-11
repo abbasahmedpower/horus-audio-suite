@@ -385,4 +385,12 @@
     <string name="about_legal_title">Legal, Licenses &amp; Links</string>
     <string name="about_oss_btn">Open-Source Licenses (Apache 2.0 / BSD / MIT)</string>
     <string name="about_privacy_btn">Privacy Policy</string>
+    <string name="best_match_badge">Best match</string>
+    <string name="manual_match_badge">Manual selection</string>
+    <string name="change_model_action">Change model</string>
+    <string name="auto_detect_option">Auto-detect (Best match)</string>
+    <string name="select_earbuds_model_title">Select earbuds model</string>
+    <string name="noise_ctrl_reduction">Noise reduction</string>
+    <string name="noise_ctrl_reduction_call_only">Call mic noise reduction (HFP/phone only) — hardware ANC is not supported on this model.</string>
+    <string name="noise_ctrl_passthrough_host_desc">Ambient Passthrough uses the phone microphone (NOT hardware ANC).</string>
 </resources>

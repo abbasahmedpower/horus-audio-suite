@@ -40,6 +40,7 @@ import com.horus.audiocompanion.audio.LocatorChannel
 import com.horus.audiocompanion.audio.LocatorMode
 import com.horus.audiocompanion.audio.TransparencyUiState
 import com.horus.audiocompanion.bluetooth.ActiveBluetoothCodecSnapshot
+import com.horus.audiocompanion.bluetooth.EarbudsCatalogEntry
 import com.horus.audiocompanion.bluetooth.PerDeviceAudioProfile
 import com.horus.audiocompanion.bluetooth.TelemetrySource
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
@@ -94,6 +95,7 @@ fun EarbudsHubScreen(
     savedDeviceProfiles: Map<String, PerDeviceAudioProfile> = emptyMap(),
     onRefreshCodec: () -> Unit = {},
     onSaveDeviceProfile: (PerDeviceAudioProfile) -> Unit = {},
+    onSelectManualModel: (EarbudsCatalogEntry?) -> Unit = {},
 ) {
     var activeDetail by remember { mutableStateOf<EarbudsDetailSection?>(null) }
 
@@ -121,6 +123,7 @@ fun EarbudsHubScreen(
                 onStartLocator = onStartLocator,
                 onStopLocator = onStopLocator,
                 onOpenDetail = { activeDetail = it },
+                onSelectManualModel = onSelectManualModel,
                 modifier = Modifier.weight(1f),
             )
             Column(modifier = Modifier.weight(1f).fillMaxSize()) {
@@ -222,6 +225,7 @@ fun EarbudsHubScreen(
         onStartLocator = onStartLocator,
         onStopLocator = onStopLocator,
         onOpenDetail = { activeDetail = it },
+        onSelectManualModel = onSelectManualModel,
         modifier = Modifier.fillMaxSize(),
     )
 }
@@ -245,6 +249,7 @@ private fun EarbudsOverviewList(
     onStartLocator: (Boolean) -> Unit,
     onStopLocator: () -> Unit,
     onOpenDetail: (EarbudsDetailSection) -> Unit,
+    onSelectManualModel: (EarbudsCatalogEntry?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -268,6 +273,7 @@ private fun EarbudsOverviewList(
                 isScanning = isScanning,
                 onRefresh = onRefresh,
                 activeCodec = activeCodec,
+                onSelectManualModel = onSelectManualModel,
             )
         }
         item {

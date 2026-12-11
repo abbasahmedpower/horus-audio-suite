@@ -9,9 +9,101 @@
         "evidence_source": "Live BLE 0xFE2C advertisement capture (sanitized_traffic_log.txt)",
         "evidence_file": "tests/fixtures/sanitized_traffic_log.txt",
         "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+        "source_code": "FAST_PAIR_ADV",
         "test_result": "passed",
         "confidence": "High",
         "platform_limitations": ["Case battery often reports 0x7F (unavailable) when lid is closed or buds are out"]
+      }
+    },
+    "left_battery": {
+      "state": "SUPPORTED",
+      "access_mode": "READABLE",
+      "evidence": {
+        "evidence_source": "Fast Pair 0xFE2C advertisement & Android BluetoothManager untethered_left_battery",
+        "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+        "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+        "source_code": "FAST_PAIR_ADV",
+        "test_result": "passed",
+        "confidence": "High",
+        "platform_limitations": ["Available when earbuds advertise 0xFE2C or GMS Fast Pair updates metadata"]
+      }
+    },
+    "right_battery": {
+      "state": "SUPPORTED",
+      "access_mode": "READABLE",
+      "evidence": {
+        "evidence_source": "Fast Pair 0xFE2C advertisement & Android BluetoothManager untethered_right_battery",
+        "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+        "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+        "source_code": "FAST_PAIR_ADV",
+        "test_result": "passed",
+        "confidence": "High",
+        "platform_limitations": ["Available when earbuds advertise 0xFE2C or GMS Fast Pair updates metadata"]
+      }
+    },
+    "case_battery": {
+      "state": "EXPERIMENTAL",
+      "access_mode": "READABLE",
+      "evidence": {
+        "evidence_source": "Fast Pair 0xFE2C byte 2; reports 0x7F / -1 when unavailable",
+        "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+        "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+        "source_code": "FAST_PAIR_ADV",
+        "test_result": "conditional",
+        "confidence": "Medium",
+        "platform_limitations": ["Displayed only when non-0x7F; otherwise 'Not exposed by this device'"]
+      }
+    },
+    "charging_state": {
+      "state": "SUPPORTED",
+      "access_mode": "READABLE",
+      "evidence": {
+        "evidence_source": "Fast Pair 0xFE2C bit 7 (0x80) per slot + Android untethered_*_charging",
+        "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+        "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+        "source_code": "FAST_PAIR_ADV",
+        "test_result": "passed",
+        "confidence": "High",
+        "platform_limitations": ["Per-slot charging bit decoded from 0xFE2C TLV"]
+      }
+    },
+    "active_codec": {
+      "state": "SUPPORTED",
+      "access_mode": "READABLE",
+      "evidence": {
+        "evidence_source": "Android BluetoothA2dp / AudioManager API (SBC only)",
+        "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+        "telemetry_source": "AUDIO_MANAGER_HEADSET",
+        "source_code": "ANDROID_API",
+        "test_result": "passed",
+        "confidence": "High",
+        "platform_limitations": ["SBC only; AAC/LDAC/aptX/LC3 unsupported by headset"]
+      }
+    },
+    "firmware_version": {
+      "state": "UNSUPPORTED",
+      "access_mode": "UNSUPPORTED",
+      "evidence": {
+        "evidence_source": "GATT 0x180A / 0x2A26 absent and GMS software_version=null",
+        "evidence_file": "research_archive/gatt_dump.txt",
+        "telemetry_source": "GATT_STANDARD_DIS",
+        "source_code": "UNKNOWN",
+        "test_result": "verified_absent",
+        "confidence": "High",
+        "platform_limitations": ["Installed firmware version is not exposed by this device"]
+      }
+    },
+    "mac_address": {
+      "state": "SUPPORTED",
+      "access_mode": "READABLE",
+      "evidence": {
+        "evidence_source": "Android BluetoothAdapter / AudioDeviceInfo (masked in logs)",
+        "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+        "telemetry_source": "AUDIO_MANAGER_HEADSET",
+        "source_code": "ANDROID_API",
+        "test_result": "passed",
+        "confidence": "High",
+        "platform_limitations": ["Requires BLUETOOTH_CONNECT; masked in diagnostics logs"]
       }
     },
     "gatt_battery_service_0x180f": {

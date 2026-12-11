@@ -363,6 +363,7 @@ fun HorusApp(
                                 savedDeviceProfiles = savedDeviceProfiles,
                                 onRefreshCodec = horusVm::refreshActiveCodec,
                                 onSaveDeviceProfile = horusVm::savePerDeviceProfile,
+                                onSelectManualModel = horusVm::selectManualCatalogModel,
                             )
                             HorusNavTab.LIBRARY -> LibraryHubScreen(
                                 activeSegment = activeLibrarySegment,

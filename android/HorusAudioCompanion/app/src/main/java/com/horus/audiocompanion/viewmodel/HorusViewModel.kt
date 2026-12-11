@@ -17,7 +17,9 @@ import com.horus.audiocompanion.bluetooth.ActiveBluetoothCodecSnapshot
 import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
 import com.horus.audiocompanion.bluetooth.BleDeviceTelemetry
 import com.horus.audiocompanion.bluetooth.BleScannerManager
+import com.horus.audiocompanion.bluetooth.BluetoothAutoDetectMonitor
 import com.horus.audiocompanion.bluetooth.BluetoothCodecInspector
+import com.horus.audiocompanion.bluetooth.EarbudsCatalogEntry
 import com.horus.audiocompanion.bluetooth.PerDeviceAudioProfile
 import com.horus.audiocompanion.bluetooth.TelemetrySource
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -73,6 +75,12 @@ class HorusViewModel @Inject constructor(
     val guardsRegistry: HorusGuardsRegistry,
 ) : ViewModel() {
     private val codecInspector = BluetoothCodecInspector(appContext)
+    private val autoDetectMonitor = BluetoothAutoDetectMonitor(
+        context = appContext,
+        authoritativeRepo = authoritativeRepo,
+        scanner = scanner,
+        onRefreshCodec = { refreshActiveCodec() },
+    )
     private val latencyLabMeasurer = HorusLatencyLabMeasurer(appContext)
     private val dualMicAcquisition = DualMicrophoneAcquisition(appContext)
 
@@ -123,8 +131,27 @@ class HorusViewModel @Inject constructor(
             authoritativeRepo.updateSnapshot { it.copy(lastError = "Bluetooth permission required") }
             return
         }
+        autoDetectMonitor.inspectConnectedAudioRoutes(reason = "MANUAL_REFRESH")
         scanner.startScan(timeoutMs = 8_000L)
         refreshActiveCodec()
+    }
+
+    fun selectManualCatalogModel(entry: EarbudsCatalogEntry?) {
+        authoritativeRepo.updateSnapshot { snap ->
+            if (entry == null) {
+                snap.copy(manualCatalogOverrideModelId = null)
+            } else {
+                snap.copy(
+                    manualCatalogOverrideModelId = entry.modelId,
+                    deviceName = entry.displayName,
+                    modelNumber = entry.modelId,
+                    fastPairModelIdHex = entry.fastPairModelId ?: snap.fastPairModelIdHex,
+                )
+            }
+        }
+        if (entry == null) {
+            autoDetectMonitor.inspectConnectedAudioRoutes(reason = "AUTO_DETECT_RESET")
+        }
     }
 
     fun refreshActiveCodec() {
@@ -220,6 +247,7 @@ class HorusViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HorusDashboardUiState())
 
     init {
+        autoDetectMonitor.start()
         viewModelScope.launch {
             while (true) {
                 delay(5_000L)
@@ -303,5 +331,10 @@ class HorusViewModel @Inject constructor(
 
     fun toggleScan() {
         if (scanner.isScanning.value) scanner.stopScan() else scanner.startScan()
+    }
+
+    override fun onCleared() {
+        autoDetectMonitor.stop()
+        super.onCleared()
     }
 }

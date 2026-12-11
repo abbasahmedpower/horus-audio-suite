@@ -38,6 +38,7 @@ enum class HorusNoiseControlMode {
 fun HorusNoiseControlCard(
     hardwareAncSupported: Boolean = false,
     hardwareTransparencySupported: Boolean = false,
+    callNoiseReductionSupported: Boolean = true,
     transparencyState: TransparencyUiState = TransparencyUiState(),
     onStartTransparency: () -> Unit = {},
     onStopTransparency: () -> Unit = {},
@@ -96,19 +97,28 @@ fun HorusNoiseControlCard(
                     label = { Text(stringResource(R.string.noise_ctrl_normal)) },
                     modifier = Modifier.weight(1f),
                 )
-                FilterChip(
-                    selected = activeMode == HorusNoiseControlMode.HARDWARE_ANC,
-                    onClick = {
-                        onStopTransparency()
-                        ancNoticeRes = if (hardwareAncSupported) {
-                            R.string.noise_ctrl_hw_anc_supported
-                        } else {
-                            R.string.noise_ctrl_hw_anc_unsupported
-                        }
-                    },
-                    label = { Text(stringResource(R.string.noise_ctrl_hw_anc)) },
-                    modifier = Modifier.weight(1f),
-                )
+                if (hardwareAncSupported || callNoiseReductionSupported) {
+                    FilterChip(
+                        selected = activeMode == HorusNoiseControlMode.HARDWARE_ANC,
+                        onClick = {
+                            onStopTransparency()
+                            ancNoticeRes = if (hardwareAncSupported) {
+                                R.string.noise_ctrl_hw_anc_supported
+                            } else {
+                                R.string.noise_ctrl_reduction_call_only
+                            }
+                        },
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (hardwareAncSupported) R.string.noise_ctrl_hw_anc
+                                    else R.string.noise_ctrl_reduction,
+                                ),
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 FilterChip(
                     selected = activeMode == HorusNoiseControlMode.AMBIENT_PASSTHROUGH,
                     onClick = {

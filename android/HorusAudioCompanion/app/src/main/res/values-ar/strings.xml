@@ -385,4 +385,12 @@
     <string name="about_legal_title">الجانب القانوني والتراخيص والروابط</string>
     <string name="about_oss_btn">تراخيص المصادر المفتوحة (Apache 2.0 / BSD / MIT)</string>
     <string name="about_privacy_btn">سياسة الخصوصية</string>
+    <string name="best_match_badge">أفضل تطابق</string>
+    <string name="manual_match_badge">اختيار يدوي</string>
+    <string name="change_model_action">تغيير الطراز</string>
+    <string name="auto_detect_option">كشف تلقائي (أفضل تطابق)</string>
+    <string name="select_earbuds_model_title">اختر طراز السماعة</string>
+    <string name="noise_ctrl_reduction">تقليل الضوضاء</string>
+    <string name="noise_ctrl_reduction_call_only">تقليل ضوضاء ميكروفون المكالمات فقط (HFP/الهاتف) — إلغاء الضوضاء العتادي غير مدعوم في هذا الطراز.</string>
+    <string name="noise_ctrl_passthrough_host_desc">الشفافية المحيطية تستخدم ميكروفون الهاتف (وليست ANC عتادياً).</string>
 </resources>

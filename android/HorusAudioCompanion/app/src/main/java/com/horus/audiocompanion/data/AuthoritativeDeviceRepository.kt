@@ -33,6 +33,7 @@ data class AuthoritativeBatterySnapshot(
     val lastRefreshAttemptEpochMs: Long? = null,
     val lastRefreshStatus: String? = null,
     val lastError: String? = null,
+    val manualCatalogOverrideModelId: String? = null,
 )
 
 /**
@@ -65,6 +66,7 @@ class AuthoritativeDeviceRepository(private val context: Context) {
         private const val K_REFRESH_TS = "last_refresh_ts"
         private const val K_REFRESH_STATUS = "last_refresh_status"
         private const val K_ERR = "last_err"
+        private const val K_MANUAL_MODEL_ID = "manual_catalog_override_model_id"
     }
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -135,6 +137,7 @@ class AuthoritativeDeviceRepository(private val context: Context) {
             lastRefreshAttemptEpochMs = refreshTs,
             lastRefreshStatus = prefs.getString(K_REFRESH_STATUS, null),
             lastError = prefs.getString(K_ERR, null),
+            manualCatalogOverrideModelId = prefs.getString(K_MANUAL_MODEL_ID, null),
         )
     }
 
@@ -160,6 +163,7 @@ class AuthoritativeDeviceRepository(private val context: Context) {
             .putString(K_TEL_SRC, next.batteryTelemetrySource.name)
             .putString(K_REFRESH_STATUS, next.lastRefreshStatus)
             .putString(K_ERR, next.lastError)
+            .putString(K_MANUAL_MODEL_ID, next.manualCatalogOverrideModelId)
 
         if (next.leftPercent != null) ed.putInt(K_LEFT, next.leftPercent) else ed.remove(K_LEFT)
         if (next.rightPercent != null) ed.putInt(K_RIGHT, next.rightPercent) else ed.remove(K_RIGHT)
