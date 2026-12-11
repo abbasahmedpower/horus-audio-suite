@@ -117,6 +117,8 @@ object HorusBoostPoc {
             // 2. Measure baseline RMS via Visualizer(0) with enhancer OFF
             visualizer = Visualizer(0).apply {
                 captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+                scalingMode = Visualizer.SCALING_MODE_AS_PLAYED
+                measurementMode = Visualizer.MEASUREMENT_MODE_PEAK_RMS
                 enabled = true
             }
             enhancer.enabled = false
@@ -178,10 +180,17 @@ object HorusBoostPoc {
     }
 
     private fun measureVisualizerRmsDbfs(vis: Visualizer): Float? {
+        val peakRms = Visualizer.MeasurementPeakRms()
+        var sumMb = 0.0
+        var mbCount = 0
         val wave = ByteArray(vis.captureSize)
         var sumSq = 0.0
         var samples = 0
-        repeat(4) {
+        repeat(6) {
+            if (vis.getMeasurementPeakRms(peakRms) == Visualizer.SUCCESS && peakRms.mRms > -9600) {
+                sumMb += peakRms.mRms / 100.0
+                mbCount++
+            }
             if (vis.getWaveForm(wave) == Visualizer.SUCCESS) {
                 for (b in wave) {
                     val norm = ((b.toInt() and 0xFF) - 128) / 128.0
@@ -191,6 +200,7 @@ object HorusBoostPoc {
             }
             Thread.sleep(30)
         }
+        if (mbCount > 0) return (sumMb / mbCount).toFloat()
         if (samples == 0) return null
         val rms = sqrt(sumSq / samples).toFloat()
         return if (rms > 1e-5f) 20f * log10(rms) else -100f

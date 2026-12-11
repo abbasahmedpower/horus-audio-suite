@@ -365,7 +365,11 @@ object HorusDeviceTruthProbeRunner {
         val hasRecordPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         val sr = 48000
-        val minBuf = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        // Use stereo + >=250ms buffer so Android AudioPolicyManager routes the probe AudioTrack
+        // onto the DEEP_BUFFER media output mixer (e.g. AudioOut_15) — the exact same mixer thread
+        // where YouTube/Spotify/Chrome and Session-0 LoudnessEnhancer(0) attach on Xiaomi HyperOS.
+        val minBuf = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)
+        val deepBufBytes = max(minBuf, sr * 4 / 4) // 250 ms stereo 16-bit PCM = 48,000 bytes
         var track: AudioTrack? = null
         var toneThread: Thread? = null
         val keepPlaying = AtomicBoolean(true)
@@ -382,29 +386,32 @@ object HorusDeviceTruthProbeRunner {
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .setSampleRate(sr)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                         .build(),
                 )
-                .setBufferSizeInBytes(max(minBuf, 4096))
+                .setBufferSizeInBytes(deepBufBytes)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
             val ownSessionId = track.audioSessionId
             track.play()
 
-            // Safe low-level -30 dBFS 997 Hz sine (amplitude ~ 0.0316 * 32767 = 1036)
+            // Safe low-level -20 dBFS 997 Hz stereo sine (amplitude ~ 0.10 * 32767 = 3276)
             toneThread = Thread({
-                val buf = ShortArray(1024)
+                val buf = ShortArray(2048)
                 var phase = 0
-                val amp = 1036.0
+                val amp = 3276.0
                 while (keepPlaying.get()) {
-                    for (i in buf.indices) {
-                        buf[i] = (amp * sin(2.0 * PI * 997.0 * (phase + i) / sr)).toInt().toShort()
+                    var idx = 0
+                    while (idx < buf.size) {
+                        val s = (amp * sin(2.0 * PI * 997.0 * phase / sr)).toInt().toShort()
+                        buf[idx++] = s
+                        buf[idx++] = s
+                        phase++
                     }
-                    phase += buf.size
                     runCatching { track.write(buf, 0, buf.size) }
                 }
             }, "HorusTruthProbeTone").apply { start() }
-            Thread.sleep(160)
+            Thread.sleep(240)
 
             val ownEvidence = probeLoudnessEnhancer(
                 effectName = "LoudnessEnhancer(ownSession)",
@@ -494,6 +501,8 @@ object HorusDeviceTruthProbeRunner {
             }
             vis = Visualizer(sessionId).apply {
                 captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+                scalingMode = Visualizer.SCALING_MODE_AS_PLAYED
+                measurementMode = Visualizer.MEASUREMENT_MODE_PEAK_RMS
                 enabled = true
             }
             le.enabled = false
@@ -590,6 +599,8 @@ object HorusDeviceTruthProbeRunner {
             }
             vis = Visualizer(sessionId).apply {
                 captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+                scalingMode = Visualizer.SCALING_MODE_AS_PLAYED
+                measurementMode = Visualizer.MEASUREMENT_MODE_PEAK_RMS
                 enabled = true
             }
             dp.setInputGainAllChannelsTo(0.0f)
@@ -634,10 +645,17 @@ object HorusDeviceTruthProbeRunner {
     }
 
     private fun measureVisualizerRmsDbfs(vis: Visualizer): Float? {
+        val peakRms = Visualizer.MeasurementPeakRms()
+        var sumMb = 0.0
+        var mbCount = 0
         val wave = ByteArray(vis.captureSize)
         var sumSq = 0.0
         var samples = 0
-        repeat(4) {
+        repeat(6) {
+            if (vis.getMeasurementPeakRms(peakRms) == Visualizer.SUCCESS && peakRms.mRms > -9600) {
+                sumMb += peakRms.mRms / 100.0
+                mbCount++
+            }
             if (vis.getWaveForm(wave) == Visualizer.SUCCESS) {
                 for (b in wave) {
                     val norm = ((b.toInt() and 0xFF) - 128) / 128.0
@@ -647,6 +665,7 @@ object HorusDeviceTruthProbeRunner {
             }
             Thread.sleep(25)
         }
+        if (mbCount > 0) return (sumMb / mbCount).toFloat()
         if (samples == 0) return null
         val rms = sqrt(sumSq / samples).toFloat()
         return if (rms > 1e-5f) 20f * log10(rms) else -100f

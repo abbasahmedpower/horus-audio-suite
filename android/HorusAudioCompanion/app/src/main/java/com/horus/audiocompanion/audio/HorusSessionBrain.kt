@@ -486,6 +486,12 @@ class HorusSessionBrain(
                 probeRecordsByKey.putAll(decoded)
             }
             refreshRouteProbeState()
+            // Decision Ladder T-A: Restore verified probe-gated Session-0 automatically ONLY when
+            // a persisted Truth Probe already measured >= +1.5 dB on the EXACT current device+route.
+            val currentRec = getCurrentRouteProbe()
+            if (currentRec != null && currentRec.sessionZeroVerified) {
+                setTier3GlobalMixOptIn(true)
+            }
         }
         boostEngine?.let { engine ->
             scope.launch {
@@ -589,6 +595,9 @@ class HorusSessionBrain(
         }
         prefs?.saveDeviceTruthProbesRaw(encoded)
         refreshRouteProbeState()
+        // Decision Ladder T-A: Auto-enable safe (0..+12 dB) Session-0 external boost when Truth Probe
+        // proves real measured digital gain on this exact device+route; otherwise enforce OFF.
+        setTier3GlobalMixOptIn(record.sessionZeroVerified)
         record
     }
 

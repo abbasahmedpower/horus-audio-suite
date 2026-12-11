@@ -1,0 +1,30 @@
+﻿DEVICE=Xiaomi|23117RA68G|Android16|SDK36|BP2A.250605.031.A3
+ROUTE=BUILT_IN_SPEAKER|label=Built-in Speaker|outputs=23117RA68G(type=1),23117RA68G(type=2),23117RA68G(type=18),23117RA68G(type=14)|activePlaybacks=2
+HORUS_PCM req=0.0dB inRms=-33.29dBFS outRms=-33.29dBFS delta=-0.00dB err=-0.00dB peak=-30.00dBFS tp=-29.99dBTP gr=0.00dB clip=false time=4594.03ms pass=true
+HORUS_PCM req=3.0dB inRms=-33.29dBFS outRms=-30.29dBFS delta=3.00dB err=-0.00dB peak=-27.00dBFS tp=-26.99dBTP gr=0.00dB clip=false time=1526.30ms pass=true
+HORUS_PCM req=6.0dB inRms=-33.29dBFS outRms=-27.29dBFS delta=6.00dB err=-0.00dB peak=-24.00dBFS tp=-23.99dBTP gr=0.00dB clip=false time=157.30ms pass=true
+HORUS_PCM req=12.0dB inRms=-33.29dBFS outRms=-21.29dBFS delta=12.00dB err=-0.00dB peak=-18.00dBFS tp=-17.99dBTP gr=0.00dB clip=false time=192.94ms pass=true
+HORUS_PCM_ISP req=6.0dB peak=-4.57dBFS tp=-1.50dBTP ispOver=3.07dB gr=7.41dB clip=false pass=true
+TRUTH_PROBE effect=LoudnessEnhancer(ownSession) sid=8649 created=true hasControl=true enabled=true req=6.0dB base=-36.01 boost=-32.21 delta=3.80 method=VISUALIZER_RMS verdict=VERIFIED_MEASURED detail=Verified via VISUALIZER_RMS: base=-36.0 -> boost=-32.2 dBFS (delta=+3.80 dB for +6.0 dB req)
+TRUTH_PROBE effect=LoudnessEnhancer(0) sid=0 created=true hasControl=true enabled=true req=6.0dB base=-29.52 boost=-26.10 delta=3.42 method=VISUALIZER_RMS verdict=VERIFIED_MEASURED detail=Verified via VISUALIZER_RMS: base=-29.5 -> boost=-26.1 dBFS (delta=+3.42 dB for +6.0 dB req)
+TRUTH_PROBE effect=DynamicsProcessing(ownSession) sid=8649 created=true hasControl=true enabled=true req=6.0dB base=-36.01 boost=-26.11 delta=9.90 method=VISUALIZER_RMS verdict=VERIFIED_MEASURED detail=Verified via VISUALIZER_RMS: base=-36.0 -> boost=-26.1 dBFS (delta=+9.90 dB for +6.0 dB req)
+SESSION0_LADDER ownSid=8657 req=0.0dB hasControl=true enabled=false base=-28.33 meas=-28.73 delta=-0.39
+SESSION0_LADDER ownSid=8657 req=3.0dB hasControl=true enabled=true base=-28.33 meas=-27.89 delta=0.45
+SESSION0_LADDER ownSid=8657 req=6.0dB hasControl=true enabled=true base=-28.33 meas=-25.53 delta=2.80
+SESSION0_LADDER ownSid=8657 req=12.0dB hasControl=true enabled=true base=-28.33 meas=-21.06 delta=7.27
+LATENCY_LAB_SUMMARY UNMEASURED: Acoustic loopback correlation peak (0.00) below 0.25 threshold (ensure mic can hear output pulse).
+LATENCY_LAB_JSON {"schema_version":1,"records":[{"mfg":"Xiaomi","model":"23117RA68G","sdk":36,"route_kind":"BUILT_IN_SPEAKER","route_name":"Built-in Speaker","rt_ms":null,"in_ms":null,"out_ms":null,"dsp_ms":null,"jitter_ms":null,"corr":0.000,"hfp_drop":false,"sr":48000,"ts":1796951504635,"verdict":"UNMEASURED","summary":"UNMEASURED: Acoustic loopback correlation peak (0.00) below 0.25 threshold (ensure mic can hear output pulse)."}]}
+DUAL_MIC status=DEGRADED_SINGLE_MIC_ONLY builtIn=23117RA68G(id=16,opened=true) headset=null(id=null,opened=false) dup=false hfpDrop=false detail=DEGRADED_SINGLE_MIC_ONLY: Only one physical mic found (23117RA68G); never duplicating stream.
+VIDEO_ROW idx=1|name=Untitled - Sequence 01.mp4|container=video/mp4|sizeKB=4289865|durMs=4222467|vMime=video/avc|res=1920x1080|aMime=audio/mp4a-latm|aSr=48000|aCh=2|hwDec=c2.mtk.avc.decoder|swDec=c2.android.avc.decoder|extractOk=true|frameOk=true|err=
+VIDEO_ROW idx=2|name=الشوط الثانى.mpg|container=video/mpeg|sizeKB=2175856|durMs=0|vMime=video/mpeg2|res=720x576|aMime=audio/mpeg-L2|aSr=48000|aCh=2|hwDec=c2.mtk.mpeg2.decoder|swDec=none|extractOk=true|frameOk=true|err=
+VIDEO_ROW idx=3|name=الشوط الاول.mpg|container=video/mpeg|sizeKB=2060952|durMs=0|vMime=video/mpeg2|res=720x576|aMime=audio/mpeg-L2|aSr=48000|aCh=2|hwDec=c2.mtk.mpeg2.decoder|swDec=none|extractOk=true|frameOk=true|err=
+VIDEO_ROW idx=4|name=PXL_20260213_130020852.mp4|container=video/mp4|sizeKB=1991375|durMs=1338157|vMime=video/hevc|res=1920x1080|aMime=audio/mp4a-latm|aSr=48000|aCh=2|hwDec=c2.mtk.hevc.decoder|swDec=c2.android.hevc.decoder|extractOk=true|frameOk=true|err=
+VIDEO_ROW idx=5|name=Watch Movie How to Train Your Dragon (2025) |container=video/mp4|sizeKB=1952180|durMs=7048182|vMime=none|res=0x0|aMime=none|aSr=0|aCh=0|hwDec=none|swDec=none|extractOk=true|frameOk=false|err=IllegalArgumentException
+VIDEO_ROW idx=6|name=[Cimawbas]Project.X.2025..CAMRip.AR.Official|container=video/mp4|sizeKB=1713617|durMs=6311692|vMime=none|res=0x0|aMime=none|aSr=0|aCh=0|hwDec=none|swDec=none|extractOk=true|frameOk=false|err=IllegalArgumentException
+VIDEO_ROW idx=7|name=VID_20250314_130513.mp4|container=video/mp4|sizeKB=1676883|durMs=677122|vMime=video/hevc|res=1920x1080|aMime=audio/mp4a-latm|aSr=48000|aCh=2|hwDec=c2.mtk.hevc.decoder|swDec=c2.android.hevc.decoder|extractOk=true|frameOk=true|err=
+VIDEO_ROW idx=8|name=Watch Movie Lilo & Stitch (2025) on Soap2day|container=video/mp4|sizeKB=1548992|durMs=5945676|vMime=none|res=0x0|aMime=none|aSr=0|aCh=0|hwDec=none|swDec=none|extractOk=true|frameOk=false|err=IllegalArgumentException
+VIDEO_ROW idx=9|name=VID_20260912_205737.mp4|container=video/mp4|sizeKB=931220|durMs=375413|vMime=video/avc|res=1920x1080|aMime=audio/mp4a-latm|aSr=48000|aCh=2|hwDec=c2.mtk.avc.decoder|swDec=c2.android.avc.decoder|extractOk=true|frameOk=true|err=
+VIDEO_ROW idx=10|name=VID_20261127_150021.mp4|container=video/mp4|sizeKB=817205|durMs=720192|vMime=video/avc|res=1280x720|aMime=audio/mp4a-latm|aSr=48000|aCh=2|hwDec=c2.mtk.avc.decoder|swDec=c2.android.avc.decoder|extractOk=true|frameOk=true|err=
+VIDEO_ROW idx=11|name=VID_20260630_233745.mp4|container=video/mp4|sizeKB=631643|durMs=339477|vMime=video/avc|res=1920x1080|aMime=audio/mp4a-latm|aSr=48000|aCh=2|hwDec=c2.mtk.avc.decoder|swDec=c2.android.avc.decoder|extractOk=true|frameOk=true|err=
+VIDEO_ROW idx=12|name=Soap2day - Watch Ant-Man and the Wasp- Quant|container=video/mp2ts|sizeKB=515261|durMs=6818475|vMime=video/avc|res=720x304|aMime=audio/mp4a-latm|aSr=48000|aCh=2|hwDec=c2.mtk.avc.decoder|swDec=c2.android.avc.decoder|extractOk=true|frameOk=true|err=
+LIBRARY_LIVE audioPerm=true videoPerm=FULL_ACCESS audioCount=2595 audioScanMs=1143 zeroDurRecovered=506 videoCount=2421 videoScanMs=667 arHits_quran=47 arHits_surah=151 normChecksOk=true
