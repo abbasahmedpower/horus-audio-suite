@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.media.audiofx.AudioEffect
@@ -11,9 +13,32 @@ import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
+import com.horus.audiocompanion.audio.boost.AndroidPlaybackActivitySource
+import com.horus.audiocompanion.audio.boost.AndroidReflectiveShizukuBridge
+import com.horus.audiocompanion.audio.boost.AudioEffectBackend
 import com.horus.audiocompanion.audio.boost.AudioEffectStatus
+import com.horus.audiocompanion.audio.boost.BoostPolicyTier
+import com.horus.audiocompanion.audio.boost.BroadcastRateLimiter
+import com.horus.audiocompanion.audio.boost.DeviceRouteKey
+import com.horus.audiocompanion.audio.boost.DeviceTruthProbeRecord
+import com.horus.audiocompanion.audio.boost.DeviceTruthProbeSerializer
+import com.horus.audiocompanion.audio.boost.HorusBoostPolicy
+import com.horus.audiocompanion.audio.boost.HorusBoostStatusMapper
+import com.horus.audiocompanion.audio.boost.HorusDeviceTruthProbeRunner
+import com.horus.audiocompanion.audio.boost.HorusPlaybackCaptureController
+import com.horus.audiocompanion.audio.boost.HorusShizukuSessionDiscovery
 import com.horus.audiocompanion.audio.boost.HorusVolumeBoostEngine
 import com.horus.audiocompanion.audio.boost.ManagedSessionEntry
+import com.horus.audiocompanion.audio.boost.PerAppBoostOutcome
+import com.horus.audiocompanion.audio.boost.PerAppExternalBoostUiModel
+import com.horus.audiocompanion.audio.boost.PlaybackCaptureUiState
+import com.horus.audiocompanion.audio.boost.SessionDiscoverySource
+import com.horus.audiocompanion.audio.boost.ShizukuDiscoveryUiState
+import com.horus.audiocompanion.audio.boost.SpoofedBroadcastValidator
+import com.horus.audiocompanion.audio.boost.TruthProbeEvaluator
+import com.horus.audiocompanion.data.HorusPreferencesRepository
+import com.horus.audiocompanion.engine.HorusLog
+import com.horus.audiocompanion.service.HorusMediaNotificationListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,14 +46,18 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class SessionEffectTier {
     TIER_1_HORUS_PLAYER,
     TIER_2_ANNOUNCED_SESSION,
     TIER_3_GLOBAL_MIX_PROBE,
     TIER_4_ROOT_MODULE,
+    TIER_SHIZUKU_DISCOVERY,
+    TIER_EXPERIMENTAL_CAPTURE,
 }
 
 enum class SessionEffectResult {
@@ -48,22 +77,32 @@ data class ExternalAppSessionStatus(
     val result: SessionEffectResult,
     val reason: String,
     val updatedAtMs: Long,
+    val configuredGainDb: Float = 0.0f,
+    val measuredDeltaDb: Float? = null,
+    val discoverySource: SessionDiscoverySource = SessionDiscoverySource.BROADCAST_OPEN_EFFECT_SESSION,
 )
 
 data class SessionBrainUiState(
     val activePlaybackCount: Int = 0,
-    val tier1Status: String = "Tier 1 (HORUS Music & Video): ACTIVE via SoftwarePcmProcessor + HorusMedia3AudioProcessor",
-    val tier3ProbeStatus: String = "Tier 3 (Session-0 Global Mix): OPT_IN_DISABLED (deprecated on modern Android)",
+    val activeRouteKey: DeviceRouteKey = DeviceRouteKey("unknown", "unknown", 0, "Phone Speaker"),
+    val tier1Status: String = "Tier 1 (HORUS Music & Video): ACTIVE via SoftwarePcmProcessor + HorusMedia3AudioProcessor (-1.0 dBTP)",
+    val tier3ProbeStatus: String = "Tier 3 (Session-0 Global Mix): OPT_IN_DISABLED (requires measured Truth Probe on active route)",
     val tier3GlobalMixEnabled: Boolean = false,
-    val tier4RootStatus: String = "Tier 4 (Optional Root Module): NOT_INSTALLED",
+    val tier4RootStatus: String = "Tier 4 (Shizuku Non-Root Discovery): DISABLED (opt-in; never requests root)",
     val externalSessions: List<ExternalAppSessionStatus> = emptyList(),
+    val perAppResults: List<PerAppExternalBoostUiModel> = emptyList(),
+    val currentRouteProbe: DeviceTruthProbeRecord? = null,
+    val shizukuState: ShizukuDiscoveryUiState = ShizukuDiscoveryUiState(),
+    val playbackCaptureState: PlaybackCaptureUiState = PlaybackCaptureUiState(),
+    val lastSafetyReleaseNotice: String? = null,
 )
 
 /**
- * Pure JVM-testable tracker for third-party audio effect sessions (Tier 2).
+ * Pure JVM-testable tracker for third-party audio effect sessions (Tier 2 + Shizuku + Unannounced).
  */
 class SessionBrainStateTracker {
     private val sessions = linkedMapOf<Pair<String, Int>, ExternalAppSessionStatus>()
+    private val unannouncedPackages = linkedSetOf<String>()
 
     @Synchronized
     fun onSessionOpened(
@@ -72,15 +111,44 @@ class SessionBrainStateTracker {
         result: SessionEffectResult,
         reason: String,
         nowMs: Long = System.currentTimeMillis(),
+        tier: SessionEffectTier = SessionEffectTier.TIER_2_ANNOUNCED_SESSION,
+        configuredGainDb: Float = 0.0f,
+        measuredDeltaDb: Float? = null,
+        discoverySource: SessionDiscoverySource = SessionDiscoverySource.BROADCAST_OPEN_EFFECT_SESSION,
     ): List<ExternalAppSessionStatus> {
         val pkg = packageName?.trim().orEmpty()
         if (pkg.isEmpty() || audioSessionId <= 0) return snapshot()
+        unannouncedPackages.remove(pkg)
         sessions[pkg to audioSessionId] = ExternalAppSessionStatus(
             packageName = pkg,
             audioSessionId = audioSessionId,
-            tier = SessionEffectTier.TIER_2_ANNOUNCED_SESSION,
+            tier = tier,
             result = result,
-            reason = reason,
+            reason = reason.ifBlank { "Session status updated (${result.name})" },
+            updatedAtMs = nowMs,
+            configuredGainDb = configuredGainDb,
+            measuredDeltaDb = measuredDeltaDb,
+            discoverySource = discoverySource,
+        )
+        return snapshot()
+    }
+
+    @Synchronized
+    fun recordRefusedBroadcast(
+        packageName: String,
+        audioSessionId: Int,
+        reason: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<ExternalAppSessionStatus> {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty()) return snapshot()
+        val key = pkg to audioSessionId.coerceAtLeast(0)
+        sessions[key] = ExternalAppSessionStatus(
+            packageName = pkg,
+            audioSessionId = audioSessionId.coerceAtLeast(0),
+            tier = SessionEffectTier.TIER_2_ANNOUNCED_SESSION,
+            result = SessionEffectResult.REFUSED,
+            reason = reason.ifBlank { "Broadcast rejected by SpoofedBroadcastValidator" },
             updatedAtMs = nowMs,
         )
         return snapshot()
@@ -107,26 +175,113 @@ class SessionBrainStateTracker {
     }
 
     @Synchronized
+    fun updateObservedMediaPackages(
+        activeMediaPackages: Set<String>,
+        ownPackageName: String = "com.horus.audiocompanion",
+    ) {
+        unannouncedPackages.clear()
+        val announcedPkgs = sessions.values
+            .filter { it.result != SessionEffectResult.CLOSED }
+            .map { it.packageName }
+            .toSet()
+        activeMediaPackages
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != ownPackageName && it !in announcedPkgs }
+            .forEach { unannouncedPackages.add(it) }
+    }
+
+    @Synchronized
     fun syncFromEngineSessions(entries: List<ManagedSessionEntry>): List<ExternalAppSessionStatus> {
         entries.forEach { entry ->
             val pkg = entry.packageIdentity.packageName
             val sid = entry.sessionId.id
             if (pkg.isBlank() || sid <= 0) return@forEach
             val (result, reason) = mapVerifiedEngineOutcome(entry)
+            val tier = when (entry.discoverySource) {
+                SessionDiscoverySource.SHIZUKU_DUMPSYS_AUDIO -> SessionEffectTier.TIER_SHIZUKU_DISCOVERY
+                SessionDiscoverySource.EXPERIMENTAL_SESSION_ZERO -> SessionEffectTier.TIER_3_GLOBAL_MIX_PROBE
+                SessionDiscoverySource.EXPERIMENTAL_PLAYBACK_CAPTURE -> SessionEffectTier.TIER_EXPERIMENTAL_CAPTURE
+                else -> SessionEffectTier.TIER_2_ANNOUNCED_SESSION
+            }
+            unannouncedPackages.remove(pkg)
             sessions[pkg to sid] = ExternalAppSessionStatus(
                 packageName = pkg,
                 audioSessionId = sid,
-                tier = SessionEffectTier.TIER_2_ANNOUNCED_SESSION,
+                tier = tier,
                 result = result,
                 reason = reason,
                 updatedAtMs = entry.updatedAtMs,
+                configuredGainDb = entry.appliedGainDb,
+                measuredDeltaDb = entry.measuredDeltaDb,
+                discoverySource = entry.discoverySource,
             )
         }
         return snapshot()
     }
 
     @Synchronized
+    fun clearActiveOnRouteSafety(reason: String, nowMs: Long = System.currentTimeMillis()): List<ExternalAppSessionStatus> {
+        sessions.keys.toList().forEach { key ->
+            val existing = sessions[key] ?: return@forEach
+            if (existing.result != SessionEffectResult.CLOSED) {
+                sessions[key] = existing.copy(
+                    result = SessionEffectResult.CLOSED,
+                    configuredGainDb = 0.0f,
+                    reason = reason,
+                    updatedAtMs = nowMs,
+                )
+            }
+        }
+        return snapshot()
+    }
+
+    @Synchronized
     fun snapshot(): List<ExternalAppSessionStatus> = sessions.values.toList()
+
+    /**
+     * Produces the strict 5-state per-app UI list (Task 8):
+     * NOT_ANNOUNCED / PENDING / APPLIED(+dB measured) / REFUSED(reason) / UNSUPPORTED(reason).
+     */
+    @Synchronized
+    fun perAppSnapshot(nowMs: Long = System.currentTimeMillis()): List<PerAppExternalBoostUiModel> {
+        val list = mutableListOf<PerAppExternalBoostUiModel>()
+        sessions.values.forEach { s ->
+            val outcome = when (s.result) {
+                SessionEffectResult.PENDING, SessionEffectResult.STANDBY -> PerAppBoostOutcome.PENDING
+                SessionEffectResult.APPLIED -> PerAppBoostOutcome.APPLIED
+                SessionEffectResult.REFUSED, SessionEffectResult.FAILED -> PerAppBoostOutcome.REFUSED
+                SessionEffectResult.UNSUPPORTED -> PerAppBoostOutcome.UNSUPPORTED
+                SessionEffectResult.CLOSED -> PerAppBoostOutcome.NOT_ANNOUNCED
+            }
+            val cleanReason = s.reason.trim().takeIf { it.isNotEmpty() && it != "UNSUPPORTED" }
+                ?: "Session state=${s.result.name} on audioSessionId=${s.audioSessionId}"
+            list += PerAppExternalBoostUiModel(
+                packageName = s.packageName,
+                audioSessionId = s.audioSessionId.takeIf { it > 0 },
+                outcome = outcome,
+                configuredGainDb = s.configuredGainDb,
+                measuredDeltaDb = s.measuredDeltaDb,
+                discoverySource = s.discoverySource,
+                reason = cleanReason,
+                updatedAtMs = s.updatedAtMs,
+            )
+        }
+        unannouncedPackages.forEach { pkg ->
+            list += HorusBoostStatusMapper.mapPerAppStatus(
+                packageName = pkg,
+                audioSessionId = null,
+                announced = false,
+                pending = false,
+                effectStatus = null,
+                configuredGainDb = 0.0f,
+                measuredDeltaDb = null,
+                discoverySource = SessionDiscoverySource.MEDIA_NOTIFICATION_ONLY,
+                rawReason = "Playback detected, but app did not announce ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION",
+                updatedAtMs = nowMs,
+            )
+        }
+        return list
+    }
 
     /**
      * Maps a verified [ManagedSessionEntry] outcome from [HorusVolumeBoostEngine] into an honest
@@ -152,8 +307,8 @@ class SessionBrainStateTracker {
 }
 
 /**
- * Pure JVM-testable coordinator for truthful async third-party session attachment (Tier 2):
- * 1) Ignores HORUS own package to guarantee Tier 1 software DSP never double-stacks with Tier 2 native effects.
+ * Pure JVM-testable coordinator for truthful async third-party session attachment (Tier 2 & Shizuku):
+ * 1) Ignores HORUS own package to guarantee Tier 1 software DSP never double-stacks with native effects.
  * 2) Records [SessionEffectResult.PENDING] immediately (never optimistic APPLIED).
  * 3) Transitions to [SessionEffectResult.APPLIED] ONLY after create + enable + verify succeed,
  *    [SessionEffectResult.STANDBY] when attached while boost is OFF/0 dB, or
@@ -166,27 +321,46 @@ object HorusSessionAttachCoordinator {
         packageName: String,
         sessionId: Int,
         ownPackageName: String = "com.horus.audiocompanion",
+        discoverySource: SessionDiscoverySource = SessionDiscoverySource.BROADCAST_OPEN_EFFECT_SESSION,
+        measuredDeltaDb: Float? = null,
         onStateUpdated: (List<ExternalAppSessionStatus>) -> Unit,
     ) {
         val pkg = packageName.trim()
         if (pkg.isEmpty() || sessionId <= 0) return
         if (pkg == ownPackageName) return
 
+        val tier = if (discoverySource == SessionDiscoverySource.SHIZUKU_DUMPSYS_AUDIO) {
+            SessionEffectTier.TIER_SHIZUKU_DISCOVERY
+        } else {
+            SessionEffectTier.TIER_2_ANNOUNCED_SESSION
+        }
+
         val pendingList = tracker.onSessionOpened(
             packageName = pkg,
             audioSessionId = sessionId,
             result = SessionEffectResult.PENDING,
             reason = "Pending effect creation and verification on session $sessionId",
+            tier = tier,
+            discoverySource = discoverySource,
         )
         onStateUpdated(pendingList)
 
-        boostEngine.onThirdPartySessionOpened(pkg, sessionId) { entry ->
+        boostEngine.onThirdPartySessionOpened(
+            pkgName = pkg,
+            rawSessionId = sessionId,
+            discoverySource = discoverySource,
+            measuredDeltaDb = measuredDeltaDb,
+        ) { entry ->
             val (verifiedResult, verifiedReason) = tracker.mapVerifiedEngineOutcome(entry)
             val updated = tracker.onSessionOpened(
                 packageName = pkg,
                 audioSessionId = sessionId,
                 result = verifiedResult,
                 reason = verifiedReason,
+                tier = tier,
+                configuredGainDb = entry.appliedGainDb,
+                measuredDeltaDb = entry.measuredDeltaDb,
+                discoverySource = entry.discoverySource,
             )
             onStateUpdated(updated)
         }
@@ -216,26 +390,50 @@ object HorusSessionAttachCoordinator {
 }
 
 /**
- * Session Brain (3-Tier External-App Boost Architecture):
- * - Tier 1: HORUS Music & Video via SoftwarePcmProcessor + HorusMedia3AudioProcessor (never double-stacked).
- * - Tier 2: Listens to ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION / CLOSE_AUDIO_EFFECT_CONTROL_SESSION,
- *           attaches LoudnessEnhancer via serialized HorusVolumeBoostEngine, and reports truthful
- *           PENDING / STANDBY / APPLIED / REFUSED / UNSUPPORTED / FAILED / CLOSED per app.
- * - Tier 3: Opt-in runtime-probed Session-0 global output mix (disabled by default; never assumed universal).
+ * Session Brain (Unified External-App Boost Coordinator):
+ * - Tier 1: HORUS Music & Video via SoftwarePcmProcessor + HorusMedia3AudioProcessor (-1.0 dBTP).
+ * - Tier 2: Dynamically listens to ACTION_OPEN/CLOSE_AUDIO_EFFECT_CONTROL_SESSION, validates against
+ *           [SpoofedBroadcastValidator] + [BroadcastRateLimiter], attaches via [HorusVolumeBoostEngine],
+ *           and publishes strict 5-state [PerAppExternalBoostUiModel] results.
+ * - Tier 3 (Opt-In Measured Session-0): Enabled ONLY if [HorusDeviceTruthProbeRunner] measured a real
+ *           digital level delta on the exact active `(manufacturer, model, androidSdk, outputRoute)`.
+ * - Tier 4 (Opt-In Shizuku): Non-root `dumpsys audio` active session discovery (OFF by default).
+ * - Tier 5 (Opt-In Experimental Capture): `AudioPlaybackCapture` + `-1.0 dBTP` re-render (OFF by default).
+ * - Safety (Task 9): Instantly releases external handles & drops boost on route change / headset disconnect.
  */
 class HorusSessionBrain(
     private val context: Context,
     private val boostEngine: HorusVolumeBoostEngine? = null,
+    private val prefs: HorusPreferencesRepository? = null,
+    private val onRouteSafetyDisconnect: ((String) -> Unit)? = null,
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val _state = MutableStateFlow(SessionBrainUiState())
+    private val _state = MutableStateFlow(
+        SessionBrainUiState(activeRouteKey = DeviceRouteKey.current(detectActiveOutputRouteLabel())),
+    )
     val state: StateFlow<SessionBrainUiState> = _state.asStateFlow()
 
     private val tracker = SessionBrainStateTracker()
+    private val broadcastRateLimiter = BroadcastRateLimiter(maxEventsPerWindow = 12, windowMs = 10_000L)
+    private val spoofValidator = SpoofedBroadcastValidator(
+        activitySource = AndroidPlaybackActivitySource(context),
+        rateLimiter = broadcastRateLimiter,
+        ownPackageName = context.packageName,
+    )
+    private val shizukuDiscovery = HorusShizukuSessionDiscovery(
+        bridge = AndroidReflectiveShizukuBridge(context),
+        ownPackageName = context.packageName,
+    )
+    val playbackCaptureController = HorusPlaybackCaptureController()
+
+    private val probeRecordsByKey = linkedMapOf<String, DeviceTruthProbeRecord>()
     private val attachedEnhancers = mutableMapOf<Int, LoudnessEnhancer>()
     private val attachedDynamics = mutableMapOf<Int, DynamicsProcessing>()
     private var receiverRegistered = false
+    private var noisyReceiverRegistered = false
+    private var audioDeviceCallbackRegistered = false
+    private var lastKnownRouteLabel: String = detectActiveOutputRouteLabel()
 
     private val effectReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -249,6 +447,30 @@ class HorusSessionBrain(
         }
     }
 
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                handleRouteChangeSafety(isHeadsetDisconnect = true, trigger = "ACTION_AUDIO_BECOMING_NOISY")
+            }
+        }
+    }
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            val removedExternal = removedDevices?.any { isExternalOutputType(it.type) } == true
+            if (removedExternal) {
+                handleRouteChangeSafety(isHeadsetDisconnect = true, trigger = "AudioDeviceRemoved")
+            }
+        }
+
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            val addedExternal = addedDevices?.any { isExternalOutputType(it.type) } == true
+            if (addedExternal) {
+                handleRouteChangeSafety(isHeadsetDisconnect = false, trigger = "AudioDeviceAdded")
+            }
+        }
+    }
+
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
             _state.update { it.copy(activePlaybackCount = configs?.size ?: 0) }
@@ -256,32 +478,95 @@ class HorusSessionBrain(
     }
 
     init {
-        register()
+        ensureReceiversRegistered()
+        scope.launch {
+            val raw = prefs?.deviceTruthProbesRaw?.first()
+            val decoded = DeviceTruthProbeSerializer.decodeAll(raw)
+            synchronized(probeRecordsByKey) {
+                probeRecordsByKey.putAll(decoded)
+            }
+            refreshRouteProbeState()
+        }
         boostEngine?.let { engine ->
             scope.launch {
                 engine.state.collect { engineUiState ->
-                    if (engineUiState.activeSessions.isNotEmpty()) {
-                        val synced = tracker.syncFromEngineSessions(engineUiState.activeSessions)
-                        _state.update { it.copy(externalSessions = synced) }
+                    val synced = if (engineUiState.activeSessions.isNotEmpty()) {
+                        tracker.syncFromEngineSessions(engineUiState.activeSessions)
+                    } else {
+                        tracker.snapshot()
+                    }
+                    _state.update {
+                        it.copy(
+                            externalSessions = synced,
+                            perAppResults = tracker.perAppSnapshot(),
+                            tier3GlobalMixEnabled = engineUiState.globalMixEnabled,
+                            tier3ProbeStatus = "Tier 3 (Session-0): ${engineUiState.globalMixReason}",
+                        )
                     }
                 }
             }
         }
+        scope.launch {
+            HorusMediaNotificationListener.activeMediaPackages.collect { pkgs ->
+                tracker.updateObservedMediaPackages(pkgs, ownPackageName = context.packageName)
+                _state.update { it.copy(perAppResults = tracker.perAppSnapshot()) }
+            }
+        }
+        scope.launch {
+            shizukuDiscovery.state.collect { sState ->
+                _state.update {
+                    it.copy(
+                        shizukuState = sState,
+                        tier4RootStatus = "Tier 4 (Shizuku): ${sState.status.name} — ${sState.detail}",
+                    )
+                }
+            }
+        }
+        scope.launch {
+            playbackCaptureController.state.collect { capState ->
+                _state.update { it.copy(playbackCaptureState = capState) }
+            }
+        }
     }
 
-    private fun register() {
-        val filter = IntentFilter().apply {
-            addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION)
-            addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
-        }
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(effectReceiver, filter, Context.RECEIVER_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                context.registerReceiver(effectReceiver, filter)
+    /**
+     * Task 7: Idempotent receiver registration callable on service startup and after OEM
+     * `START_STICKY` process recreation so effect broadcasts and route-safety callbacks
+     * are never silently lost.
+     */
+    fun ensureReceiversRegistered() {
+        if (!receiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION)
+                addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
             }
-            receiverRegistered = true
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.registerReceiver(effectReceiver, filter, Context.RECEIVER_EXPORTED)
+                } else {
+                    @Suppress("UnspecifiedRegisterReceiverFlag")
+                    context.registerReceiver(effectReceiver, filter)
+                }
+                receiverRegistered = true
+            }
+        }
+        if (!noisyReceiverRegistered) {
+            val noisyFilter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.registerReceiver(becomingNoisyReceiver, noisyFilter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    @Suppress("UnspecifiedRegisterReceiverFlag")
+                    context.registerReceiver(becomingNoisyReceiver, noisyFilter)
+                }
+                noisyReceiverRegistered = true
+            }
+        }
+        if (!audioDeviceCallbackRegistered) {
+            runCatching {
+                audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
+                audioDeviceCallbackRegistered = true
+            }
         }
         runCatching { audioManager.registerAudioPlaybackCallback(playbackCallback, null) }
         _state.update {
@@ -291,10 +576,62 @@ class HorusSessionBrain(
         }
     }
 
+    /**
+     * Task 1: Run Per-Device Truth Probe on IO dispatcher for current `(device, outputRoute)`
+     * and persist the measured result.
+     */
+    suspend fun runPerDeviceTruthProbe(): DeviceTruthProbeRecord = withContext(Dispatchers.IO) {
+        val routeLabel = detectActiveOutputRouteLabel()
+        val record = HorusDeviceTruthProbeRunner.runForCurrentRoute(context, routeLabel)
+        val encoded = synchronized(probeRecordsByKey) {
+            probeRecordsByKey[record.key.storageKey] = record
+            DeviceTruthProbeSerializer.encodeAll(probeRecordsByKey)
+        }
+        prefs?.saveDeviceTruthProbesRaw(encoded)
+        refreshRouteProbeState()
+        record
+    }
+
+    fun getCurrentRouteProbe(): DeviceTruthProbeRecord? {
+        val key = DeviceRouteKey.current(detectActiveOutputRouteLabel())
+        return synchronized(probeRecordsByKey) { probeRecordsByKey[key.storageKey] }
+    }
+
+    private fun refreshRouteProbeState() {
+        val routeLabel = detectActiveOutputRouteLabel()
+        val key = DeviceRouteKey.current(routeLabel)
+        val rec = synchronized(probeRecordsByKey) { probeRecordsByKey[key.storageKey] }
+        _state.update {
+            it.copy(
+                activeRouteKey = key,
+                currentRouteProbe = rec,
+            )
+        }
+    }
+
     private fun handleOpenSession(pkg: String?, sessionId: Int) {
         val cleanPkg = pkg?.trim().orEmpty()
-        if (cleanPkg.isEmpty() || sessionId <= 0) return
         if (cleanPkg == context.packageName) return
+
+        val validation = spoofValidator.validateOpenSession(cleanPkg, sessionId)
+        if (!validation.allowed) {
+            HorusLog.log("HorusSessionBrain", "REJECTED_OPEN pkg=$cleanPkg sid=$sessionId reason=${validation.reason}")
+            if (cleanPkg.isNotEmpty()) {
+                val updated = tracker.recordRefusedBroadcast(cleanPkg, sessionId, validation.reason)
+                _state.update {
+                    it.copy(
+                        externalSessions = updated,
+                        perAppResults = tracker.perAppSnapshot(),
+                    )
+                }
+            }
+            return
+        }
+
+        runCatching { android.util.Log.i("HorusSessionBrain", "OPEN_RECEIVED pkg=$cleanPkg sid=$sessionId (${validation.reason})") }
+        val currentProbe = getCurrentRouteProbe()
+        val measuredHint = currentProbe?.ownSessionLoudness?.measuredDeltaDb
+            ?.takeIf { currentProbe.ownSessionVerified }
 
         val engine = boostEngine
         if (engine != null) {
@@ -304,21 +641,41 @@ class HorusSessionBrain(
                 packageName = cleanPkg,
                 sessionId = sessionId,
                 ownPackageName = context.packageName,
+                discoverySource = SessionDiscoverySource.BROADCAST_OPEN_EFFECT_SESSION,
+                measuredDeltaDb = measuredHint,
                 onStateUpdated = { updated ->
-                    _state.update { it.copy(externalSessions = updated) }
+                    _state.update {
+                        it.copy(
+                            externalSessions = updated,
+                            perAppResults = tracker.perAppSnapshot(),
+                        )
+                    }
+                    val latest = updated.firstOrNull { it.packageName == cleanPkg && it.audioSessionId == sessionId }
+                    if (latest != null) {
+                        runCatching {
+                            android.util.Log.i(
+                                "HorusSessionBrain",
+                                "STATE_UPDATE pkg=$cleanPkg sid=$sessionId result=${latest.result.name} reason=${latest.reason}",
+                            )
+                        }
+                    }
                 },
             )
             return
         }
-        val (result, reason) = attachToSession(sessionId, targetGainMb = 0)
+        val (result, reason) = attachToSession(sessionId, targetGainDb = 0.0f)
         _state.update {
-            it.copy(externalSessions = tracker.onSessionOpened(cleanPkg, sessionId, result, reason))
+            it.copy(
+                externalSessions = tracker.onSessionOpened(cleanPkg, sessionId, result, reason),
+                perAppResults = tracker.perAppSnapshot(),
+            )
         }
     }
 
     private fun handleCloseSession(pkg: String?, sessionId: Int) {
         val cleanPkg = pkg?.trim().orEmpty()
         if (cleanPkg.isEmpty() || sessionId <= 0) return
+        runCatching { android.util.Log.i("HorusSessionBrain", "CLOSE_RECEIVED pkg=$cleanPkg sid=$sessionId") }
         val engine = boostEngine
         if (engine != null) {
             HorusSessionAttachCoordinator.closeSession(
@@ -327,20 +684,43 @@ class HorusSessionBrain(
                 packageName = cleanPkg,
                 sessionId = sessionId,
                 onStateUpdated = { updated ->
-                    _state.update { it.copy(externalSessions = updated) }
+                    _state.update {
+                        it.copy(
+                            externalSessions = updated,
+                            perAppResults = tracker.perAppSnapshot(),
+                        )
+                    }
                 },
             )
         } else {
             releaseSessionEffects(sessionId)
-            _state.update { it.copy(externalSessions = tracker.onSessionClosed(cleanPkg, sessionId)) }
+            _state.update {
+                it.copy(
+                    externalSessions = tracker.onSessionClosed(cleanPkg, sessionId),
+                    perAppResults = tracker.perAppSnapshot(),
+                )
+            }
         }
     }
 
-    private fun attachToSession(sessionId: Int, targetGainMb: Int): Pair<SessionEffectResult, String> {
+    /**
+     * Task 5 fix: Uses [HorusBoostPolicy.dbToMillibelsFor] single source of truth instead of
+     * a hardcoded 1200 mB fallback clamp.
+     */
+    private fun attachToSession(
+        sessionId: Int,
+        targetGainDb: Float,
+        tier: BoostPolicyTier = BoostPolicyTier.DEFAULT_SAFE,
+    ): Pair<SessionEffectResult, String> {
+        val gainMb = HorusBoostPolicy.dbToMillibelsFor(
+            requestedDb = targetGainDb,
+            tier = tier,
+            backend = AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER,
+        ).millibels
         return runCatching {
             val enhancer = LoudnessEnhancer(sessionId).apply {
-                setTargetGain(targetGainMb.coerceIn(0, 1200))
-                enabled = targetGainMb > 0
+                setTargetGain(gainMb)
+                enabled = gainMb > 0
             }
             attachedEnhancers.put(sessionId, enhancer)?.release()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -363,7 +743,7 @@ class HorusSessionBrain(
                     attachedDynamics.put(sessionId, dp)?.release()
                 }
             }
-            val result = if (targetGainMb > 0) SessionEffectResult.APPLIED else SessionEffectResult.STANDBY
+            val result = if (gainMb > 0) SessionEffectResult.APPLIED else SessionEffectResult.STANDBY
             result to "Attached LoudnessEnhancer (+DynamicsProcessing where supported) to session $sessionId"
         }.getOrElse { exc ->
             val r = if (exc is UnsupportedOperationException) SessionEffectResult.UNSUPPORTED else SessionEffectResult.REFUSED
@@ -372,27 +752,35 @@ class HorusSessionBrain(
     }
 
     /**
-     * Synchronizes MaxBoost toggle and slider percentage to all Tier 2 external sessions
+     * Synchronizes MaxBoost toggle and slider percentage to all external sessions
      * through [HorusVolumeBoostEngine] without recreating existing effect handles.
      */
     fun syncBoostParameters(enabled: Boolean, percent: Int) {
         val engine = boostEngine
         if (engine != null) {
             HorusSessionAttachCoordinator.syncBoostParameters(engine, enabled, percent)
+            val cur = engine.state.value
+            playbackCaptureController.updateGain(if (enabled) cur.targetGainDb.db else 0.0f, cur.policyTier)
         } else {
-            val gainDb = if (enabled) MaxBoostMath.sliderPercentToGainDb(percent) else 0.0f
+            val gainDb = if (enabled) MaxBoostMath.sliderPercentToGainDb(percent, BoostPolicyTier.DEFAULT_SAFE) else 0.0f
             applyGainToTier2Sessions(gainDb)
         }
     }
 
-    fun applyGainToTier2Sessions(gainDb: Float) {
+    fun applyGainToTier2Sessions(gainDb: Float, tier: BoostPolicyTier = BoostPolicyTier.DEFAULT_SAFE) {
         val engine = boostEngine
         if (engine != null) {
+            engine.setPolicyTier(tier)
             engine.setRequestedGainDb(gainDb)
             engine.setMasterEnabled(gainDb > 0f)
+            playbackCaptureController.updateGain(gainDb, tier)
             return
         }
-        val gainMb = (gainDb.coerceIn(0f, 64f) * 100f).toInt()
+        val gainMb = HorusBoostPolicy.dbToMillibelsFor(
+            requestedDb = gainDb,
+            tier = tier,
+            backend = AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER,
+        ).millibels
         attachedEnhancers.values.forEach { enh ->
             runCatching {
                 enh.setTargetGain(gainMb)
@@ -402,15 +790,67 @@ class HorusSessionBrain(
     }
 
     /**
-     * Tier 3: Runtime-probed global output-mix (sessionId = 0) check.
-     * Never assumed universal; immediately releases probe handle and reports exact device/OEM outcome.
+     * Task 3: Optional opt-in Shizuku active session discovery (OFF by default; never silent root).
+     */
+    fun setShizukuDiscoveryOptIn(enabled: Boolean): ShizukuDiscoveryUiState {
+        val st = shizukuDiscovery.setOptIn(enabled)
+        if (!enabled) {
+            shizukuDiscovery.resetAndDetachAll { pkg, sid -> handleCloseSession(pkg, sid) }
+        }
+        return st
+    }
+
+    fun pollShizukuSessionsOnce(): ShizukuDiscoveryUiState {
+        val engine = boostEngine ?: return shizukuDiscovery.state.value
+        val measuredHint = getCurrentRouteProbe()?.let { rec ->
+            if (rec.ownSessionVerified) rec.ownSessionLoudness.measuredDeltaDb else null
+        }
+        return shizukuDiscovery.pollOnce(
+            onSessionOpened = { discovered ->
+                HorusSessionAttachCoordinator.openSessionAsync(
+                    tracker = tracker,
+                    boostEngine = engine,
+                    packageName = discovered.packageName,
+                    sessionId = discovered.audioSessionId,
+                    ownPackageName = context.packageName,
+                    discoverySource = SessionDiscoverySource.SHIZUKU_DUMPSYS_AUDIO,
+                    measuredDeltaDb = measuredHint,
+                    onStateUpdated = { updated ->
+                        _state.update {
+                            it.copy(
+                                externalSessions = updated,
+                                perAppResults = tracker.perAppSnapshot(),
+                            )
+                        }
+                    },
+                )
+            },
+            onSessionClosed = { pkg, sid ->
+                handleCloseSession(pkg, sid)
+            },
+        )
+    }
+
+    /**
+     * Task 4: Opt-in experimental AudioPlaybackCapture toggle (OFF by default).
+     */
+    fun setExperimentalCaptureOptIn(enabled: Boolean) {
+        playbackCaptureController.setOptIn(enabled)
+    }
+
+    /**
+     * Tier 3: Diagnostic-only probe for deprecated Session-0 global output mix.
+     * NEVER returns APPLIED from constructor success — constructing Equalizer(0, 0) does NOT prove
+     * active processing on external applications. Reports UNSUPPORTED/REFUSED honestly.
      */
     fun probeTier3GlobalSessionZero(): SessionEffectResult {
         val (res, msg) = runCatching {
             val eq = Equalizer(0, 0)
             val bands = eq.numberOfBands
+            val ctrl = eq.hasControl()
             eq.release()
-            SessionEffectResult.APPLIED to "Session-0 Equalizer probed ($bands bands) — OEM/ROM may still ignore external apps"
+            SessionEffectResult.UNSUPPORTED to
+                "SYSTEM_WIDE_ANDROID_UNSUPPORTED_OR_UNAVAILABLE (Session-0 Equalizer constructed: bands=$bands, hasControl=$ctrl; run Per-Device Truth Probe with Visualizer RMS to measure real delta)"
         }.getOrElse { exc ->
             val result = if (exc is UnsupportedOperationException) {
                 SessionEffectResult.UNSUPPORTED
@@ -424,24 +864,107 @@ class HorusSessionBrain(
     }
 
     /**
-     * Opt-in Tier 3 global output-mix toggle: enables Session-0 fallback ONLY if runtime probe passes.
+     * Task 2: Opt-in Session-0 global output mix — permitted ONLY when the persisted
+     * Per-Device Truth Probe measured a real digital RMS delta on the active `(device, route)`.
      */
     fun setTier3GlobalMixOptIn(enabled: Boolean): Boolean {
-        if (!enabled) {
-            boostEngine?.setGlobalMixEnabled(false)
-            _state.update {
-                it.copy(
-                    tier3GlobalMixEnabled = false,
-                    tier3ProbeStatus = "Tier 3 (Session-0 Global Mix): OPT_IN_DISABLED",
-                )
-            }
-            return false
+        val routeKey = DeviceRouteKey.current(detectActiveOutputRouteLabel())
+        val record = synchronized(probeRecordsByKey) { probeRecordsByKey[routeKey.storageKey] }
+        val (permitted, reason) = TruthProbeEvaluator.isSessionZeroPermitted(
+            record = record,
+            currentKey = routeKey,
+            userOptedIn = enabled,
+        )
+        boostEngine?.setGlobalMixEnabled(
+            enabled = permitted,
+            probeRecord = record,
+            currentRouteKey = routeKey,
+        )
+        _state.update {
+            it.copy(
+                activeRouteKey = routeKey,
+                currentRouteProbe = record,
+                tier3GlobalMixEnabled = permitted,
+                tier3ProbeStatus = "Tier 3 (Session-0): $reason",
+            )
         }
-        val probeRes = probeTier3GlobalSessionZero()
-        val allowed = probeRes == SessionEffectResult.APPLIED
-        boostEngine?.setGlobalMixEnabled(allowed)
-        _state.update { it.copy(tier3GlobalMixEnabled = allowed) }
-        return allowed
+        return permitted
+    }
+
+    /**
+     * Task 9: Instant safety release on route change or headset disconnect.
+     * Drops boost immediately, releases external effect handles, stops experimental capture,
+     * and invalidates Session-0 opt-in until re-probed on the new route.
+     */
+    private fun handleRouteChangeSafety(isHeadsetDisconnect: Boolean, trigger: String) {
+        val newRouteLabel = detectActiveOutputRouteLabel()
+        if (!isHeadsetDisconnect && newRouteLabel == lastKnownRouteLabel) return
+        lastKnownRouteLabel = newRouteLabel
+        val newKey = DeviceRouteKey.current(newRouteLabel)
+        val reason = if (isHeadsetDisconnect) {
+            "Safety release ($trigger): headset disconnected -> external effects released & boost reset to 0 dB"
+        } else {
+            "Safety release ($trigger): output route switched to $newRouteLabel -> Session-0 cleared, re-probe required"
+        }
+        HorusLog.log("HorusSessionBrain", reason)
+        boostEngine?.onOutputRouteChanged(newKey, isHeadsetDisconnect)
+        attachedEnhancers.keys.toList().forEach { releaseSessionEffects(it) }
+        shizukuDiscovery.resetAndDetachAll { _, _ -> }
+        playbackCaptureController.stopOnRouteSafety(reason)
+        val cleared = tracker.clearActiveOnRouteSafety(reason)
+        val nextProbe = synchronized(probeRecordsByKey) { probeRecordsByKey[newKey.storageKey] }
+        _state.update {
+            it.copy(
+                activeRouteKey = newKey,
+                currentRouteProbe = nextProbe,
+                tier3GlobalMixEnabled = false,
+                tier3ProbeStatus = "Tier 3 (Session-0): $reason",
+                externalSessions = cleared,
+                perAppResults = tracker.perAppSnapshot(),
+                lastSafetyReleaseNotice = reason,
+            )
+        }
+        onRouteSafetyDisconnect?.invoke(reason)
+    }
+
+    private fun isExternalOutputType(type: Int): Boolean = when (type) {
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLE_HEADSET,
+        AudioDeviceInfo.TYPE_BLE_SPEAKER,
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+        -> true
+        else -> false
+    }
+
+    private fun detectActiveOutputRouteLabel(): String {
+        val devices = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
+            ?: return "Phone Speaker"
+        val priority = listOf(
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+        )
+        for (type in priority) {
+            val match = devices.firstOrNull { it.type == type }
+            if (match != null) {
+                val product = match.productName?.toString()?.trim()
+                val kind = when (type) {
+                    AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> "LE Audio"
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth A2DP"
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired Headset"
+                    AudioDeviceInfo.TYPE_USB_HEADSET -> "USB Audio"
+                    else -> "External Output"
+                }
+                return if (!product.isNullOrBlank()) "$product ($kind)" else kind
+            }
+        }
+        return "Phone Speaker"
     }
 
     private fun releaseSessionEffects(sessionId: Int) {
@@ -455,7 +978,16 @@ class HorusSessionBrain(
             runCatching { context.unregisterReceiver(effectReceiver) }
             receiverRegistered = false
         }
+        if (noisyReceiverRegistered) {
+            runCatching { context.unregisterReceiver(becomingNoisyReceiver) }
+            noisyReceiverRegistered = false
+        }
+        if (audioDeviceCallbackRegistered) {
+            runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
+            audioDeviceCallbackRegistered = false
+        }
         runCatching { audioManager.unregisterAudioPlaybackCallback(playbackCallback) }
+        playbackCaptureController.stop("SessionBrain released")
         attachedEnhancers.keys.toList().forEach { releaseSessionEffects(it) }
     }
 }

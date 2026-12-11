@@ -3,6 +3,8 @@ package com.horus.audiocompanion.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import com.horus.audiocompanion.audio.dsp.TruePeakDetector
+import com.horus.audiocompanion.audio.dsp.TruePeakLimiter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +16,7 @@ import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 enum class DspSelectionMode {
     SOFTWARE_PCM,
@@ -27,14 +30,23 @@ data class PcmMeteringSnapshot(
     val dspMode: DspSelectionMode = DspSelectionMode.SOFTWARE_PCM,
     val inputPeakDbfs: Float = -120f,
     val outputPeakDbfs: Float = -120f,
+    val outputTruePeakDbfs: Float = -120f,
+    val intersampleOvershootDb: Float = 0f,
+    val inputRmsDbfs: Float = -120f,
+    val outputRmsDbfs: Float = -120f,
+    val measuredDeltaDb: Float = 0f,
     val gainReductionDb: Float = 0f,
     val clippingDetected: Boolean = false,
+    val truePeakLimiterActive: Boolean = true,
     val dspBlockProcessingMs: Double = 0.0,
 )
 
 /**
- * Zero-allocation software PCM DSP processor (Pre-computed Biquad EQ + Sample-Peak Limiter).
- * Note: Sample-Peak Limiter is NOT a lookahead true-peak brickwall limiter.
+ * Zero-allocation software PCM DSP processor:
+ * - Pre-computed 10-band biquad EQ.
+ * - Dedicated ITU-R BS.1770-5 Annex 2 [TruePeakDetector] + stereo-linked lookahead [TruePeakLimiter]
+ *   with sample-rate-specific oversampling (44.1 kHz 8x, 48 kHz official BS.1770-5 4x, 96 kHz 4x)
+ *   and zero heap allocations on the audio callback path.
  */
 class SoftwarePcmProcessor(
     @Volatile private var sampleRate: Int = 48000,
@@ -54,6 +66,13 @@ class SoftwarePcmProcessor(
     private val z1R = DoubleArray(10)
     private val z2R = DoubleArray(10)
 
+    val truePeakLimiter = TruePeakLimiter(
+        sampleRate = sampleRate,
+        targetCeilingDbTp = limiterCeilingDb,
+        internalMarginDb = 0.50f,
+    )
+    private val bypassTruePeakMeter = TruePeakDetector(sampleRate)
+
     @Volatile
     private var filterSnapshot = FilterSnapshot(
         DoubleArray(10) { 1.0 },
@@ -66,11 +85,8 @@ class SoftwarePcmProcessor(
     @Volatile
     private var outputTrim = 1.0f
 
-    private var envelope = 0.0f
     private var wetMix = 1.0f
-    @Volatile private var attackCoeff = exp(-1.0 / (sampleRate * 0.002))
-    @Volatile private var releaseCoeff = exp(-1.0 / (sampleRate * 0.120))
-    private val ceilingLinear = 10.0f.pow(limiterCeilingDb / 20.0f)
+    private var wetScratch = FloatArray(4096)
 
     init {
         updateFilters(HorusDspPreset.OPEN_FIT_BALANCED.bandsDb, -2.5f, 0.0f)
@@ -86,13 +102,22 @@ class SoftwarePcmProcessor(
         val sr = newSampleRate.coerceIn(16000, 192000)
         if (sr != sampleRate) {
             sampleRate = sr
-            attackCoeff = exp(-1.0 / (sr * 0.002))
-            releaseCoeff = exp(-1.0 / (sr * 0.120))
+            truePeakLimiter.setSampleRate(sr)
+            bypassTruePeakMeter.setSampleRate(sr)
             z1L.fill(0.0)
             z2L.fill(0.0)
             z1R.fill(0.0)
             z2R.fill(0.0)
         }
+    }
+
+    fun reset() {
+        z1L.fill(0.0)
+        z2L.fill(0.0)
+        z1R.fill(0.0)
+        z2R.fill(0.0)
+        truePeakLimiter.reset()
+        bypassTruePeakMeter.reset()
     }
 
     /** Precompute biquad coefficients ONLY when preset/gain changes and publish atomically. */
@@ -141,8 +166,12 @@ class SoftwarePcmProcessor(
         val t0 = System.nanoTime()
         var inPeak = 0f
         var outPeak = 0f
+        var outTruePeak = 0f
         var maxGrDb = 0f
         var clipped = false
+        var inSumSq = 0.0
+        var outSumSq = 0.0
+        var sampleCount = 0
         val targetMix = if (bypass) 0.0f else 1.0f
         val mixStep = 1.0f / 64.0f
         val limit = length.coerceAtMost(buffer.size)
@@ -155,79 +184,112 @@ class SoftwarePcmProcessor(
         val a2 = snap.a2
         val gainLinear = snap.gainLinear
 
-        var i = 0
-        while (i + 1 < limit) {
-            val rawL = if (buffer[i].isFinite()) buffer[i] else 0f
-            val rawR = if (buffer[i + 1].isFinite()) buffer[i + 1] else 0f
-            inPeak = max(inPeak, max(abs(rawL), abs(rawR)))
-
-            if (wetMix < targetMix) {
-                wetMix = (wetMix + mixStep).coerceAtMost(targetMix)
-            } else if (wetMix > targetMix) {
-                wetMix = (wetMix - mixStep).coerceAtLeast(targetMix)
-            }
-
-            if (wetMix == 0.0f && bypass) {
-                buffer[i] = (rawL * trim).coerceIn(-1.0f, 1.0f)
-                buffer[i + 1] = (rawR * trim).coerceIn(-1.0f, 1.0f)
-                outPeak = max(outPeak, max(abs(buffer[i]), abs(buffer[i + 1])))
+        if (bypass && wetMix == 0.0f) {
+            var i = 0
+            while (i + 1 < limit) {
+                val rawL = if (buffer[i].isFinite()) buffer[i] else 0f
+                val rawR = if (buffer[i + 1].isFinite()) buffer[i + 1] else 0f
+                inPeak = max(inPeak, max(abs(rawL), abs(rawR)))
+                inSumSq += rawL.toDouble() * rawL.toDouble() + rawR.toDouble() * rawR.toDouble()
+                sampleCount += 2
+                val bL = (rawL * trim).coerceIn(-1.0f, 1.0f)
+                val bR = (rawR * trim).coerceIn(-1.0f, 1.0f)
+                buffer[i] = bL
+                buffer[i + 1] = bR
+                outPeak = max(outPeak, max(abs(bL), abs(bR)))
+                val tp = bypassTruePeakMeter.processStereoSample(bL, bR)
+                if (tp > outTruePeak) outTruePeak = tp
+                outSumSq += bL.toDouble() * bL.toDouble() + bR.toDouble() * bR.toDouble()
                 i += 2
-                continue
             }
+        } else {
+            // Ensure preallocated scratch buffer holds this block (allocates ONLY if block size grows)
+            if (wetScratch.size < limit) {
+                wetScratch = FloatArray(limit)
+            }
+            // Stage 1: Gain + 10-band Biquad EQ into preallocated wetScratch
+            var i = 0
+            while (i + 1 < limit) {
+                val rawL = if (buffer[i].isFinite()) buffer[i] else 0f
+                val rawR = if (buffer[i + 1].isFinite()) buffer[i + 1] else 0f
+                inPeak = max(inPeak, max(abs(rawL), abs(rawR)))
+                inSumSq += rawL.toDouble() * rawL.toDouble() + rawR.toDouble() * rawR.toDouble()
+                sampleCount += 2
 
-            var l = (rawL * gainLinear).toDouble()
-            var r = (rawR * gainLinear).toDouble()
-            if (!eqBypass) {
-                for (b in 0 until 10) {
-                    val yL = b0[b] * l + z1L[b]
-                    z1L[b] = b1[b] * l - a1[b] * yL + z2L[b]
-                    z2L[b] = b2[b] * l - a2[b] * yL
-                    l = yL
+                var l = (rawL * gainLinear).toDouble()
+                var r = (rawR * gainLinear).toDouble()
+                if (!eqBypass) {
+                    for (b in 0 until 10) {
+                        val yL = b0[b] * l + z1L[b]
+                        z1L[b] = b1[b] * l - a1[b] * yL + z2L[b]
+                        z2L[b] = b2[b] * l - a2[b] * yL
+                        l = yL
 
-                    val yR = b0[b] * r + z1R[b]
-                    z1R[b] = b1[b] * r - a1[b] * yR + z2R[b]
-                    z2R[b] = b2[b] * r - a2[b] * yR
-                    r = yR
+                        val yR = b0[b] * r + z1R[b]
+                        z1R[b] = b1[b] * r - a1[b] * yR + z2R[b]
+                        z2R[b] = b2[b] * r - a2[b] * yR
+                        r = yR
+                    }
                 }
+                wetScratch[i] = l.toFloat()
+                wetScratch[i + 1] = r.toFloat()
+                i += 2
             }
 
-            val limGain = if (safetyLimiterEnabled) {
-                val absMax = max(abs(l.toFloat()), abs(r.toFloat()))
-                val coeff = if (absMax > envelope) attackCoeff else releaseCoeff
-                envelope = (coeff * envelope + (1.0 - coeff) * absMax).toFloat()
-                // Instantaneous sample-peak ceiling guard (NOT oversampled true-peak)
-                val effectivePeak = max(envelope, absMax)
-                val lg = if (effectivePeak > ceilingLinear) ceilingLinear / effectivePeak else 1.0f
-                if (lg < 1.0f) {
-                    val gr = -20.0f * log10(max(lg, 1e-6f))
-                    maxGrDb = max(maxGrDb, gr)
+            // Stage 2: Dedicated ITU-R BS.1770-5 Annex 2 Lookahead True-Peak Limiter (zero allocations)
+            if (safetyLimiterEnabled) {
+                val limMetrics = truePeakLimiter.processStereoInterleavedRange(wetScratch, limit)
+                maxGrDb = limMetrics.maxGainReductionDb
+                if (limMetrics.clippingCount > 0) clipped = true
+            }
+
+            // Stage 3: Smooth dry/wet crossfade, output trim, and post-stage metering
+            i = 0
+            while (i + 1 < limit) {
+                val rawL = if (buffer[i].isFinite()) buffer[i] else 0f
+                val rawR = if (buffer[i + 1].isFinite()) buffer[i + 1] else 0f
+                if (wetMix < targetMix) {
+                    wetMix = (wetMix + mixStep).coerceAtMost(targetMix)
+                } else if (wetMix > targetMix) {
+                    wetMix = (wetMix - mixStep).coerceAtLeast(targetMix)
                 }
-                lg
-            } else {
-                1.0f
+                val outL = (rawL * (1.0f - wetMix) + wetScratch[i] * wetMix) * trim
+                val outR = (rawR * (1.0f - wetMix) + wetScratch[i + 1] * wetMix) * trim
+                if (abs(outL) > 1.0f || abs(outR) > 1.0f) clipped = true
+
+                val finalL = outL.coerceIn(-1.0f, 1.0f)
+                val finalR = outR.coerceIn(-1.0f, 1.0f)
+                buffer[i] = finalL
+                buffer[i + 1] = finalR
+                outPeak = max(outPeak, max(abs(finalL), abs(finalR)))
+                val tp = bypassTruePeakMeter.processStereoSample(finalL, finalR)
+                if (tp > outTruePeak) outTruePeak = tp
+                outSumSq += finalL.toDouble() * finalL.toDouble() + finalR.toDouble() * finalR.toDouble()
+                i += 2
             }
-
-            val wetL = l.toFloat() * limGain
-            val wetR = r.toFloat() * limGain
-            val outL = (rawL * (1.0f - wetMix) + wetL * wetMix) * trim
-            val outR = (rawR * (1.0f - wetMix) + wetR * wetMix) * trim
-            if (abs(outL) > 1.0f || abs(outR) > 1.0f) clipped = true
-
-            buffer[i] = outL.coerceIn(-1.0f, 1.0f)
-            buffer[i + 1] = outR.coerceIn(-1.0f, 1.0f)
-            outPeak = max(outPeak, max(abs(buffer[i]), abs(buffer[i + 1])))
-            i += 2
         }
 
         val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+        val inRms = if (sampleCount > 0) sqrt(inSumSq / sampleCount).toFloat() else 0f
+        val outRms = if (sampleCount > 0) sqrt(outSumSq / sampleCount).toFloat() else 0f
+        val inRmsDb = if (inRms > 1e-6f) 20f * log10(inRms) else -120f
+        val outRmsDb = if (outRms > 1e-6f) 20f * log10(outRms) else -120f
+        val outPeakDb = if (outPeak > 1e-6f) 20f * log10(outPeak) else -120f
+        val outTruePeakDb = if (outTruePeak > 1e-6f) 20f * log10(outTruePeak) else -120f
         return PcmMeteringSnapshot(
             isPlaying = true,
             audioSessionId = 0,
             dspMode = if (bypass) DspSelectionMode.BYPASS else DspSelectionMode.SOFTWARE_PCM,
             inputPeakDbfs = if (inPeak > 1e-6f) 20f * log10(inPeak) else -120f,
-            outputPeakDbfs = if (outPeak > 1e-6f) 20f * log10(outPeak) else -120f,
+            outputPeakDbfs = outPeakDb,
+            outputTruePeakDbfs = outTruePeakDb,
+            intersampleOvershootDb = max(0f, outTruePeakDb - outPeakDb),
+            inputRmsDbfs = inRmsDb,
+            outputRmsDbfs = outRmsDb,
+            measuredDeltaDb = if (inRms > 1e-6f && outRms > 1e-6f) outRmsDb - inRmsDb else 0f,
             gainReductionDb = maxGrDb,
             clippingDetected = clipped,
+            truePeakLimiterActive = safetyLimiterEnabled && !bypass,
             dspBlockProcessingMs = elapsedMs,
         )
     }

@@ -34,6 +34,7 @@ enum class AudioEffectBackend {
     ANDROID_LOUDNESS_ENHANCER,
     ANDROID_DYNAMICS_PROCESSING,
     EXPERIMENTAL_SESSION_ZERO,
+    EXPERIMENTAL_PLAYBACK_CAPTURE,
 }
 
 enum class AudioEffectStatus {
@@ -82,12 +83,57 @@ data class BoostApplyState(
  */
 object HorusBoostPolicy {
     const val HARD_CEILING_DB = 64.0f
+    const val EXTERNAL_NATIVE_EFFECT_CAP_DB = 20.0f
+    const val EXPERIMENTAL_SESSION_ZERO_CAP_DB = 12.0f
     const val WARNING_GATE_DB = 20.0f
     const val WARNING_TIER_1_DB = 20.0f
     const val WARNING_TIER_2_DB = 36.0f
     const val WARNING_TIER_3_DB = 48.0f
     const val LIMITER_CEILING_DBTP = -1.0f
     private const val KNEE_DB = 8.0f
+
+    /**
+     * Single source of truth for per-tier and per-backend maximum gain (in dB).
+     * - HORUS_PCM_DSP & EXPERIMENTAL_PLAYBACK_CAPTURE pass through the ITU-R BS.1770-5 -1.0 dBTP limiter,
+     *   so they honor the full selected BoostPolicyTier (6 / 20 / 64 dB).
+     * - Native Android per-session AudioEffects lack our custom TruePeakLimiter, so they are capped at
+     *   EXTERNAL_NATIVE_EFFECT_CAP_DB (20 dB) even in LAB tier.
+     * - Experimental verified Session-0 global mix is capped at EXPERIMENTAL_SESSION_ZERO_CAP_DB (12 dB)
+     *   to reduce OEM output-mix distortion risk.
+     */
+    fun maxGainDbFor(
+        tier: BoostPolicyTier,
+        backend: AudioEffectBackend,
+    ): Float = when (backend) {
+        AudioEffectBackend.NONE -> 0.0f
+        AudioEffectBackend.HORUS_PCM_DSP,
+        AudioEffectBackend.EXPERIMENTAL_PLAYBACK_CAPTURE,
+        -> tier.maxGainDb.coerceAtMost(HARD_CEILING_DB)
+        AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER,
+        AudioEffectBackend.ANDROID_DYNAMICS_PROCESSING,
+        -> tier.maxGainDb.coerceAtMost(EXTERNAL_NATIVE_EFFECT_CAP_DB)
+        AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO ->
+            tier.maxGainDb.coerceAtMost(EXPERIMENTAL_SESSION_ZERO_CAP_DB)
+    }
+
+    fun clampGainDbFor(
+        requestedDb: Float,
+        tier: BoostPolicyTier,
+        backend: AudioEffectBackend,
+    ): TargetGainDb {
+        if (!requestedDb.isFinite() || requestedDb <= 0.0f) return TargetGainDb(0.0f)
+        val cap = maxGainDbFor(tier, backend)
+        return TargetGainDb(requestedDb.coerceIn(0.0f, cap))
+    }
+
+    fun dbToMillibelsFor(
+        requestedDb: Float,
+        tier: BoostPolicyTier,
+        backend: AudioEffectBackend,
+    ): TargetGainMillibels {
+        val clamped = clampGainDbFor(requestedDb, tier, backend)
+        return TargetGainMillibels((clamped.db * 100.0f).roundToInt())
+    }
 
     fun requiredWarningTier(gainDb: Float): Int? {
         if (!gainDb.isFinite() || gainDb <= WARNING_TIER_1_DB) return null

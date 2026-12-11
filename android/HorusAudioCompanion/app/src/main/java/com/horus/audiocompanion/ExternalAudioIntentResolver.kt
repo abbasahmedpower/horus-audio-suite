@@ -19,6 +19,24 @@ sealed class ExternalAudioUriResolution {
  * and NEVER require `READ_EXTERNAL_STORAGE` or `READ_MEDIA_AUDIO`.
  */
 object ExternalAudioIntentResolver {
+    private const val MAX_URI_LENGTH = 2048
+    private val FORBIDDEN_FILE_PREFIXES = listOf("/data/data/", "/data/user/", "/proc/", "/sys/")
+
+    fun isSafeMediaUri(uriString: String?): Boolean {
+        val raw = uriString?.trim().orEmpty()
+        if (raw.isEmpty() || raw.length > MAX_URI_LENGTH) return false
+        if (raw.any { it.code < 0x20 || it.code == 0x7F }) return false
+        val scheme = raw.substringBefore(':', missingDelimiterValue = "").lowercase()
+        if (scheme !in setOf("content", "file", "http", "https")) return false
+        if (scheme == "file") {
+            val lower = raw.lowercase()
+            if (lower.contains("/../") || lower.endsWith("/..") || lower.contains("%2e%2e")) return false
+            val pathPart = lower.removePrefix("file://")
+            if (FORBIDDEN_FILE_PREFIXES.any { pathPart.startsWith(it) }) return false
+        }
+        return true
+    }
+
     fun resolve(action: String?, uriString: String?, mimeType: String?): ExternalAudioUriResolution {
         if (action != "android.intent.action.VIEW") {
             return ExternalAudioUriResolution.Rejected("Unsupported action: ${action ?: "<null>"}")
@@ -27,12 +45,18 @@ object ExternalAudioIntentResolver {
         if (raw.isEmpty()) {
             return ExternalAudioUriResolution.Rejected("Missing audio URI")
         }
+        if (raw.length > MAX_URI_LENGTH) {
+            return ExternalAudioUriResolution.Rejected("URI exceeds maximum safe length ($MAX_URI_LENGTH)")
+        }
         if (raw.any { it.code < 0x20 || it.code == 0x7F }) {
             return ExternalAudioUriResolution.Rejected("Control characters in URI")
         }
         val scheme = raw.substringBefore(':', missingDelimiterValue = "").lowercase()
         if (scheme != "content" && scheme != "file") {
             return ExternalAudioUriResolution.Rejected("Unsupported URI scheme '$scheme' (only content:// and file:// allowed)")
+        }
+        if (scheme == "file" && !isSafeMediaUri(raw)) {
+            return ExternalAudioUriResolution.Rejected("Unsafe or restricted file:// path rejected")
         }
         if (!mimeType.isNullOrBlank() && !mimeType.startsWith("audio/", ignoreCase = true) && mimeType != "*/*") {
             return ExternalAudioUriResolution.Rejected("Unsupported MIME type: $mimeType")

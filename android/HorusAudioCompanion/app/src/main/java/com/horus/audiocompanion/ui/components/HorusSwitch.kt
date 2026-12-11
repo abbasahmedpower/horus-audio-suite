@@ -25,20 +25,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.horus.audiocompanion.R
 import com.horus.audiocompanion.ui.theme.DarkColors
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 import com.horus.audiocompanion.ui.theme.LightColors
 
 /**
- * Custom animated HORUS Switch (fixes D7):
- * - Track color animates smoothly via `animateColorAsState` (180ms).
- * - Circular 26dp thumb slides cleanly inside the 52x32dp pill track via `animateDpAsState` + `spring`.
- * - Enforces >= 48dp x 48dp touch target, focusable state, ripple indication, and TalkBack `contentDescription`.
+ * Custom animated HORUS Switch (Task 4):
+ * - Track color cross-fades via `animateColorAsState` (`MotionSwitchTrackMs = 180ms`).
+ * - Circular 26dp thumb slides cleanly inside the 52x32dp pill track via `animateDpAsState` + `spring`
+ *   and animates thumb color via `animateColorAsState`.
+ * - Enforces >= 48dp x 48dp touch target, focusable state, ripple indication, TalkBack
+ *   `contentDescription`, and localized `stateDescription` ("On"/"Off" / "مُفعَّل"/"مُتوقِّف").
+ * - Mirrors cleanly in RTL layout direction because Compose `Modifier.offset(x = ...)` is RTL-aware.
  */
 @Composable
 fun HorusSwitch(
@@ -46,20 +51,25 @@ fun HorusSwitch(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    contentDescriptionLabel: String = if (checked) "On" else "Off",
+    contentDescriptionLabel: String? = null,
 ) {
+    val stateDesc = stringResource(if (checked) R.string.switch_state_on else R.string.switch_state_off)
+    val resolvedCd = contentDescriptionLabel?.takeIf { it.isNotBlank() } ?: stateDesc
+
     val isDark = MaterialTheme.colorScheme.background == DarkColors.Background
     val offTrackColor = if (isDark) DarkColors.SwitchTrackOff else LightColors.SwitchTrackOff
     val onTrackColor = MaterialTheme.colorScheme.primary
+    val offThumbColor = if (isDark) DarkColors.OnBackground else LightColors.Surface
+    val onThumbColor = MaterialTheme.colorScheme.onPrimary
 
     val trackColor by animateColorAsState(
         targetValue = if (checked) onTrackColor else offTrackColor,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = HorusDesignTokens.MotionSwitchTrackMs),
         label = "horus_switch_track",
     )
 
     val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 23.dp else 3.dp,
+        targetValue = if (checked) HorusDesignTokens.SwitchThumbOnOffset else HorusDesignTokens.SwitchThumbOffOffset,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium,
@@ -68,8 +78,8 @@ fun HorusSwitch(
     )
 
     val thumbColor by animateColorAsState(
-        targetValue = if (checked) MaterialTheme.colorScheme.onPrimary else Color(0xFFFCFBF8),
-        animationSpec = tween(durationMillis = 180),
+        targetValue = if (checked) onThumbColor else offThumbColor,
+        animationSpec = tween(durationMillis = HorusDesignTokens.MotionSwitchThumbMs),
         label = "horus_switch_thumb_color",
     )
 
@@ -82,7 +92,8 @@ fun HorusSwitch(
                 minHeight = HorusDesignTokens.MinTouchTarget,
             )
             .semantics(mergeDescendants = true) {
-                contentDescription = contentDescriptionLabel
+                contentDescription = resolvedCd
+                stateDescription = stateDesc
             }
             .focusable(enabled = enabled, interactionSource = interactionSource)
             .toggleable(
@@ -107,7 +118,7 @@ fun HorusSwitch(
                 modifier = Modifier
                     .offset(x = thumbOffset)
                     .size(HorusDesignTokens.SwitchThumbSize)
-                    .shadow(elevation = 2.dp, shape = CircleShape)
+                    .shadow(elevation = HorusDesignTokens.ElevationCard, shape = CircleShape)
                     .clip(CircleShape)
                     .background(thumbColor),
             )

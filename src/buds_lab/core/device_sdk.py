@@ -25,15 +25,26 @@ MAX_PACK_JSON_BYTES = 256 * 1024
 
 class SdkCapabilityState(str, Enum):
     SUPPORTED = "SUPPORTED"
+    READABLE = "READABLE"
+    WRITABLE = "WRITABLE"
     UNSUPPORTED = "UNSUPPORTED"
     UNKNOWN = "UNKNOWN"
     NOT_TESTED = "NOT_TESTED"
     EXPERIMENTAL = "EXPERIMENTAL"
 
 
+class CapabilityAccessMode(str, Enum):
+    READABLE = "READABLE"
+    WRITABLE = "WRITABLE"
+    UNSUPPORTED = "UNSUPPORTED"
+    UNKNOWN = "UNKNOWN"
+
+
 @dataclass(frozen=True)
 class CapabilityEvidence:
     evidence_source: str = "none"
+    evidence_file: str | None = None
+    telemetry_source: str = "UNKNOWN"
     firmware_version: str | None = None
     hardware_revision: str | None = None
     test_result: str = "not_run"
@@ -46,6 +57,7 @@ class CapabilityEvidence:
 class CapabilityEntry:
     name: str
     state: SdkCapabilityState = SdkCapabilityState.UNKNOWN
+    access_mode: CapabilityAccessMode = CapabilityAccessMode.UNKNOWN
     evidence: CapabilityEvidence = field(default_factory=CapabilityEvidence)
 
 
@@ -136,9 +148,25 @@ def validate_device_profile(device_data: dict[str, Any], capabilities_data: dict
             state = SdkCapabilityState(state_str)
         except ValueError as exc:
             raise ProfileValidationError(f"Invalid capability state '{state_str}' for '{cap_name}'") from exc
+        raw_access = raw_entry.get("access_mode")
+        if raw_access is not None:
+            try:
+                access_mode = CapabilityAccessMode(str(raw_access))
+            except ValueError as exc:
+                raise ProfileValidationError(f"Invalid access_mode '{raw_access}' for '{cap_name}'") from exc
+        else:
+            access_mode = {
+                SdkCapabilityState.READABLE: CapabilityAccessMode.READABLE,
+                SdkCapabilityState.WRITABLE: CapabilityAccessMode.WRITABLE,
+                SdkCapabilityState.SUPPORTED: CapabilityAccessMode.READABLE,
+                SdkCapabilityState.UNSUPPORTED: CapabilityAccessMode.UNSUPPORTED,
+            }.get(state, CapabilityAccessMode.UNKNOWN)
+
         ev_raw = raw_entry.get("evidence", {})
         evidence = CapabilityEvidence(
             evidence_source=str(ev_raw.get("evidence_source", "none")),
+            evidence_file=ev_raw.get("evidence_file"),
+            telemetry_source=str(ev_raw.get("telemetry_source", "UNKNOWN")),
             firmware_version=ev_raw.get("firmware_version"),
             hardware_revision=ev_raw.get("hardware_revision"),
             test_result=str(ev_raw.get("test_result", "not_run")),
@@ -146,7 +174,7 @@ def validate_device_profile(device_data: dict[str, Any], capabilities_data: dict
             last_verified_time=ev_raw.get("last_verified_time"),
             platform_limitations=tuple(str(p) for p in ev_raw.get("platform_limitations", ())),
         )
-        caps[cap_name] = CapabilityEntry(name=cap_name, state=state, evidence=evidence)
+        caps[cap_name] = CapabilityEntry(name=cap_name, state=state, access_mode=access_mode, evidence=evidence)
 
     return DeviceProfile(
         schema_version=schema_ver,

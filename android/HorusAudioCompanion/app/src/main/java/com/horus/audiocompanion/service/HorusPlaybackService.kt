@@ -15,6 +15,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.horus.audiocompanion.ExternalAudioIntentResolver
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -69,8 +70,11 @@ class HorusPlaybackService : MediaSessionService() {
                     controller: MediaSession.ControllerInfo,
                     mediaItems: MutableList<MediaItem>,
                 ): ListenableFuture<MutableList<MediaItem>> {
-                    val resolved = mediaItems.map { item ->
-                        if (item.localConfiguration != null) {
+                    val resolved = mediaItems.mapNotNull { item ->
+                        val candidateUri = item.localConfiguration?.uri ?: item.requestMetadata.mediaUri
+                        if (candidateUri != null && !ExternalAudioIntentResolver.isSafeMediaUri(candidateUri.toString())) {
+                            null
+                        } else if (item.localConfiguration != null) {
                             item
                         } else {
                             item.buildUpon().setUri(item.requestMetadata.mediaUri).build()

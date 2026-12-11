@@ -6,6 +6,7 @@ import com.horus.audiocompanion.media.iptv.HorusMiniJson
 
 enum class EarbudsArtworkKind {
     REDMI_BUDS_4_LITE,
+    OVER_EAR_HEADPHONES,
     GENERIC_FALLBACK,
 }
 
@@ -24,9 +25,16 @@ data class EarbudsCatalogEntry(
     val sourceUrl: String,
     val lastVerifiedDate: String,
     val notes: String = "",
+    val imageUrl: String? = null,
+    val imageLicense: String? = null,
+    val imageAttribution: String? = null,
+    val supportedCodecs: List<String> = emptyList(),
+    val publishedFirmwareVersion: String? = null,
+    val firmwareSourceUrl: String? = null,
 ) {
     fun artworkKind(): EarbudsArtworkKind = when (artworkKey.lowercase()) {
         "redmi_buds_4_lite" -> EarbudsArtworkKind.REDMI_BUDS_4_LITE
+        "over_ear_headphones" -> EarbudsArtworkKind.OVER_EAR_HEADPHONES
         else -> EarbudsArtworkKind.GENERIC_FALLBACK
     }
 
@@ -60,6 +68,16 @@ data class ResolvedEarbudsIdentity(
     val lastVerifiedDate: String?,
     val hasChargingCase: Boolean,
     val supportsHardwareAnc: Boolean,
+    val stage: IdentificationStage = IdentificationStage.UNKNOWN_FALLBACK,
+    val confidenceScore: Float = 0.10f,
+    val telemetrySource: TelemetrySource = TelemetrySource.UNKNOWN,
+    val ouiVendor: String? = null,
+    val imageUrl: String? = null,
+    val imageLicense: String? = null,
+    val imageAttribution: String? = null,
+    val supportedCodecs: List<String> = emptyList(),
+    val publishedFirmwareVersion: String? = null,
+    val firmwareSourceUrl: String? = null,
 )
 
 /**
@@ -122,6 +140,11 @@ object EarbudsCatalogParser {
                 ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
                 .orEmpty()
             val artworkKey = obj["artwork_key"]?.toString()?.trim().orEmpty().ifEmpty { "generic_earbuds" }
+            val supportedCodecs = (obj["supported_codecs"] as? List<*>)
+                ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+                .orEmpty()
+            val imageUrl = obj["image_url"]?.toString()?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) }
+            val fwSource = obj["firmware_source_url"]?.toString()?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) }
 
             valid += EarbudsCatalogEntry(
                 modelId = modelId,
@@ -138,6 +161,12 @@ object EarbudsCatalogParser {
                 sourceUrl = sourceUrl,
                 lastVerifiedDate = lastVerifiedDate,
                 notes = obj["notes"]?.toString()?.trim().orEmpty(),
+                imageUrl = imageUrl,
+                imageLicense = obj["image_license"]?.toString()?.trim()?.takeIf { it.isNotEmpty() },
+                imageAttribution = obj["image_attribution"]?.toString()?.trim()?.takeIf { it.isNotEmpty() },
+                supportedCodecs = supportedCodecs,
+                publishedFirmwareVersion = obj["published_firmware_version"]?.toString()?.trim()?.takeIf { it.isNotEmpty() },
+                firmwareSourceUrl = fwSource,
             )
         }
 
@@ -159,31 +188,63 @@ object EarbudsCatalogParser {
 }
 
 /**
- * Clean-room Earbuds Identity Resolver enforcing Honesty Rule H2:
- * - Matches ONLY by exact 24-bit Fast Pair Model ID OR exact full BT device name (never partial substring guessing).
- * - Unknown devices return generic fallback artwork + real unmodified BT name only.
+ * 4-Stage Earbuds Identification Pipeline enforcing Honesty Rule H2:
+ * 1) Fast Pair 24-bit Model ID -> catalog match (confidence 0.98)
+ * 2) Exact full Bluetooth name -> catalog match (confidence 0.90 w/ VID, 0.85 name only)
+ * 3) Name / Vendor ID / IEEE MAC OUI heuristic fallback (confidence 0.55..0.68, NEVER fabricates modelId!)
+ * 4) Generic unknown Bluetooth device fallback (confidence 0.10, generic icon, real BT name only)
  */
 class EarbudsIdentityResolver(
     private val catalog: List<EarbudsCatalogEntry>,
 ) {
+    companion object {
+        private val KNOWN_AUDIO_OUIS: Map<String, String> = mapOf(
+            "28:6C:07" to "Xiaomi",
+            "64:CE:01" to "Xiaomi",
+            "7C:1C:68" to "Xiaomi",
+            "D4:97:0B" to "Xiaomi",
+            "04:52:C7" to "Bose",
+            "2C:41:A1" to "Bose",
+            "00:1A:80" to "Sony",
+            "AC:80:0A" to "Sony",
+            "3C:5A:B4" to "Google",
+            "F4:F5:D8" to "Google",
+        )
+
+        fun lookupOuiVendor(macAddress: String?): String? {
+            if (macAddress.isNullOrBlank()) return null
+            val parts = macAddress.trim().uppercase().replace('-', ':').split(':').filter { it.length == 2 }
+            if (parts.size < 3) return null
+            return KNOWN_AUDIO_OUIS["${parts[0]}:${parts[1]}:${parts[2]}"]
+        }
+    }
+
     fun resolve(
         bluetoothName: String?,
         fastPairModelIdHex: String? = null,
         manufacturerIds: Set<Int> = emptySet(),
+        macAddress: String? = null,
     ): ResolvedEarbudsIdentity {
         val cleanBtName = bluetoothName?.trim().orEmpty()
+        val ouiVendor = lookupOuiVendor(macAddress)
         val normFpId = fastPairModelIdHex?.trim()?.lowercase()?.removePrefix("0x")
             ?.takeIf { it.matches(Regex("^[0-9a-f]{6}$")) }
 
-        // 1) Highest confidence: exact 24-bit Fast Pair Model ID match
+        // Stage 1: Exact 24-bit Fast Pair Model ID match (0.98)
         if (normFpId != null) {
             val fpMatch = catalog.firstOrNull { it.fastPairModelId == normFpId }
             if (fpMatch != null) {
-                return fpMatch.toResolved(matchedBy = "Fast Pair Model ID (0x${normFpId.uppercase()})")
+                return fpMatch.toResolved(
+                    matchedBy = "Fast Pair Model ID (0x${normFpId.uppercase()})",
+                    stage = IdentificationStage.FAST_PAIR_MODEL_ID,
+                    confidenceScore = 0.98f,
+                    telemetrySource = TelemetrySource.FAST_PAIR_ADVERTISEMENT,
+                    ouiVendor = ouiVendor,
+                )
             }
         }
 
-        // 2) Exact full Bluetooth name match (NO partial substring guessing per H2!)
+        // Stage 2: Exact full Bluetooth name match in catalog (NO partial substring guessing per H2)
         if (cleanBtName.isNotEmpty()) {
             val exactNameMatch = catalog.firstOrNull { entry ->
                 entry.exactBtNames.any { it.equals(cleanBtName, ignoreCase = true) }
@@ -191,16 +252,51 @@ class EarbudsIdentityResolver(
             if (exactNameMatch != null) {
                 val vidMatched = exactNameMatch.vendorIdInt()?.let { it in manufacturerIds } == true ||
                     exactNameMatch.sdpVendorIdInt()?.let { it in manufacturerIds } == true
-                val reason = if (vidMatched) {
-                    "Exact BT name + Vendor ID (${exactNameMatch.vendorId})"
-                } else {
-                    "Exact BT name"
-                }
-                return exactNameMatch.toResolved(matchedBy = reason)
+                return exactNameMatch.toResolved(
+                    matchedBy = if (vidMatched) "Exact BT name + Vendor ID (${exactNameMatch.vendorId})" else "Exact BT name",
+                    stage = IdentificationStage.CATALOG_EXACT_NAME,
+                    confidenceScore = if (vidMatched) 0.90f else 0.85f,
+                    telemetrySource = if (vidMatched) TelemetrySource.FAST_PAIR_ADVERTISEMENT else TelemetrySource.AUDIO_MANAGER_HEADSET,
+                    ouiVendor = ouiVendor,
+                )
             }
         }
 
-        // 3) Unknown model -> Generic fallback artwork + real BT name ONLY (Honesty Rule H2)
+        // Stage 3: Name / Vendor ID / IEEE OUI heuristics (non-catalog, modelId stays null, generic fallback art)
+        val lower = cleanBtName.lowercase()
+        val heuristic: Pair<String, Float>? = when {
+            0x038F in manufacturerIds -> "Xiaomi" to 0.68f
+            0x009E in manufacturerIds -> "Bose" to 0.68f
+            0x00E0 in manufacturerIds -> "Google" to 0.65f
+            lower.contains("xiaomi") || lower.contains("redmi") || lower.startsWith("mi ") -> "Xiaomi" to 0.60f
+            lower.contains("bose") -> "Bose" to 0.60f
+            lower.contains("sony") || lower.contains("wf-1000") || lower.contains("wh-1000") -> "Sony" to 0.60f
+            lower.contains("galaxy buds") -> "Samsung" to 0.60f
+            lower.contains("pixel buds") -> "Google" to 0.60f
+            ouiVendor != null -> ouiVendor to 0.55f
+            else -> null
+        }
+        if (heuristic != null) {
+            return ResolvedEarbudsIdentity(
+                isCatalogMatch = false,
+                displayName = cleanBtName.ifEmpty { "Unknown ${heuristic.first} Audio Device" },
+                brand = heuristic.first,
+                modelId = null,
+                vendorId = manufacturerIds.firstOrNull()?.let { "0x%04X".format(it) },
+                artworkKind = EarbudsArtworkKind.GENERIC_FALLBACK,
+                matchedBy = if (ouiVendor != null) "Heuristic (OUI/Name: $ouiVendor)" else "Heuristic (Name/VID: ${heuristic.first})",
+                sourceUrl = null,
+                lastVerifiedDate = null,
+                hasChargingCase = true,
+                supportsHardwareAnc = false,
+                stage = IdentificationStage.NAME_OR_OUI_HEURISTIC,
+                confidenceScore = heuristic.second,
+                telemetrySource = TelemetrySource.UNKNOWN,
+                ouiVendor = ouiVendor,
+            )
+        }
+
+        // Stage 4: Unknown model -> Generic fallback artwork + real BT name ONLY (Honesty Rule H2)
         return ResolvedEarbudsIdentity(
             isCatalogMatch = false,
             displayName = cleanBtName.ifEmpty { "Unknown Bluetooth Device" },
@@ -213,10 +309,20 @@ class EarbudsIdentityResolver(
             lastVerifiedDate = null,
             hasChargingCase = true,
             supportsHardwareAnc = false,
+            stage = IdentificationStage.UNKNOWN_FALLBACK,
+            confidenceScore = 0.10f,
+            telemetrySource = TelemetrySource.UNKNOWN,
+            ouiVendor = ouiVendor,
         )
     }
 
-    private fun EarbudsCatalogEntry.toResolved(matchedBy: String) = ResolvedEarbudsIdentity(
+    private fun EarbudsCatalogEntry.toResolved(
+        matchedBy: String,
+        stage: IdentificationStage,
+        confidenceScore: Float,
+        telemetrySource: TelemetrySource,
+        ouiVendor: String?,
+    ) = ResolvedEarbudsIdentity(
         isCatalogMatch = true,
         displayName = displayName,
         brand = brand,
@@ -228,5 +334,15 @@ class EarbudsIdentityResolver(
         lastVerifiedDate = lastVerifiedDate,
         hasChargingCase = hasChargingCase,
         supportsHardwareAnc = supportsHardwareAnc,
+        stage = stage,
+        confidenceScore = confidenceScore,
+        telemetrySource = telemetrySource,
+        ouiVendor = ouiVendor,
+        imageUrl = imageUrl,
+        imageLicense = imageLicense,
+        imageAttribution = imageAttribution,
+        supportedCodecs = supportedCodecs,
+        publishedFirmwareVersion = publishedFirmwareVersion,
+        firmwareSourceUrl = firmwareSourceUrl,
     )
 }

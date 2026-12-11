@@ -11,7 +11,11 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.horus.audiocompanion.audio.anc.LatencyLabRecord
+import com.horus.audiocompanion.audio.anc.LatencyLabStoreCodec
 import com.horus.audiocompanion.audio.guards.GuardId
+import com.horus.audiocompanion.bluetooth.PerDeviceAudioProfile
+import com.horus.audiocompanion.bluetooth.PerDeviceProfileCodec
 import com.horus.audiocompanion.ui.theme.AppLanguage
 import com.horus.audiocompanion.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +66,9 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         val ENABLED_GUARDS = stringPreferencesKey("enabled_guards")
         val SESSION_LAUNCH_COUNT = intPreferencesKey("session_launch_count")
         val RATING_PROMPT_DISMISSED = booleanPreferencesKey("rating_prompt_dismissed")
+        val DEVICE_TRUTH_PROBES = stringPreferencesKey("device_truth_probes_v1")
+        val PER_DEVICE_PROFILES = stringPreferencesKey("per_device_audio_profiles_v1")
+        val LATENCY_LAB_RECORDS = stringPreferencesKey("latency_lab_records_v1")
     }
 
     private val safeData: Flow<Preferences> = context.horusDataStore.data.catch { exc ->
@@ -234,5 +241,36 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
 
     suspend fun dismissRatingPrompt() {
         context.horusDataStore.edit { it[Keys.RATING_PROMPT_DISMISSED] = true }
+    }
+
+    val deviceTruthProbesRaw: Flow<String?> = safeData.map { it[Keys.DEVICE_TRUTH_PROBES] }
+
+    suspend fun saveDeviceTruthProbesRaw(encoded: String) {
+        context.horusDataStore.edit { it[Keys.DEVICE_TRUTH_PROBES] = encoded }
+    }
+
+    val perDeviceProfiles: Flow<Map<String, PerDeviceAudioProfile>> = safeData.map { prefs ->
+        PerDeviceProfileCodec.decodeMap(prefs[Keys.PER_DEVICE_PROFILES])
+    }
+
+    suspend fun savePerDeviceProfile(profile: PerDeviceAudioProfile) {
+        val clean = profile.normalized()
+        context.horusDataStore.edit { prefs ->
+            val current = PerDeviceProfileCodec.decodeMap(prefs[Keys.PER_DEVICE_PROFILES]).toMutableMap()
+            current[clean.deviceKey] = clean
+            prefs[Keys.PER_DEVICE_PROFILES] = PerDeviceProfileCodec.encodeMap(current)
+        }
+    }
+
+    val latencyLabRecords: Flow<Map<String, LatencyLabRecord>> = safeData.map { prefs ->
+        LatencyLabStoreCodec.decodeMap(prefs[Keys.LATENCY_LAB_RECORDS])
+    }
+
+    suspend fun saveLatencyLabRecord(record: LatencyLabRecord) {
+        context.horusDataStore.edit { prefs ->
+            val current = LatencyLabStoreCodec.decodeMap(prefs[Keys.LATENCY_LAB_RECORDS]).toMutableMap()
+            current[record.storageKey] = record
+            prefs[Keys.LATENCY_LAB_RECORDS] = LatencyLabStoreCodec.encodeMap(current)
+        }
     }
 }

@@ -182,4 +182,179 @@
     <string name="cat_audiobooks">كتب صوتية</string>
     <string name="cat_recordings">تسجيلات</string>
     <string name="library_scan_error_title">خطأ أثناء فحص المكتبة</string>
+
+    <!-- Frozen 4-Tab Navigation & Design System -->
+    <string name="nav_boost">التعزيز</string>
+    <string name="nav_earbuds">السماعة</string>
+    <string name="nav_library">المكتبة</string>
+    <string name="nav_lab_settings">المختبر والإعدادات</string>
+    <string name="switch_state_on">مُفعَّل</string>
+    <string name="switch_state_off">مُتوقِّف</string>
+
+    <!-- Boost Hero Screen -->
+    <string name="boost_hero_title">حورس ماكس بوست</string>
+    <string name="boost_hero_subtitle">تحكم صادق في الكسب مع حماية محدد الذروة -1.0 dBTP</string>
+    <string name="boost_master_toggle_cd">تشغيل أو إيقاف تعزيز الصوت الرئيسي</string>
+    <string name="boost_slider_cd">شريط شدة تعزيز الصوت</string>
+    <string name="boost_external_apps_title">التطبيقات الخارجية (%1$d)</string>
+    <string name="boost_external_apps_empty">لم يُرصد تطبيق صوتي خارجي بعد. شغّل صوتاً في تطبيق آخر أو شغّل الوسائط داخل حورس.</string>
+    <string name="boost_eq_section_title">أوضاع الصوت ومعادل 10 نطاقات</string>
+    <string name="boost_eq_expand">فتح استوديو المعادل</string>
+    <string name="boost_eq_collapse">إخفاء استوديو المعادل</string>
+    <string name="gauge_title">مقياس الكسب والهامش الصوتي</string>
+    <string name="gauge_requested_fmt">المطلوب: +%1$.1f dB</string>
+    <string name="gauge_applied_fmt">المطبَّق فعلياً: %1$+.1f dB</string>
+    <string name="gauge_limiter_fmt">المحدد (%1$.1f dBTP): خفض -%2$.2f dB</string>
+    <string name="gauge_session_fmt">جلسة صوتية مرتبطة #%1$d</string>
+    <string name="gauge_unit_db">dB</string>
+
+    <!-- Earbuds Hub (Clear Hierarchy, No Nested TabRow) -->
+    <string name="earbuds_details_section">أدوات السماعة والقياسات</string>
+    <string name="earbuds_tool_monitor">مراقب الإشارة</string>
+    <string name="earbuds_tool_monitor_desc">قراءات RSSI الحية وإعدادات خدمة الخلفية</string>
+    <string name="earbuds_tool_ble_scan">ماسح BLE</string>
+    <string name="earbuds_tool_ble_scan_desc">اكتشاف سلبي للقراءة فقط لحزم Fast Pair</string>
+    <string name="earbuds_tool_multipoint">تعدد الأجهزة</string>
+    <string name="earbuds_tool_multipoint_desc">مسار البلوتوث المرصود وأولوية المكالمات</string>
+    <string name="action_back">رجوع</string>
+
+    <!-- Library Hub & Mini-Player -->
+    <string name="library_seg_music">الموسيقى</string>
+    <string name="library_seg_video">الفيديو</string>
+    <string name="library_seg_live">البث المباشر</string>
+    <string name="mini_player_idle">لا يوجد مقطع قيد التشغيل — افتح المكتبة للتشغيل</string>
+    <string name="mini_player_open_cd">فتح مشغل المكتبة</string>
+    <string name="mini_player_boost_badge">تعزيز +%1$.1f dB</string>
+
+    <!-- Lab & Settings Hub -->
+    <string name="lab_seg_diagnostics">مختبر الصوت</string>
+    <string name="lab_seg_settings">الإعدادات</string>
+    <string name="lab_seg_about">حول</string>
+    <string name="diag_device_title">تشخيص الجهاز والصوت</string>
+    <string name="diag_backends_title">محركات المؤثرات ومسبار الحقيقة للجهاز</string>
+    <string name="diag_truth_probe_not_run">لم يُشغَّل مسبار الحقيقة لهذا الجهاز والمسار بعد. شغّله لقياس فرق Visualizer RMS فعلياً قبل تفعيل الجلسة 0.</string>
+    <string name="diag_run_truth_probe">تشغيل مسبار الحقيقة للجهاز (قياس RMS)</string>
+    <string name="diag_session_zero_title">المزج العام Session-0 (اختياري)</string>
+    <string name="diag_session_zero_verified">تم قياس فرق فعلي على المسار الحالي (بحد أقصى +12 dB)</string>
+    <string name="diag_session_zero_locked">مغلق حتى يقيس مسبار الحقيقة فرقاً لا يقل عن +1.5 dB على المسار الحالي</string>
+    <string name="diag_per_app_title">حالة التعزيز الحقيقية لكل تطبيق (%1$d)</string>
+    <string name="diag_optional_tiers_title">طبقات خارجية اختيارية (بموافقة المستخدم فقط)</string>
+    <string name="diag_shizuku_title">اكتشاف الجلسات عبر Shizuku (بدون روت)</string>
+    <string name="diag_shizuku_poll">فحص الجلسات النشطة عبر Shizuku</string>
+    <string name="diag_capture_title">التقاط التشغيل التجريبي AudioPlaybackCapture (API 29+)</string>
+    <string name="diag_oem_battery_btn">فتح إعدادات البطارية والتشغيل بالخلفية</string>
+    <string name="diag_poc_title">اختبار إثبات الجلسة 0 (POC)</string>
+    <string name="diag_poc_tone">فحص بنغمة</string>
+    <string name="diag_poc_third_party">فحص لتطبيق خارجي</string>
+    <string name="diag_grant_mic">منح صلاحية RECORD_AUDIO لقياس Visualizer RMS</string>
+    <string name="diag_refresh_log">تحديث السجل</string>
+
+    <!-- Standard Screen States -->
+    <string name="state_loading_title">جارٍ التحميل…</string>
+    <string name="state_loading_desc">جارٍ قراءة حالة الجهاز وقياسات الصوت.</string>
+    <string name="state_empty_title">لا يوجد محتوى بعد</string>
+    <string name="state_error_title">حدث خطأ</string>
+    <string name="state_offline_title">لا يوجد اتصال بالإنترنت</string>
+    <string name="state_offline_desc">اتصل بالإنترنت لتحميل قوائم IPTV أو تشغيل القنوات المباشرة.</string>
+    <string name="state_permission_title">مطلوب إذن للوصول</string>
+    <string name="action_retry">إعادة المحاولة</string>
+
+    <!-- Glance Home Widget -->
+    <string name="widget_no_observation">لا توجد قراءة بعد</string>
+    <string name="widget_case_unavailable">العلبة: غير متاحة</string>
+    <string name="widget_case_pct">العلبة: %1$d%%</string>
+    <string name="widget_boost_on">التعزيز مُفعَّل (+%1$.1f dB)</string>
+    <string name="widget_boost_off">التعزيز متوقف</string>
+    <string name="widget_refresh">تحديث</string>
+    <string name="widget_status_perm">مطلوب صلاحية داخل التطبيق</string>
+    <string name="widget_status_bt_off">البلوتوث متوقف</string>
+    <string name="widget_status_throttled">تم تقييد الفحص؛ حاول مجدداً بعد قليل</string>
+    <string name="widget_status_unavailable">ماسح BLE غير متاح</string>
+    <string name="widget_status_refreshed">تم التحديث ببيانات حية</string>
+    <string name="widget_status_no_broadcast">لا توجد حزمة Fast Pair جديدة</string>
+
+    <!-- IPTV & Video Split Screens -->
+    <string name="iptv_title">البث المباشر IPTV وXtream</string>
+    <string name="iptv_search_hint">ابحث في القنوات (عربي / إنجليزي)</string>
+    <string name="iptv_add_m3u">استيراد M3U</string>
+    <string name="iptv_add_xtream">دخول Xtream</string>
+    <string name="iptv_empty_title">لم تتم إضافة قوائم IPTV بعد</string>
+    <string name="iptv_empty_desc">استورد قائمة M3U/M3U8 أو سجّل الدخول عبر Xtream Codes لتشغيل القنوات عبر معالج حورس.</string>
+    <string name="video_locked_hint">الشاشة مقفلة</string>
+    <string name="video_unlock_cd">إلغاء قفل الشاشة</string>
+    <string name="video_lock_cd">قفل الشاشة</string>
+    <string name="video_aspect_cd">تبديل نسبة العرض</string>
+    <string name="video_subtitles_cd">الترجمة</string>
+    <string name="video_audio_track_cd">المسار الصوتي</string>
+    <string name="video_speed_cd">سرعة التشغيل</string>
+    <string name="video_iptv_drawer_cd">قائمة قنوات IPTV</string>
+    <string name="video_boost_drawer_cd">استوديو صوت حورس</string>
+
+    <!-- Library Diagnostics, Partial Access & 4 Distinct Empty States -->
+    <string name="library_diag_title">تشخيص المكتبة وMediaStore</string>
+    <string name="library_diag_audio_perm">صلاحية الصوت</string>
+    <string name="library_diag_video_perm">صلاحية الفيديو والوسائط</string>
+    <string name="library_diag_rows">صفوف MediaStore (صوت / فيديو)</string>
+    <string name="library_diag_last_scan">آخر فحص صوتي</string>
+    <string name="library_diag_observers">أحداث ContentObserver (صوت / فيديو)</string>
+    <string name="library_diag_query">الاستعلام والنتائج المصفّاة</string>
+    <string name="library_diag_toggle">تشخيص المكتبة</string>
+    <string name="library_partial_access_title">الوصول الجزئي للوسائط مُفعَّل (أندرويد 14+)</string>
+    <string name="library_partial_access_desc">يظهر لحورس فقط ما اختاره المستخدم من الوسائط المرئية. امنح الوصول الكامل من إعدادات النظام لتصفح والبحث في مكتبتك بالكامل.</string>
+    <string name="library_grant_full_access">منح الوصول الكامل</string>
+    <string name="library_empty_no_perm_title">مطلوب صلاحية الوصول للصوت</string>
+    <string name="library_empty_no_perm_desc">اسمح لحورس بقراءة ملفات الصوت المحلية لفحص مكتبتك والبحث فيها (البحث محلي فقط ولا يوجد كتالوج أونلاين).</string>
+    <string name="library_empty_library_title">مكتبة الصوت على الجهاز فارغة</string>
+    <string name="library_empty_library_desc">أرجع MediaStore عدد 0 ملف صوتي. أضف ملفات صوتية على الجهاز أو اختر ملفات يدوياً عبر «إضافة موسيقى محلية».</string>
+    <string name="library_empty_no_results_title">لا توجد أغاني مطابقة</string>
+    <string name="library_empty_no_results_desc">لا توجد نتائج مطابقة لـ \"%1$s\" داخل مكتبتك المحلية (تم فهرسة %2$d مقطعاً).</string>
+    <string name="library_tab_songs">الأغاني</string>
+    <string name="library_tab_albums">الألبومات</string>
+    <string name="library_tab_artists">الفنانون</string>
+    <string name="library_tab_folders">المجلدات</string>
+    <string name="library_tab_recent">المضافة حديثاً</string>
+    <string name="library_tab_playlists">قوائم التشغيل</string>
+    <string name="sort_recently_added">الأحدث</string>
+    <string name="library_filtering_indicator">جارٍ البحث في المكتبة المحلية…</string>
+    <string name="not_exposed_by_device">غير متاح من هذا الجهاز</string>
+    <string name="source_tag_fmt">المصدر: %1$s</string>
+    <string name="mac_address_label">عنوان MAC</string>
+    <string name="active_codec_label">الكوديك النشط</string>
+    <string name="charge_cycles_label">دورات الشحن</string>
+    <string name="confidence_score_fmt">الثقة: %1$d%%</string>
+    <string name="lid_open_verified_title">غطاء العلبة مفتوح (موثّق عبر Fast Pair 0xFE2C)</string>
+    <string name="earbuds_tool_firmware_caps">القدرات وفحص الفيرموير</string>
+    <string name="earbuds_tool_firmware_caps_desc">سجل القدرات، الكوديك النشط، فحص إصدار الشركة، وتحليل ملفات الفيرموير للقراءة فقط</string>
+    <string name="earbuds_tool_device_profile">ملف الصوت الخاص بالسماعة</string>
+    <string name="earbuds_tool_device_profile_desc">حفظ الـ EQ وPreamp وحد التضخيم وتفضيل الكوديك لهذا الجهاز</string>
+    <string name="codec_card_title">كوديك بلوتوث A2DP (واجهة النظام — قراءة فقط)</string>
+    <string name="codec_refresh_action">تحديث الكوديك</string>
+    <string name="capabilities_registry_title">سجل قدرات حزمة الجهاز</string>
+    <string name="firmware_check_title">فحص الفيرموير والتحليل المحلي (قراءة فقط)</string>
+    <string name="firmware_check_action">فحص تحديث الشركة المصنّعة</string>
+    <string name="firmware_pick_binary_action">تحليل ملف فيرموير محلي</string>
+    <string name="firmware_no_write_notice">سياسة القراءة فقط: لا يقوم HORUS بتفليش الفيرموير أو إرسال كتابات GATT غير موثقة أبداً.</string>
+    <string name="device_profile_title">الملف المحفوظ لـ %1$s</string>
+    <string name="device_profile_preamp_fmt">التضخيم المسبق (Preamp): %1$.1f ديسيبل</string>
+    <string name="device_profile_boost_cap_fmt">حد التضخيم (Boost Cap): %1$.0f ديسيبل</string>
+    <string name="device_profile_codec_pref_title">تفضيل الكوديك (استشاري فقط — النظام يقرر)</string>
+    <string name="device_profile_save_action">حفظ ملف الجهاز</string>
+    <string name="device_profile_saved_banner">تم حفظ ملف الصوت لهذا الجهاز.</string>
+    <string name="anc_lab_title">مختبر زمن الاستجابة وANC الافتراضي (تجريبي)</string>
+    <string name="anc_lab_physics_notice">يتطلب عزل الضوضاء واسع النطاق زمن حلقة مُقاساً &lt;= 1.5 مللي ثانية. بلوتوث A2DP (100–300 مللي ثانية) غير ممكن فيزيائياً، ويظل توليد الضوضاء المضادة معطّلاً طالما المسار غير مُقاس (UNMEASURED).</string>
+    <string name="anc_engines_header">محركات الصوت المفصولة (لا يُسمّى أي منها ANC زوراً)</string>
+    <string name="anc_run_latency_lab">قياس زمن المسار</string>
+    <string name="anc_run_dual_mic_probe">فحص الميكروفون المزدوج</string>
+    <string name="anc_dual_mic_status_label">حالة الميكروفون المزدوج</string>
+    <string name="anc_latency_unmeasured_notice">غير مُقاس (UNMEASURED) — لم يتم تسجيل قياس Loopback لهذا الجهاز بعد؛ توليد الضوضاء المضادة معطّل.</string>
+    <string name="anc_latency_saved_header">قياسات زمن المسارات (%1$d)</string>
+    <string name="anc_acceptance_label">اعتماد القياس الصوتي</string>
+    <string name="noise_ctrl_title">التحكم بالصوت المحيط</string>
+    <string name="noise_ctrl_normal">عادي</string>
+    <string name="noise_ctrl_hw_anc">ANC عتادي</string>
+    <string name="noise_ctrl_passthrough">الشفافية (تمرير الصوت)</string>
+    <string name="noise_ctrl_passthrough_on">الشفافية (مفعّلة)</string>
+    <string name="noise_ctrl_hw_anc_unsupported">عزل الضوضاء العتادي (Hardware ANC) غير مدعوم من هذه السماعة. تقليل الضوضاء على الهاتف أو المكالمات (ENC) ليس ANC داخل الأذن.</string>
+    <string name="noise_ctrl_hw_anc_supported">عزل الضوضاء العتادي (Hardware ANC) موثّق على هذه السماعة.</string>
+    <string name="noise_ctrl_default_honest">الوضع العادي نشط — ANC العتادي غير مكشوف؛ الشفافية (ليست ANC) تستخدم ميكروفون الهاتف عند التفعيل.</string>
 </resources>

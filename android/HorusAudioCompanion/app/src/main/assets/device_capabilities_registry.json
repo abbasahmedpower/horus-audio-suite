@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "packs": [
+    {
+      "pack_id": "redmi_buds_4_lite",
+      "model_id": "M2231E1",
+      "display_name": "Xiaomi Redmi Buds 4 Lite",
+      "capabilities": [
+        {
+          "id": "passive_fast_pair_battery",
+          "access_mode": "READABLE",
+          "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+          "evidence_file": "tests/fixtures/sanitized_traffic_log.txt",
+          "notes": "L/R battery observed via passive 0xFE2C Fast Pair broadcasts; case often 0x7F unavailable."
+        },
+        {
+          "id": "gatt_battery_service_0x180f",
+          "access_mode": "UNSUPPORTED",
+          "telemetry_source": "GATT_STANDARD_BAS",
+          "evidence_file": "research_archive/gatt_dump.txt",
+          "notes": "Not present in live GATT table (only 0x1800, 0x1801, 0xFE2C exposed)."
+        },
+        {
+          "id": "gatt_device_info_0x180a",
+          "access_mode": "UNSUPPORTED",
+          "telemetry_source": "GATT_STANDARD_DIS",
+          "evidence_file": "research_archive/gatt_dump.txt",
+          "notes": "Firmware revision 0x2A26 is not exposed over standard GATT DIS."
+        },
+        {
+          "id": "case_battery_telemetry",
+          "access_mode": "READABLE",
+          "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+          "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+          "notes": "Displayed only when case byte != 0x7F; otherwise shown as not exposed by this device."
+        },
+        {
+          "id": "charge_cycle_count",
+          "access_mode": "UNSUPPORTED",
+          "telemetry_source": "UNKNOWN",
+          "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+          "notes": "Never exposed by Fast Pair or GATT on M2231E1."
+        },
+        {
+          "id": "active_a2dp_codec_read",
+          "access_mode": "READABLE",
+          "telemetry_source": "AUDIO_MANAGER_HEADSET",
+          "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+          "notes": "Verified SBC-only on physical headset (optional codecs support=0)."
+        },
+        {
+          "id": "native_touch_remapping",
+          "access_mode": "UNKNOWN",
+          "telemetry_source": "UNKNOWN",
+          "evidence_file": "research_archive/gatt_dump.txt",
+          "notes": "No official GATT write specification; writes blocked by SafetyGate."
+        },
+        {
+          "id": "vendor_ota_update",
+          "access_mode": "UNSUPPORTED",
+          "telemetry_source": "UNKNOWN",
+          "evidence_file": "docs/FIRMWARE_COMPATIBILITY.md",
+          "notes": "Read-only version check and offline binary triage only; flashing prohibited."
+        }
+      ]
+    },
+    {
+      "pack_id": "bose_nc_700",
+      "model_id": "0xCD8256",
+      "display_name": "Bose Noise Cancelling Headphones 700",
+      "capabilities": [
+        {
+          "id": "passive_fast_pair_battery",
+          "access_mode": "READABLE",
+          "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+          "evidence_file": "android/HorusAudioCompanion/app/src/main/assets/earbuds_catalog.json",
+          "notes": "Documented Fast Pair Model ID 0xCD8256 reference entry."
+        },
+        {
+          "id": "charge_cycle_count",
+          "access_mode": "UNKNOWN",
+          "telemetry_source": "UNKNOWN",
+          "evidence_file": "docs/DEVICE_MATRIX.md",
+          "notes": "Not verified on physical hardware."
+        },
+        {
+          "id": "vendor_ota_update",
+          "access_mode": "UNSUPPORTED",
+          "telemetry_source": "UNKNOWN",
+          "evidence_file": "docs/FIRMWARE_COMPATIBILITY.md",
+          "notes": "Firmware flashing is forbidden in HORUS."
+        }
+      ]
+    }
+  ]
+}

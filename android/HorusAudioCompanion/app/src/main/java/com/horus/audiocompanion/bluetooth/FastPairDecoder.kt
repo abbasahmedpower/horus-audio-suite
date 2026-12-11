@@ -22,6 +22,8 @@ data class FastPairPayload(
     val status: FastPairParseStatus,
     val errorReason: String? = null,
     val modelIdHex: String? = null,
+    val showBatteryUi: Boolean? = null,
+    val lidEvent: LidEventState = LidEventState.UNKNOWN,
     val left: BatterySlot? = null,
     val right: BatterySlot? = null,
     val caseSlot: BatterySlot? = null,
@@ -58,6 +60,7 @@ object FastPairDecoder {
         var right: BatterySlot? = null
         var caseSlot: BatterySlot? = null
         var foundBatteryTlv = false
+        var showBatteryUi: Boolean? = null
 
         var idx = 1
         while (idx < data.size) {
@@ -87,6 +90,7 @@ object FastPairDecoder {
                     )
                 }
                 foundBatteryTlv = true
+                showBatteryUi = ftype == 0x3
                 if (slice.isNotEmpty()) left = decodeBatteryByte(slice[0].toInt())
                 if (slice.size >= 2) right = decodeBatteryByte(slice[1].toInt())
                 if (slice.size >= 3) caseSlot = decodeBatteryByte(slice[2].toInt())
@@ -99,10 +103,17 @@ object FastPairDecoder {
             !anyKnown -> FastPairParseStatus.UNKNOWN_VALUE
             else -> FastPairParseStatus.SUCCESS
         }
+        val lidEvent = when {
+            status != FastPairParseStatus.SUCCESS || showBatteryUi == null -> LidEventState.UNKNOWN
+            showBatteryUi -> LidEventState.OPEN_VERIFIED
+            else -> LidEventState.CLOSED_OR_SILENT
+        }
         return FastPairPayload(
             rawHex = hex,
             mode = "Not-Discoverable (LTV)",
             status = status,
+            showBatteryUi = showBatteryUi,
+            lidEvent = lidEvent,
             left = left,
             right = right,
             caseSlot = caseSlot,

@@ -8,11 +8,13 @@
 //! - Mandatory hard peak ceiling at `-0.3 dBFS` (configurable down to `-12.0 dBFS`, never above `-0.3 dBFS`).
 //! - Lock-free control-to-audio parameter snapshot updates via `AtomicU32` / `AtomicBool` in `HorusAtomicDspBridge`.
 
+pub mod anc;
 pub mod biquad;
 pub mod error;
 pub mod gain;
 pub mod iptv;
 pub mod limiter;
+pub mod policy_truth_catalog;
 pub mod state;
 
 use core::cell::UnsafeCell;
@@ -146,7 +148,7 @@ impl HorusDspEngine {
         &mut self,
         interleaved: &mut [f32],
     ) -> Result<ProcessTelemetry, DspError> {
-        if interleaved.len() % self.channels != 0 {
+        if !interleaved.len().is_multiple_of(self.channels) {
             self.state = EngineState::Failed {
                 reason: EngineFaultReason::ChannelMismatch,
             };
@@ -349,8 +351,8 @@ impl HorusAtomicDspBridge {
         if self.eq_dirty.swap(false, Ordering::AcqRel) {
             let count = (self.eq_band_count.load(Ordering::Acquire) as usize).min(MAX_BANDS);
             let mut stack_bands = [0.0_f32; MAX_BANDS];
-            for i in 0..count {
-                stack_bands[i] = f32::from_bits(self.eq_band_bits[i].load(Ordering::Acquire));
+            for (i, band) in stack_bands.iter_mut().enumerate().take(count) {
+                *band = f32::from_bits(self.eq_band_bits[i].load(Ordering::Acquire));
             }
             let _ = engine.set_eq_bands_db(&stack_bands[..count]);
         }
@@ -380,6 +382,9 @@ pub extern "C" fn horus_dsp_bridge_create(
     }
 }
 
+/// # Safety
+/// `handle` must be null or a valid pointer previously returned by `horus_dsp_bridge_create`
+/// and must not be destroyed more than once.
 #[no_mangle]
 pub unsafe extern "C" fn horus_dsp_bridge_destroy(handle: *mut HorusAtomicDspBridge) {
     if !handle.is_null() {
@@ -387,6 +392,8 @@ pub unsafe extern "C" fn horus_dsp_bridge_destroy(handle: *mut HorusAtomicDspBri
     }
 }
 
+/// # Safety
+/// `handle` must be null or a valid pointer previously returned by `horus_dsp_bridge_create`.
 #[no_mangle]
 pub unsafe extern "C" fn horus_dsp_bridge_set_params(
     handle: *const HorusAtomicDspBridge,
@@ -399,6 +406,9 @@ pub unsafe extern "C" fn horus_dsp_bridge_set_params(
     }
 }
 
+/// # Safety
+/// `handle` must be a valid pointer from `horus_dsp_bridge_create`, `data` must point to at least
+/// `len` writable `f32` samples when non-null, and `out_telemetry` must be null or valid for writes.
 #[no_mangle]
 pub unsafe extern "C" fn horus_dsp_bridge_process_f32(
     handle: *const HorusAtomicDspBridge,

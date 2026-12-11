@@ -19,3 +19,4 @@
 - [STEP 9] PENDING — Device health, battery provenance & BLE decoders
 - [STEP 10] PENDING — Spatial, mic noise suppression & experimental transparency
 - [STEP 11] PENDING — Module cleanup, `scripts/verify.sh`, R8 release & final report
+- [Phase 0] DONE — Baseline captured on real Xiaomi Redmi Note 13 Pro (`qwwkus4tca9xvwj7`, Android 16 / HyperOS `OS3.0.308.0.WNFMIXM`): Rust `36/36` PASS (`fmt` 0), Python `58/59` PASS (1 known bug in `package_release.py` missing `dist` exclude), Android `lintDebug=0` / `assembleDebug=PASS` installed on phone / `153/154` JVM tests; AudioFlinger session-0 OEM effects (`MiSound` + `Dolby DAP`) captured in `docs/evidence/device_baseline.md`.

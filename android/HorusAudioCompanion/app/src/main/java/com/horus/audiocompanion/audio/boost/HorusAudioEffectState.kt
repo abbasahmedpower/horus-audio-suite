@@ -12,11 +12,28 @@ interface HorusEffectHandle {
     fun release(): AudioEffectStatus
 }
 
+enum class SessionDiscoverySource {
+    BROADCAST_OPEN_EFFECT_SESSION,
+    SHIZUKU_DUMPSYS_AUDIO,
+    EXPERIMENTAL_SESSION_ZERO,
+    EXPERIMENTAL_PLAYBACK_CAPTURE,
+    MEDIA_NOTIFICATION_ONLY,
+}
+
 fun interface HorusAudioEffectFactory {
     fun createForSession(
         sessionId: AudioSessionId,
         onControlLost: (AudioSessionId) -> Unit,
     ): Result<HorusEffectHandle>
+
+    /**
+     * Explicitly opt-in Session-0 creation, callable ONLY after [TruthProbeEvaluator]
+     * verifies a real measured digital delta on the active `(device, outputRoute)`.
+     */
+    fun createVerifiedGlobalSessionZero(
+        onControlLost: (AudioSessionId) -> Unit,
+    ): Result<HorusEffectHandle> =
+        Result.failure(UnsupportedOperationException("Global Session-0 backend not provided by factory"))
 }
 
 data class ManagedSessionEntry(
@@ -28,6 +45,8 @@ data class ManagedSessionEntry(
     val appliedGainDb: Float,
     val reason: String,
     val updatedAtMs: Long,
+    val discoverySource: SessionDiscoverySource = SessionDiscoverySource.BROADCAST_OPEN_EFFECT_SESSION,
+    val measuredDeltaDb: Float? = null,
 )
 
 data class BoostEngineUiState(
@@ -40,4 +59,7 @@ data class BoostEngineUiState(
     val activeStatus: AudioEffectStatus = AudioEffectStatus.DISABLED,
     val capability: AudioEffectCapability = AudioEffectCapability.HORUS_OWNED_SESSION_SUPPORTED,
     val activeSessions: List<ManagedSessionEntry> = emptyList(),
+    val globalMixEnabled: Boolean = false,
+    val globalMixVerifiedDeltaDb: Float? = null,
+    val globalMixReason: String = "Disabled (opt-in only after per-route measured Truth Probe)",
 )

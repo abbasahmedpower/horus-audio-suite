@@ -4,35 +4,95 @@
   "capabilities": {
     "passive_fast_pair_battery": {
       "state": "SUPPORTED",
+      "access_mode": "READABLE",
       "evidence": {
         "evidence_source": "Live BLE 0xFE2C advertisement capture (sanitized_traffic_log.txt)",
+        "evidence_file": "tests/fixtures/sanitized_traffic_log.txt",
+        "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
         "test_result": "passed",
         "confidence": "High",
         "platform_limitations": ["Case battery often reports 0x7F (unavailable) when lid is closed or buds are out"]
       }
     },
+    "gatt_battery_service_0x180f": {
+      "state": "UNSUPPORTED",
+      "access_mode": "UNSUPPORTED",
+      "evidence": {
+        "evidence_source": "Live GATT table dump shows GAP (0x1800), GATT (0x1801), and Fast Pair (0xFE2C) only — no 0x180F BAS",
+        "evidence_file": "research_archive/gatt_dump.txt",
+        "telemetry_source": "GATT_STANDARD_BAS",
+        "test_result": "verified_absent",
+        "confidence": "High",
+        "platform_limitations": ["Battery is not exposed over standard GATT 0x180F on Redmi Buds 4 Lite"]
+      }
+    },
+    "gatt_device_info_0x180a": {
+      "state": "UNSUPPORTED",
+      "access_mode": "UNSUPPORTED",
+      "evidence": {
+        "evidence_source": "Live GATT table dump does not expose 0x180A Device Information Service (0x2A26 firmware rev absent)",
+        "evidence_file": "research_archive/gatt_dump.txt",
+        "telemetry_source": "GATT_STANDARD_DIS",
+        "test_result": "verified_absent",
+        "confidence": "High",
+        "platform_limitations": ["Installed firmware version is not exposed via standard GATT DIS"]
+      }
+    },
     "case_battery_telemetry": {
       "state": "EXPERIMENTAL",
+      "access_mode": "READABLE",
       "evidence": {
-        "evidence_source": "Live BLE 0xFE2C capture shows 0x7F when unavailable",
+        "evidence_source": "Live BLE 0xFE2C capture shows 0x7F when unavailable; dumpsys shows untethered_case_battery=-1",
+        "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+        "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
         "test_result": "conditional",
         "confidence": "Medium",
-        "platform_limitations": ["Reported only when case broadcasts non-0x7F byte"]
+        "platform_limitations": ["Reported only when case broadcasts non-0x7F byte; never fabricated as 0%"]
+      }
+    },
+    "charge_cycle_count": {
+      "state": "UNSUPPORTED",
+      "access_mode": "UNSUPPORTED",
+      "evidence": {
+        "evidence_source": "Not exposed by Fast Pair 0xFE2C or GATT services on M2231E1",
+        "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+        "telemetry_source": "UNKNOWN",
+        "test_result": "verified_absent",
+        "confidence": "High",
+        "platform_limitations": ["UI must display 'Not exposed by this device'"]
+      }
+    },
+    "active_a2dp_codec_read": {
+      "state": "SUPPORTED",
+      "access_mode": "READABLE",
+      "evidence": {
+        "evidence_source": "Android dumpsys bluetooth_manager confirms A2DP 1.3 SBC-only (optional codecs support=0)",
+        "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+        "telemetry_source": "AUDIO_MANAGER_HEADSET",
+        "test_result": "passed",
+        "confidence": "High",
+        "platform_limitations": ["Hardware supports SBC only; AAC/LDAC/aptX/LC3 cannot be forced"]
       }
     },
     "app_local_pcm_dsp": {
       "state": "SUPPORTED",
+      "access_mode": "READABLE",
       "evidence": {
         "evidence_source": "SoftwarePcmProcessor + AudioTrack unit tests",
+        "evidence_file": "docs/reports/MAXBOOST_VERIFICATION.md",
+        "telemetry_source": "AUDIO_MANAGER_HEADSET",
         "test_result": "passed",
         "confidence": "High",
-        "platform_limitations": ["Android non-root: applies to HORUS AudioTrack PCM only, not third-party apps"]
+        "platform_limitations": ["Android non-root: applies to HORUS AudioTrack PCM and verified external sessions"]
       }
     },
     "host_touch_mediasession": {
       "state": "SUPPORTED",
+      "access_mode": "READABLE",
       "evidence": {
         "evidence_source": "Standard AVRCP/MediaSession events",
+        "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+        "telemetry_source": "AUDIO_MANAGER_HEADSET",
         "test_result": "implemented",
         "confidence": "Medium",
         "platform_limitations": ["AVRCP does not distinguish Left vs Right earbud touch"]
@@ -40,8 +100,11 @@
     },
     "native_touch_remapping": {
       "state": "UNKNOWN",
+      "access_mode": "UNKNOWN",
       "evidence": {
         "evidence_source": "No verified official Xiaomi GATT write specification",
+        "evidence_file": "research_archive/gatt_dump.txt",
+        "telemetry_source": "UNKNOWN",
         "test_result": "not_run",
         "confidence": "None",
         "platform_limitations": ["Read-only policy blocks undocumented GATT writes"]
@@ -49,8 +112,11 @@
     },
     "native_multipoint": {
       "state": "NOT_TESTED",
+      "access_mode": "UNKNOWN",
       "evidence": {
         "evidence_source": "Host-side multipoint orchestrator only; hardware dual-A2DP unverified",
+        "evidence_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+        "telemetry_source": "UNKNOWN",
         "test_result": "not_run",
         "confidence": "None",
         "platform_limitations": ["Host-side switching != native earbud multipoint"]
@@ -58,11 +124,14 @@
     },
     "vendor_ota_update": {
       "state": "UNSUPPORTED",
+      "access_mode": "UNSUPPORTED",
       "evidence": {
         "evidence_source": "No verified official public firmware binary or recovery path",
+        "evidence_file": "docs/FIRMWARE_COMPATIBILITY.md",
+        "telemetry_source": "UNKNOWN",
         "test_result": "blocked_by_safety_policy",
         "confidence": "High",
-        "platform_limitations": ["Virtual Firmware Lab only; physical flashing prohibited"]
+        "platform_limitations": ["Read-only version lookup & offline binary triage only; physical flashing prohibited"]
       }
     }
   }

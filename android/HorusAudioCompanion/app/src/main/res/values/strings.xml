@@ -182,4 +182,179 @@
     <string name="cat_audiobooks">Books</string>
     <string name="cat_recordings">Recordings</string>
     <string name="library_scan_error_title">Library Scan Error</string>
+
+    <!-- Frozen 4-Tab Navigation & Design System -->
+    <string name="nav_boost">Boost</string>
+    <string name="nav_earbuds">Earbuds</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_lab_settings">Lab &amp; Settings</string>
+    <string name="switch_state_on">On</string>
+    <string name="switch_state_off">Off</string>
+
+    <!-- Boost Hero Screen -->
+    <string name="boost_hero_title">HORUS MaxBoost</string>
+    <string name="boost_hero_subtitle">Measured gain control with -1.0 dBTP true-peak protection</string>
+    <string name="boost_master_toggle_cd">Toggle Master Volume Boost</string>
+    <string name="boost_slider_cd">Boost intensity slider</string>
+    <string name="boost_external_apps_title">External Apps (%1$d)</string>
+    <string name="boost_external_apps_empty">No external audio app detected yet. Play audio in another app or open Media inside HORUS.</string>
+    <string name="boost_eq_section_title">Sound Profiles &amp; 10-Band EQ</string>
+    <string name="boost_eq_expand">Open EQ Studio</string>
+    <string name="boost_eq_collapse">Hide EQ Studio</string>
+    <string name="gauge_title">Gain &amp; Headroom Gauge</string>
+    <string name="gauge_requested_fmt">Requested: +%1$.1f dB</string>
+    <string name="gauge_applied_fmt">Applied: %1$+.1f dB</string>
+    <string name="gauge_limiter_fmt">Limiter (%1$.1f dBTP): -%2$.2f dB GR</string>
+    <string name="gauge_session_fmt">Bound AudioSession #%1$d</string>
+    <string name="gauge_unit_db">dB</string>
+
+    <!-- Earbuds Hub (Clear Hierarchy, No Nested TabRow) -->
+    <string name="earbuds_details_section">Device Tools &amp; Telemetry</string>
+    <string name="earbuds_tool_monitor">Signal Monitor</string>
+    <string name="earbuds_tool_monitor_desc">Live RSSI telemetry &amp; background service controls</string>
+    <string name="earbuds_tool_ble_scan">BLE Scanner</string>
+    <string name="earbuds_tool_ble_scan_desc">Passive read-only Fast Pair &amp; device discovery</string>
+    <string name="earbuds_tool_multipoint">Multipoint Link</string>
+    <string name="earbuds_tool_multipoint_desc">Observed Bluetooth route &amp; call priority</string>
+    <string name="action_back">Back</string>
+
+    <!-- Library Hub & Mini-Player -->
+    <string name="library_seg_music">Music</string>
+    <string name="library_seg_video">Video</string>
+    <string name="library_seg_live">Live</string>
+    <string name="mini_player_idle">No track playing — tap Library to play</string>
+    <string name="mini_player_open_cd">Open Library Player</string>
+    <string name="mini_player_boost_badge">Boost +%1$.1f dB</string>
+
+    <!-- Lab & Settings Hub -->
+    <string name="lab_seg_diagnostics">Audio Lab</string>
+    <string name="lab_seg_settings">Settings</string>
+    <string name="lab_seg_about">About</string>
+    <string name="diag_device_title">Device &amp; Audio Diagnostics</string>
+    <string name="diag_backends_title">Effect Backends &amp; Per-Device Truth Probe</string>
+    <string name="diag_truth_probe_not_run">Truth Probe not run for this device and route yet. Run to measure real Visualizer RMS delta before enabling Session-0.</string>
+    <string name="diag_run_truth_probe">Run Per-Device Truth Probe (Measured RMS)</string>
+    <string name="diag_session_zero_title">Opt-In Session-0 Global Mix</string>
+    <string name="diag_session_zero_verified">Verified measured delta on active route (max +12 dB)</string>
+    <string name="diag_session_zero_locked">Locked until Truth Probe measures at least +1.5 dB on active route</string>
+    <string name="diag_per_app_title">Per-App External Boost Truth (%1$d)</string>
+    <string name="diag_optional_tiers_title">Optional External Tiers (Opt-In Only)</string>
+    <string name="diag_shizuku_title">Shizuku Session Discovery (Non-Root)</string>
+    <string name="diag_shizuku_poll">Poll Active Sessions via Shizuku</string>
+    <string name="diag_capture_title">Experimental AudioPlaybackCapture (API 29+)</string>
+    <string name="diag_oem_battery_btn">Open OEM Background / Battery Settings</string>
+    <string name="diag_poc_title">Global Session-0 Boost POC</string>
+    <string name="diag_poc_tone">POC (Tone)</string>
+    <string name="diag_poc_third_party">POC (3rd-Party)</string>
+    <string name="diag_grant_mic">Grant RECORD_AUDIO for Visualizer RMS check</string>
+    <string name="diag_refresh_log">Refresh Log</string>
+
+    <!-- Standard Screen States -->
+    <string name="state_loading_title">Loading…</string>
+    <string name="state_loading_desc">Reading device state and audio telemetry.</string>
+    <string name="state_empty_title">Nothing here yet</string>
+    <string name="state_error_title">Something went wrong</string>
+    <string name="state_offline_title">You are offline</string>
+    <string name="state_offline_desc">Connect to the internet to load IPTV playlists or live streams.</string>
+    <string name="state_permission_title">Permission required</string>
+    <string name="action_retry">Retry</string>
+
+    <!-- Glance Home Widget -->
+    <string name="widget_no_observation">No observation yet</string>
+    <string name="widget_case_unavailable">Case: Unavailable</string>
+    <string name="widget_case_pct">Case: %1$d%%</string>
+    <string name="widget_boost_on">Boost ON (+%1$.1f dB)</string>
+    <string name="widget_boost_off">Boost OFF</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_status_perm">Permission required in app</string>
+    <string name="widget_status_bt_off">Bluetooth is turned off</string>
+    <string name="widget_status_throttled">Scan throttled; try again shortly</string>
+    <string name="widget_status_unavailable">BLE scanner unavailable</string>
+    <string name="widget_status_refreshed">Refreshed with live data</string>
+    <string name="widget_status_no_broadcast">No new Fast Pair broadcast</string>
+
+    <!-- IPTV & Video Split Screens -->
+    <string name="iptv_title">Live IPTV &amp; Xtream</string>
+    <string name="iptv_search_hint">Search channels (Arabic / English)</string>
+    <string name="iptv_add_m3u">Import M3U</string>
+    <string name="iptv_add_xtream">Xtream Login</string>
+    <string name="iptv_empty_title">No IPTV playlists added</string>
+    <string name="iptv_empty_desc">Import an M3U/M3U8 playlist or sign in with Xtream Codes to stream live channels through HORUS DSP.</string>
+    <string name="video_locked_hint">Screen Locked</string>
+    <string name="video_unlock_cd">Unlock screen</string>
+    <string name="video_lock_cd">Lock screen</string>
+    <string name="video_aspect_cd">Cycle aspect ratio</string>
+    <string name="video_subtitles_cd">Subtitles</string>
+    <string name="video_audio_track_cd">Audio track</string>
+    <string name="video_speed_cd">Playback speed</string>
+    <string name="video_iptv_drawer_cd">IPTV channels</string>
+    <string name="video_boost_drawer_cd">HORUS Audio Studio</string>
+
+    <!-- Library Diagnostics, Partial Access & 4 Distinct Empty States -->
+    <string name="library_diag_title">Library &amp; MediaStore Diagnostics</string>
+    <string name="library_diag_audio_perm">Audio Permission</string>
+    <string name="library_diag_video_perm">Video / Visual Permission</string>
+    <string name="library_diag_rows">MediaStore Rows (Audio / Video)</string>
+    <string name="library_diag_last_scan">Last Audio Scan</string>
+    <string name="library_diag_observers">ContentObserver Events (Audio / Video)</string>
+    <string name="library_diag_query">Query &amp; Filtered Count</string>
+    <string name="library_diag_toggle">Library Diagnostics</string>
+    <string name="library_partial_access_title">Partial Media Access Active (Android 14+)</string>
+    <string name="library_partial_access_desc">Only user-selected visual media is visible to HORUS. Grant full access in Android Settings to browse and search your entire media library.</string>
+    <string name="library_grant_full_access">Grant Full Access</string>
+    <string name="library_empty_no_perm_title">Audio Permission Needed</string>
+    <string name="library_empty_no_perm_desc">Allow access to device audio files so HORUS can scan and search your local music library (no online catalog).</string>
+    <string name="library_empty_library_title">Your Device Audio Library Is Empty</string>
+    <string name="library_empty_library_desc">MediaStore returned 0 audio files. Add local audio files or tap Add Local Music to pick files manually.</string>
+    <string name="library_empty_no_results_title">No Matching Songs</string>
+    <string name="library_empty_no_results_desc">No tracks match \"%1$s\" in your local library (%2$d tracks indexed).</string>
+    <string name="library_tab_songs">Songs</string>
+    <string name="library_tab_albums">Albums</string>
+    <string name="library_tab_artists">Artists</string>
+    <string name="library_tab_folders">Folders</string>
+    <string name="library_tab_recent">Recently Added</string>
+    <string name="library_tab_playlists">Playlists</string>
+    <string name="sort_recently_added">Recent</string>
+    <string name="library_filtering_indicator">Searching local library…</string>
+    <string name="not_exposed_by_device">Not exposed by this device</string>
+    <string name="source_tag_fmt">Source: %1$s</string>
+    <string name="mac_address_label">MAC</string>
+    <string name="active_codec_label">Active Codec</string>
+    <string name="charge_cycles_label">Charge Cycles</string>
+    <string name="confidence_score_fmt">Confidence: %1$d%%</string>
+    <string name="lid_open_verified_title">Case Lid Open (Verified Fast Pair 0xFE2C)</string>
+    <string name="earbuds_tool_firmware_caps">Capabilities &amp; Firmware Triage</string>
+    <string name="earbuds_tool_firmware_caps_desc">Read-only capability registry, active codec, vendor update lookup, and offline binary triage</string>
+    <string name="earbuds_tool_device_profile">Per-Device Audio Profile</string>
+    <string name="earbuds_tool_device_profile_desc">Save EQ, preamp, boost cap, and advisory codec preference for this headset</string>
+    <string name="codec_card_title">Bluetooth A2DP Codec (Read-Only OS API)</string>
+    <string name="codec_refresh_action">Refresh Codec</string>
+    <string name="capabilities_registry_title">Device Pack Capability Registry</string>
+    <string name="firmware_check_title">Firmware Version &amp; Offline Triage (Read-Only)</string>
+    <string name="firmware_check_action">Check Vendor Update</string>
+    <string name="firmware_pick_binary_action">Analyze Offline Firmware File</string>
+    <string name="firmware_no_write_notice">Read-only by policy: HORUS never flashes firmware or sends undocumented GATT writes.</string>
+    <string name="device_profile_title">Saved Profile for %1$s</string>
+    <string name="device_profile_preamp_fmt">Preamp: %1$.1f dB</string>
+    <string name="device_profile_boost_cap_fmt">Boost Cap: %1$.0f dB</string>
+    <string name="device_profile_codec_pref_title">Codec Preference (Advisory Only — OS Decides)</string>
+    <string name="device_profile_save_action">Save Device Profile</string>
+    <string name="device_profile_saved_banner">Profile saved for this device.</string>
+    <string name="anc_lab_title">Virtual ANC Physics &amp; Latency Lab (Experimental)</string>
+    <string name="anc_lab_physics_notice">Broadband feedforward ANC requires measured loop delay &lt;= 1.5 ms. Bluetooth A2DP (~100–300 ms) is infeasible. Anti-noise stays disabled while UNMEASURED.</string>
+    <string name="anc_engines_header">Separated Audio Engines (Never Mislabeled as ANC)</string>
+    <string name="anc_run_latency_lab">Measure Route Latency</string>
+    <string name="anc_run_dual_mic_probe">Probe Dual Mic</string>
+    <string name="anc_dual_mic_status_label">Dual-Mic Acquisition</string>
+    <string name="anc_latency_unmeasured_notice">UNMEASURED — No loopback impulse measurement saved for this device yet. Anti-noise generation is disabled.</string>
+    <string name="anc_latency_saved_header">Measured Route Latencies (%1$d)</string>
+    <string name="anc_acceptance_label">Acoustic Acceptance</string>
+    <string name="noise_ctrl_title">Noise &amp; Passthrough Control</string>
+    <string name="noise_ctrl_normal">Normal</string>
+    <string name="noise_ctrl_hw_anc">Hardware ANC</string>
+    <string name="noise_ctrl_passthrough">Ambient Passthrough</string>
+    <string name="noise_ctrl_passthrough_on">Passthrough (ON)</string>
+    <string name="noise_ctrl_hw_anc_unsupported">Hardware ANC is not exposed by this headset. Host noise reduction and call ENC are NOT in-ear ANC.</string>
+    <string name="noise_ctrl_hw_anc_supported">Native hardware ANC is verified on this headset.</string>
+    <string name="noise_ctrl_default_honest">Normal mode active — Hardware ANC not exposed; Ambient Passthrough (NOT ANC) uses phone mic when enabled.</string>
 </resources>

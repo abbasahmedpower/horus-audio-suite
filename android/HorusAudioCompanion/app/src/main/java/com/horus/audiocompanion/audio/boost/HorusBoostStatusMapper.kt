@@ -97,4 +97,95 @@ object HorusBoostStatusMapper {
             secondaryDetail = "جاهز لمشغّل حورس — لا يُطبَّق على التطبيقات الخارجية بدون جلسة مدعومة",
         )
     }
+
+    /**
+     * Maps a per-app external session entry into the strict 5-state [PerAppExternalBoostUiModel]:
+     * NOT_ANNOUNCED / PENDING / APPLIED(+dB measured) / REFUSED(reason) / UNSUPPORTED(reason).
+     * Never emits bare "UNSUPPORTED".
+     */
+    fun mapPerAppStatus(
+        packageName: String,
+        audioSessionId: Int?,
+        announced: Boolean,
+        pending: Boolean,
+        effectStatus: AudioEffectStatus?,
+        configuredGainDb: Float,
+        measuredDeltaDb: Float?,
+        discoverySource: SessionDiscoverySource,
+        rawReason: String,
+        updatedAtMs: Long = System.currentTimeMillis(),
+    ): PerAppExternalBoostUiModel {
+        val cleanReason = rawReason.trim().takeIf { it.isNotEmpty() && it != "UNSUPPORTED" }
+        if (!announced) {
+            return PerAppExternalBoostUiModel(
+                packageName = packageName,
+                audioSessionId = null,
+                outcome = PerAppBoostOutcome.NOT_ANNOUNCED,
+                configuredGainDb = 0.0f,
+                measuredDeltaDb = null,
+                discoverySource = SessionDiscoverySource.MEDIA_NOTIFICATION_ONLY,
+                reason = cleanReason
+                    ?: "Playback detected, but app did not announce ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION",
+                updatedAtMs = updatedAtMs,
+            )
+        }
+        if (pending) {
+            return PerAppExternalBoostUiModel(
+                packageName = packageName,
+                audioSessionId = audioSessionId,
+                outcome = PerAppBoostOutcome.PENDING,
+                configuredGainDb = 0.0f,
+                measuredDeltaDb = null,
+                discoverySource = discoverySource,
+                reason = cleanReason ?: "Creating and verifying AudioEffect on session $audioSessionId",
+                updatedAtMs = updatedAtMs,
+            )
+        }
+        return when (effectStatus) {
+            AudioEffectStatus.ENABLED -> PerAppExternalBoostUiModel(
+                packageName = packageName,
+                audioSessionId = audioSessionId,
+                outcome = PerAppBoostOutcome.APPLIED,
+                configuredGainDb = configuredGainDb,
+                measuredDeltaDb = measuredDeltaDb,
+                discoverySource = discoverySource,
+                reason = cleanReason ?: "Effect enabled via ${discoverySource.name}",
+                updatedAtMs = updatedAtMs,
+            )
+            AudioEffectStatus.CONTROL_NOT_GRANTED,
+            AudioEffectStatus.CREATION_FAILED,
+            AudioEffectStatus.UPDATE_FAILED,
+            AudioEffectStatus.SESSION_INVALID,
+            -> PerAppExternalBoostUiModel(
+                packageName = packageName,
+                audioSessionId = audioSessionId,
+                outcome = PerAppBoostOutcome.REFUSED,
+                configuredGainDb = 0.0f,
+                measuredDeltaDb = null,
+                discoverySource = discoverySource,
+                reason = cleanReason ?: "OEM Audio HAL refused or revoked effect control ($effectStatus)",
+                updatedAtMs = updatedAtMs,
+            )
+            AudioEffectStatus.UNSUPPORTED -> PerAppExternalBoostUiModel(
+                packageName = packageName,
+                audioSessionId = audioSessionId,
+                outcome = PerAppBoostOutcome.UNSUPPORTED,
+                configuredGainDb = 0.0f,
+                measuredDeltaDb = null,
+                discoverySource = discoverySource,
+                reason = cleanReason ?: "AudioEffect backend unavailable for this session on current ROM/route",
+                updatedAtMs = updatedAtMs,
+            )
+            else -> PerAppExternalBoostUiModel(
+                packageName = packageName,
+                audioSessionId = audioSessionId,
+                outcome = PerAppBoostOutcome.PENDING,
+                configuredGainDb = 0.0f,
+                measuredDeltaDb = null,
+                discoverySource = discoverySource,
+                reason = cleanReason ?: "Attached in standby (+0.0 dB)",
+                updatedAtMs = updatedAtMs,
+            )
+        }
+    }
 }

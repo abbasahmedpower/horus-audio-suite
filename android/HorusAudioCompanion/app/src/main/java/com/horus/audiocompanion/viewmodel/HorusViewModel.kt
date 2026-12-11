@@ -1,16 +1,26 @@
 package com.horus.audiocompanion.viewmodel
 
+import android.content.Context
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.horus.audiocompanion.audio.anc.DualMicCaptureSessionSnapshot
+import com.horus.audiocompanion.audio.anc.DualMicrophoneAcquisition
+import com.horus.audiocompanion.audio.anc.HorusLatencyLabMeasurer
+import com.horus.audiocompanion.audio.anc.LatencyLabRecord
 import com.horus.audiocompanion.audio.guards.GuardId
 import com.horus.audiocompanion.audio.guards.GuardStatus
 import com.horus.audiocompanion.audio.guards.HorusGuardsRegistry
+import com.horus.audiocompanion.bluetooth.ActiveBluetoothCodecSnapshot
 import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
 import com.horus.audiocompanion.bluetooth.BleDeviceTelemetry
 import com.horus.audiocompanion.bluetooth.BleScannerManager
+import com.horus.audiocompanion.bluetooth.BluetoothCodecInspector
+import com.horus.audiocompanion.bluetooth.PerDeviceAudioProfile
+import com.horus.audiocompanion.bluetooth.TelemetrySource
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
 import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import com.horus.audiocompanion.data.HorusPreferencesRepository
@@ -25,6 +35,7 @@ import com.horus.audiocompanion.engine.RssiSample
 import com.horus.audiocompanion.engine.RssiTrendAnalysis
 import com.horus.audiocompanion.engine.TrendPredictor
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,6 +43,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @Immutable
@@ -53,12 +65,47 @@ data class HorusDashboardUiState(
 
 @HiltViewModel
 class HorusViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val savedStateHandle: SavedStateHandle,
     private val scanner: BleScannerManager,
     private val prefs: HorusPreferencesRepository,
     private val authoritativeRepo: AuthoritativeDeviceRepository,
     val guardsRegistry: HorusGuardsRegistry,
 ) : ViewModel() {
+    private val codecInspector = BluetoothCodecInspector(appContext)
+    private val latencyLabMeasurer = HorusLatencyLabMeasurer(appContext)
+    private val dualMicAcquisition = DualMicrophoneAcquisition(appContext)
+
+    private val _dualMicSnapshot = MutableStateFlow<DualMicCaptureSessionSnapshot?>(null)
+    val dualMicSnapshot: StateFlow<DualMicCaptureSessionSnapshot?> = _dualMicSnapshot
+
+    private val _ancLabBusy = MutableStateFlow(false)
+    val ancLabBusy: StateFlow<Boolean> = _ancLabBusy
+
+    val latencyLabRecords: StateFlow<Map<String, LatencyLabRecord>> = prefs.latencyLabRecords.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyMap(),
+    )
+    private val _activeCodec = MutableStateFlow(
+        ActiveBluetoothCodecSnapshot(
+            activeCodecName = null,
+            sampleRateHz = null,
+            bitsPerSample = null,
+            channelMode = null,
+            selectableCodecs = emptyList(),
+            source = TelemetrySource.UNKNOWN,
+            activeAudioRouteName = null,
+            limitationNote = "Tap Refresh to inspect active Android A2DP codec.",
+        ),
+    )
+    val activeCodec: StateFlow<ActiveBluetoothCodecSnapshot> = _activeCodec
+    val perDeviceProfiles: StateFlow<Map<String, PerDeviceAudioProfile>> = prefs.perDeviceProfiles.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyMap(),
+    )
+
     val authoritativeSnapshot: StateFlow<AuthoritativeBatterySnapshot> = authoritativeRepo.snapshot
     val guardStatuses: StateFlow<List<GuardStatus>> = guardsRegistry.allStatuses.stateIn(
         scope = viewModelScope,
@@ -77,6 +124,42 @@ class HorusViewModel @Inject constructor(
             return
         }
         scanner.startScan(timeoutMs = 8_000L)
+        refreshActiveCodec()
+    }
+
+    fun refreshActiveCodec() {
+        codecInspector.inspectAsync { snapshot ->
+            _activeCodec.value = snapshot
+        }
+    }
+
+    fun savePerDeviceProfile(profile: PerDeviceAudioProfile) {
+        viewModelScope.launch { prefs.savePerDeviceProfile(profile) }
+    }
+
+    fun runLatencyLabMeasurement() {
+        if (_ancLabBusy.value) return
+        _ancLabBusy.value = true
+        viewModelScope.launch {
+            try {
+                val rec = withContext(Dispatchers.IO) { latencyLabMeasurer.measureActiveRouteLoopback() }
+                prefs.saveLatencyLabRecord(rec)
+            } finally {
+                _ancLabBusy.value = false
+            }
+        }
+    }
+
+    fun runDualMicProbe() {
+        if (_ancLabBusy.value) return
+        _ancLabBusy.value = true
+        viewModelScope.launch {
+            try {
+                _dualMicSnapshot.value = withContext(Dispatchers.IO) { dualMicAcquisition.probeSimultaneousCapture() }
+            } finally {
+                _ancLabBusy.value = false
+            }
+        }
     }
     companion object {
         private const val KEY_TAB = "selected_tab"
@@ -208,7 +291,10 @@ class HorusViewModel @Inject constructor(
     }
 
     fun onLifecycleStart(hasScanPerm: Boolean) {
-        if (hasScanPerm) scanner.startScan()
+        if (hasScanPerm) {
+            scanner.startScan()
+            refreshActiveCodec()
+        }
     }
 
     fun onLifecycleStop() {

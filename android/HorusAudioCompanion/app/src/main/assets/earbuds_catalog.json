@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026.12.09",
+  "catalog_version": "2026.12.10",
   "entries": [
     {
       "model_id": "M2231E1",
-      "fast_pair_model_id": null,
+      "fast_pair_model_id": "08c750",
       "vendor_id": "0x038F",
       "sdp_vendor_id": "0x02B0",
       "brand": "Xiaomi",
@@ -14,12 +14,18 @@
         "M2231E1"
       ],
       "artwork_key": "redmi_buds_4_lite",
+      "image_url": null,
+      "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
+      "image_attribution": "HORUS Audio Suite bundled vector artwork",
       "has_charging_case": true,
       "supports_fast_pair_battery_tlv": true,
       "supports_hardware_anc": false,
+      "supported_codecs": ["SBC"],
+      "published_firmware_version": null,
+      "firmware_source_url": "https://www.mi.com/global/product/redmi-buds-4-lite/specs",
       "source_url": "https://www.mi.com/global/product/redmi-buds-4-lite/specs",
-      "last_verified_date": "2026-12-09",
-      "notes": "Bluetooth SIG Xiaomi Company ID 0x038F; Bestechnic SDP VID 0x02B0 observed on local Redmi Buds 4 Lite hardware. Retail 24-bit Fast Pair Model ID is proprietary and not fabricated."
+      "last_verified_date": "2026-12-10",
+      "notes": "Verified on physical Redmi Note 13 Pro (Android 16 / HyperOS 3.0) via read-only dumpsys bluetooth_manager: Fast Pair Model ID 0x08C750 (FAST_PAIR_08c750), SDP VID 0x02B0 / PID 0x042C, SBC-only, case battery sentinel -1 (unavailable)."
     },
     {
       "model_id": "0xCD8256",
@@ -32,12 +38,18 @@
         "Bose NC 700 Headphones",
         "Bose NC 700"
       ],
-      "artwork_key": "generic_earbuds",
+      "artwork_key": "over_ear_headphones",
+      "image_url": null,
+      "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
+      "image_attribution": "HORUS Audio Suite bundled vector artwork",
       "has_charging_case": false,
       "supports_fast_pair_battery_tlv": true,
       "supports_hardware_anc": true,
+      "supported_codecs": ["SBC", "AAC"],
+      "published_firmware_version": "1.8.2",
+      "firmware_source_url": "https://www.bose.com/support",
       "source_url": "https://developers.google.com/nearby/fast-pair/specifications/configuration",
-      "last_verified_date": "2026-12-09",
+      "last_verified_date": "2026-12-10",
       "notes": "Publicly documented 24-bit Fast Pair Model ID 0xCD8256 reference entry; Bose Bluetooth SIG Company ID 0x009E."
     },
     {
@@ -51,11 +63,17 @@
         "Fast Pair Reference"
       ],
       "artwork_key": "generic_earbuds",
+      "image_url": null,
+      "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
+      "image_attribution": "HORUS Audio Suite bundled vector artwork",
       "has_charging_case": true,
       "supports_fast_pair_battery_tlv": true,
       "supports_hardware_anc": false,
+      "supported_codecs": ["SBC"],
+      "published_firmware_version": null,
+      "firmware_source_url": "https://developers.google.com/nearby/fast-pair/specification/advanced/cryptographic-test-cases",
       "source_url": "https://developers.google.com/nearby/fast-pair/specification/advanced/cryptographic-test-cases",
-      "last_verified_date": "2026-12-09",
+      "last_verified_date": "2026-12-10",
       "notes": "Google Fast Pair anti-spoofing test reference Model ID 0x00000A; Google Bluetooth SIG Company ID 0x00E0."
     }
   ]

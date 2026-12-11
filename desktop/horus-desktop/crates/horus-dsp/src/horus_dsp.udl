@@ -1,0 +1,71 @@
+// HORUS Single-Source-of-Truth UniFFI Interface Definition (Kotlin / Python / Swift)
+// Target crate: desktop/horus-desktop/crates/horus-dsp
+// Platform bindings stay thin; all policy, truth model, limiter math, and Fast Pair parsing live here.
+
+namespace horus_dsp {
+    f32 clamp_gain_db_for(f32 requested_db, BoostPolicyTier tier, AudioEffectBackend backend);
+    i32 db_to_millibels_for(f32 requested_db, BoostPolicyTier tier, AudioEffectBackend backend);
+    i32? required_warning_tier_db(f32 gain_db);
+    f32 intensity_to_target_gain_db(i32 percent, BoostPolicyTier tier);
+    BoostTruthState evaluate_boost_truth_state(
+        boolean boost_enabled,
+        boolean horus_pcm_active,
+        boolean effect_verified,
+        boolean external_session_detected,
+        boolean control_lost,
+        boolean failed
+    );
+    f32 ceiling_dbtp_to_linear(f32 ceiling_dbtp);
+    f32 apply_peak_ceiling(f32 sample, f32 ceiling_dbtp);
+    FastPairDecoded decode_fast_pair_bytes(bytes data);
+};
+
+enum BoostPolicyTier {
+    "DefaultSafe",
+    "Extended",
+    "Lab",
+};
+
+enum AudioEffectBackend {
+    "None",
+    "HorusPcmDsp",
+    "AndroidLoudnessEnhancer",
+    "AndroidDynamicsProcessing",
+    "ExperimentalSessionZero",
+    "ExperimentalPlaybackCapture",
+};
+
+enum BoostTruthState {
+    "IdleOff",
+    "ProcessingActive",
+    "PlaybackDetected",
+    "UnsupportedSession",
+    "EffectControlLost",
+    "Failed",
+};
+
+enum FastPairStatus {
+    "Success",
+    "TruncatedPacket",
+    "NoBatteryTlv",
+    "UnknownValue",
+    "InvalidLength",
+};
+
+enum LidEvent {
+    "Unknown",
+    "OpenVerified",
+    "ClosedOrSilent",
+};
+
+dictionary FastPairDecoded {
+    FastPairStatus status;
+    i32 left_percent;
+    i32 right_percent;
+    i32 case_percent;
+    boolean left_charging;
+    boolean right_charging;
+    boolean case_charging;
+    LidEvent lid_event;
+    u32 model_id_u32;
+};

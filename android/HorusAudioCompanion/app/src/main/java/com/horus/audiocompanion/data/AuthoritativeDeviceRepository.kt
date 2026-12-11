@@ -4,7 +4,9 @@ import android.content.Context
 import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
 import com.horus.audiocompanion.bluetooth.HorusConnectionState
 import com.horus.audiocompanion.bluetooth.IdentityConfidence
+import com.horus.audiocompanion.bluetooth.LidEventState
 import com.horus.audiocompanion.bluetooth.MonitoringStatus
+import com.horus.audiocompanion.bluetooth.TelemetrySource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +15,7 @@ data class AuthoritativeBatterySnapshot(
     val deviceAddress: String? = null,
     val deviceName: String = "No device selected",
     val modelNumber: String? = null,
+    val fastPairModelIdHex: String? = null,
     val identityConfidence: IdentityConfidence = IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE,
     val connectionState: HorusConnectionState = HorusConnectionState.DISCONNECTED,
     val monitoringStatus: MonitoringStatus = MonitoringStatus.MONITORING_STOPPED,
@@ -22,8 +25,10 @@ data class AuthoritativeBatterySnapshot(
     val rightCharging: Boolean = false,
     val casePercent: Int? = null,
     val caseCharging: Boolean = false,
+    val lidEvent: LidEventState = LidEventState.UNKNOWN,
     val freshness: BatteryFreshnessStatus = BatteryFreshnessStatus.UNAVAILABLE,
     val batterySource: String = "None",
+    val batteryTelemetrySource: TelemetrySource = TelemetrySource.UNKNOWN,
     val lastUpdatedEpochMs: Long? = null,
     val lastRefreshAttemptEpochMs: Long? = null,
     val lastRefreshStatus: String? = null,
@@ -36,12 +41,13 @@ data class AuthoritativeBatterySnapshot(
  */
 class AuthoritativeDeviceRepository(private val context: Context) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 2
+        const val CURRENT_SCHEMA_VERSION = 3
         private const val PREFS = "horus_authoritative_state"
         private const val K_SCHEMA = "schema_version"
         private const val K_ADDR = "dev_addr"
         private const val K_NAME = "dev_name"
         private const val K_MODEL = "dev_model"
+        private const val K_FP_MODEL_ID = "fp_model_id"
         private const val K_CONF = "dev_conf"
         private const val K_CONN = "conn_state"
         private const val K_MON = "mon_status"
@@ -51,8 +57,10 @@ class AuthoritativeDeviceRepository(private val context: Context) {
         private const val K_RIGHT_CHG = "right_chg"
         private const val K_CASE = "case_pct"
         private const val K_CASE_CHG = "case_chg"
+        private const val K_LID = "lid_event"
         private const val K_FRESH = "freshness"
         private const val K_SRC = "source"
+        private const val K_TEL_SRC = "telemetry_source"
         private const val K_TS = "last_ts"
         private const val K_REFRESH_TS = "last_refresh_ts"
         private const val K_REFRESH_STATUS = "last_refresh_status"
@@ -89,15 +97,19 @@ class AuthoritativeDeviceRepository(private val context: Context) {
         val (conn, connRecovered) = safeParseEnum(K_CONN, HorusConnectionState.DISCONNECTED, HorusConnectionState.entries.toTypedArray())
         val (mon, monRecovered) = safeParseEnum(K_MON, MonitoringStatus.MONITORING_STOPPED, MonitoringStatus.entries.toTypedArray())
         val (fresh, freshRecovered) = safeParseEnum(K_FRESH, BatteryFreshnessStatus.UNAVAILABLE, BatteryFreshnessStatus.entries.toTypedArray())
+        val (lid, lidRecovered) = safeParseEnum(K_LID, LidEventState.UNKNOWN, LidEventState.entries.toTypedArray())
+        val (telSrc, telRecovered) = safeParseEnum(K_TEL_SRC, TelemetrySource.UNKNOWN, TelemetrySource.entries.toTypedArray())
 
         // Persist recovered defaults or migrated schema cleanly without crashing
-        if (storedSchema < CURRENT_SCHEMA_VERSION || confRecovered || connRecovered || monRecovered || freshRecovered) {
+        if (storedSchema < CURRENT_SCHEMA_VERSION || confRecovered || connRecovered || monRecovered || freshRecovered || lidRecovered || telRecovered) {
             prefs.edit()
                 .putInt(K_SCHEMA, CURRENT_SCHEMA_VERSION)
                 .putString(K_CONF, conf.name)
                 .putString(K_CONN, conn.name)
                 .putString(K_MON, mon.name)
                 .putString(K_FRESH, fresh.name)
+                .putString(K_LID, lid.name)
+                .putString(K_TEL_SRC, telSrc.name)
                 .apply()
         }
 
@@ -105,6 +117,7 @@ class AuthoritativeDeviceRepository(private val context: Context) {
             deviceAddress = prefs.getString(K_ADDR, null),
             deviceName = prefs.getString(K_NAME, "No device selected") ?: "No device selected",
             modelNumber = prefs.getString(K_MODEL, null),
+            fastPairModelIdHex = prefs.getString(K_FP_MODEL_ID, null),
             identityConfidence = conf,
             connectionState = conn,
             monitoringStatus = mon,
@@ -114,8 +127,10 @@ class AuthoritativeDeviceRepository(private val context: Context) {
             rightCharging = prefs.getBoolean(K_RIGHT_CHG, false),
             casePercent = caseVal,
             caseCharging = prefs.getBoolean(K_CASE_CHG, false),
+            lidEvent = lid,
             freshness = fresh,
             batterySource = prefs.getString(K_SRC, "None") ?: "None",
+            batteryTelemetrySource = telSrc,
             lastUpdatedEpochMs = ts,
             lastRefreshAttemptEpochMs = refreshTs,
             lastRefreshStatus = prefs.getString(K_REFRESH_STATUS, null),
@@ -132,14 +147,17 @@ class AuthoritativeDeviceRepository(private val context: Context) {
             .putString(K_ADDR, next.deviceAddress)
             .putString(K_NAME, next.deviceName)
             .putString(K_MODEL, next.modelNumber)
+            .putString(K_FP_MODEL_ID, next.fastPairModelIdHex)
             .putString(K_CONF, next.identityConfidence.name)
             .putString(K_CONN, next.connectionState.name)
             .putString(K_MON, next.monitoringStatus.name)
             .putBoolean(K_LEFT_CHG, next.leftCharging)
             .putBoolean(K_RIGHT_CHG, next.rightCharging)
             .putBoolean(K_CASE_CHG, next.caseCharging)
+            .putString(K_LID, next.lidEvent.name)
             .putString(K_FRESH, next.freshness.name)
             .putString(K_SRC, next.batterySource)
+            .putString(K_TEL_SRC, next.batteryTelemetrySource.name)
             .putString(K_REFRESH_STATUS, next.lastRefreshStatus)
             .putString(K_ERR, next.lastError)
 

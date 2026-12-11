@@ -1,0 +1,231 @@
+package com.horus.audiocompanion.media.video
+
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntSize
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
+import com.horus.audiocompanion.media.iptv.FailoverAction
+import com.horus.audiocompanion.media.iptv.HorusIptvRepository
+import com.horus.audiocompanion.media.iptv.IptvPlaybackPolicy
+import com.horus.audiocompanion.media.iptv.IptvStreamConnectionState
+import com.horus.audiocompanion.media.iptv.StreamFailoverCoordinator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@OptIn(UnstableApi::class)
+internal object HorusVideoExoPlayerFactory {
+    fun build(
+        context: Context,
+        horusAudioProcessor: HorusMedia3AudioProcessor,
+        customUserAgent: String,
+    ): ExoPlayer {
+        val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                ctx: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(ctx)
+                .setAudioProcessors(arrayOf(horusAudioProcessor))
+                .setEnableFloatOutput(enableFloatOutput)
+                .build()
+        }.setEnableDecoderFallback(true)
+        val httpFactory = IptvPlaybackPolicy.createHttpDataSourceFactory(customUserAgent)
+        return ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory)))
+            .setLoadControl(IptvPlaybackPolicy.createLiveLoadControl())
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+    }
+
+    fun createListener(
+        exoPlayer: ExoPlayer,
+        videoUri: () -> Uri?,
+        isIptvActive: () -> Boolean,
+        failoverCoordinator: StreamFailoverCoordinator,
+        scope: CoroutineScope,
+        onPlayingChanged: (Boolean) -> Unit,
+        onAudioSessionBound: (Int) -> Unit,
+        onTracksUpdated: (List<MediaTrackOption>, List<MediaTrackOption>) -> Unit,
+        onDurationReady: (Long) -> Unit,
+        onErrorNotice: (String?) -> Unit,
+    ): Player.Listener = object : Player.Listener {
+        override fun onIsPlayingChanged(playing: Boolean) {
+            onPlayingChanged(playing)
+            if (playing) {
+                failoverCoordinator.onConnected()
+                HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.PLAYING, null)
+            }
+        }
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            if (audioSessionId > 0) onAudioSessionBound(audioSessionId)
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            val (a, t) = VideoTracksExtractor.extract(tracks)
+            onTracksUpdated(a, t)
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                onDurationReady(exoPlayer.duration.coerceAtLeast(0L))
+                if (exoPlayer.audioSessionId > 0) onAudioSessionBound(exoPlayer.audioSessionId)
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            onPlayingChanged(false)
+            if (isIptvActive()) {
+                when (val action = failoverCoordinator.onStreamError(error.errorCodeName)) {
+                    is FailoverAction.RetryCurrent -> {
+                        val notice = "${action.attempt}/${action.maxAttempts} (${action.delayMs / 1000}s)"
+                        HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.RECONNECTING, notice)
+                        onErrorNotice(notice)
+                        scope.launch {
+                            delay(action.delayMs)
+                            if (videoUri() != null) {
+                                exoPlayer.prepare()
+                                exoPlayer.playWhenReady = true
+                            }
+                        }
+                    }
+                    is FailoverAction.SwitchToBackup -> {
+                        HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.RECONNECTING, error.errorCodeName)
+                        exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(action.backupUrl)))
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
+                    }
+                    is FailoverAction.Exhausted -> {
+                        val failText = "${error.errorCodeName}: ${action.reason}"
+                        HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.FAILED, failText)
+                        onErrorNotice(failText)
+                    }
+                }
+            } else {
+                onErrorNotice("${error.errorCodeName}: ${error.localizedMessage.orEmpty()}")
+            }
+        }
+    }
+}
+
+internal fun Modifier.horusVideoGestures(
+    controlsLocked: Boolean,
+    viewportSize: IntSize,
+    durationMs: Long,
+    speed: Float,
+    systemVolumePercent: Int,
+    brightness: Float,
+    exoPlayer: ExoPlayer,
+    scope: CoroutineScope,
+    onZoomDelta: (Float) -> Unit,
+    onPositionPreview: (Long, Boolean) -> Unit,
+    onCommitSeek: (Long) -> Unit,
+    onBrightnessChange: (Float) -> Unit,
+    onVolumeChange: (Int) -> Unit,
+    onHudText: (String?) -> Unit,
+): Modifier = this
+    .pointerInput(controlsLocked) {
+        if (!controlsLocked) {
+            detectTransformGestures { _, _, zoom, _ -> onZoomDelta(zoom) }
+        }
+    }
+    .pointerInput(durationMs, viewportSize, controlsLocked, speed) {
+        if (!controlsLocked) {
+            detectTapGestures(
+                onDoubleTap = { offset ->
+                    val delta = if (offset.x < viewportSize.width / 2f) -10_000L else 10_000L
+                    val target = (exoPlayer.currentPosition.coerceAtLeast(0L) + delta).coerceIn(0L, durationMs.coerceAtLeast(0L))
+                    onCommitSeek(target)
+                    onHudText("${if (delta < 0) "-10s" else "+10s"} (${MxGestureMath.formatDurationMs(target)})")
+                    scope.launch { delay(900); onHudText(null) }
+                },
+                onLongPress = {
+                    exoPlayer.playbackParameters = PlaybackParameters(2.0f, 1.0f)
+                    onHudText("2.0x")
+                },
+                onPress = {
+                    tryAwaitRelease()
+                    exoPlayer.playbackParameters = PlaybackParameters(speed, 1.0f)
+                    onHudText(null)
+                },
+            )
+        }
+    }
+    .pointerInput(durationMs, viewportSize, systemVolumePercent, brightness, controlsLocked) {
+        if (!controlsLocked) {
+            var startPos = 0L
+            var startVol = systemVolumePercent
+            var startBright = brightness
+            var totalX = 0f
+            var totalY = 0f
+            var isHorizontal = false
+            var isLeftSide = true
+            var latestSeek = 0L
+            detectDragGestures(
+                onDragStart = { startOffset ->
+                    startPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    startVol = systemVolumePercent
+                    startBright = brightness
+                    totalX = 0f
+                    totalY = 0f
+                    isHorizontal = false
+                    isLeftSide = startOffset.x < viewportSize.width / 2f
+                    latestSeek = startPos
+                },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    totalX += dragAmount.x
+                    totalY += dragAmount.y
+                    if (kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.2f) isHorizontal = true
+                    if (isHorizontal) {
+                        latestSeek = MxGestureMath.computeSeekPositionMs(startPos, totalX, viewportSize.width.toFloat(), durationMs)
+                        onPositionPreview(latestSeek, true)
+                        onHudText(MxGestureMath.formatSeekHud(startPos, latestSeek))
+                    } else if (isLeftSide) {
+                        val nextB = MxGestureMath.computeBrightnessNormalized(startBright, totalY, viewportSize.height.toFloat())
+                        onBrightnessChange(nextB)
+                        onHudText("${(nextB * 100).toInt()}%")
+                    } else {
+                        val nextVol = MxGestureMath.computeVolumePercent(startVol, totalY, viewportSize.height.toFloat())
+                        onVolumeChange(nextVol)
+                        onHudText("$nextVol%")
+                    }
+                },
+                onDragEnd = {
+                    if (isHorizontal) {
+                        onCommitSeek(latestSeek)
+                        onPositionPreview(latestSeek, false)
+                    }
+                    onHudText(null)
+                },
+            )
+        }
+    }

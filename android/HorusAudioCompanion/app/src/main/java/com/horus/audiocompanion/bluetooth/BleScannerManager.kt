@@ -282,6 +282,7 @@ class BleScannerManager(
                                     deviceAddress = addr,
                                     deviceName = identity.displayTitle,
                                     modelNumber = identity.modelNumber ?: if (sameOrUnbound) snap.modelNumber else null,
+                                    fastPairModelIdHex = decoded?.modelIdHex ?: if (sameOrUnbound) snap.fastPairModelIdHex else null,
                                     identityConfidence = identity.confidence,
                                     connectionState = nextConn,
                                     leftPercent = decoded?.left?.levelPercent ?: if (sameOrUnbound) snap.leftPercent else null,
@@ -290,8 +291,10 @@ class BleScannerManager(
                                     rightCharging = decoded?.right?.charging ?: if (sameOrUnbound) snap.rightCharging else false,
                                     casePercent = decoded?.caseSlot?.levelPercent ?: if (sameOrUnbound) snap.casePercent else null,
                                     caseCharging = decoded?.caseSlot?.charging ?: if (sameOrUnbound) snap.caseCharging else false,
+                                    lidEvent = if (hasValidBattery) (decoded?.lidEvent ?: LidEventState.UNKNOWN) else if (sameOrUnbound) snap.lidEvent else LidEventState.UNKNOWN,
                                     freshness = freshness,
                                     batterySource = if (hasValidBattery) "Fast Pair 0xFE2C" else snap.batterySource,
+                                    batteryTelemetrySource = if (hasValidBattery) TelemetrySource.FAST_PAIR_ADVERTISEMENT else snap.batteryTelemetrySource,
                                     lastUpdatedEpochMs = if (hasValidBattery) nowWallMs else snap.lastUpdatedEpochMs,
                                     lastError = null,
                                 )

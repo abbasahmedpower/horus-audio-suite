@@ -52,6 +52,9 @@ import com.horus.audiocompanion.data.LocalVideoItem
 import com.horus.audiocompanion.data.VideoLibraryTab
 import com.horus.audiocompanion.data.VideoPermissionState
 import com.horus.audiocompanion.media.video.MxGestureMath
+import androidx.compose.ui.platform.LocalContext
+import com.horus.audiocompanion.ui.components.PartialMediaAccessBanner
+import com.horus.audiocompanion.ui.components.openAppPermissionsSettings
 import com.horus.audiocompanion.viewmodel.LibraryUiState
 
 @Composable
@@ -108,34 +111,12 @@ fun VideoLibraryScreen(
                 }
             }
 
-            VideoPermissionState.PARTIAL_ACCESS -> Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                ),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.video_partial_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            stringResource(R.string.video_partial_desc, libraryState.videos.size),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    FilledTonalButton(onClick = onRequestVideoPermission) {
-                        Text(stringResource(R.string.video_select_more))
-                    }
-                }
+            VideoPermissionState.PARTIAL_ACCESS -> {
+                val ctx = LocalContext.current
+                PartialMediaAccessBanner(
+                    onSelectMore = onRequestVideoPermission,
+                    onGrantFullAccess = { openAppPermissionsSettings(ctx) },
+                )
             }
 
             VideoPermissionState.FULL_ACCESS -> Unit
@@ -413,6 +394,7 @@ private fun VideoItemCard(
 internal fun sortOrderLabel(order: LibrarySortOrder): String = when (order) {
     LibrarySortOrder.TITLE_ASC -> stringResource(R.string.sort_title_asc)
     LibrarySortOrder.TITLE_DESC -> stringResource(R.string.sort_title_desc)
+    LibrarySortOrder.RECENTLY_ADDED -> stringResource(R.string.sort_recently_added)
     LibrarySortOrder.DURATION_DESC -> stringResource(R.string.sort_duration_desc)
     LibrarySortOrder.DURATION_ASC -> stringResource(R.string.sort_duration_asc)
     LibrarySortOrder.FOLDER_ASC -> stringResource(R.string.sort_folder_asc)

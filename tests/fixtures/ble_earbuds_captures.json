@@ -1,0 +1,120 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Real & specification-derived BLE earbud captures for read-only identification, battery, case, lid-event, and GATT BAS testing.",
+  "captures": [
+    {
+      "id": "redmi_buds_4_lite_live_capture_1",
+      "device": "Xiaomi Redmi Buds 4 Lite (M2231E1)",
+      "source_file": "tests/fixtures/sanitized_traffic_log.txt",
+      "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+      "bt_name": "Redmi Buds 4 Lite",
+      "mac_redacted": "XX:XX:XX:XX:6B:DE",
+      "service_uuid": "0000fe2c-0000-1000-8000-00805f9b34fb",
+      "raw_hex": "00 50 21 a8 02 82 04 11 4a 34 50 50 7f",
+      "expected": {
+        "status": "SUCCESS",
+        "left_percent": 80,
+        "left_charging": false,
+        "right_percent": 80,
+        "right_charging": false,
+        "case_percent": null,
+        "case_charging": false,
+        "show_battery_ui": false,
+        "lid_event": "CLOSED_OR_SILENT"
+      }
+    },
+    {
+      "id": "redmi_buds_4_lite_live_capture_2",
+      "device": "Xiaomi Redmi Buds 4 Lite (M2231E1)",
+      "source_file": "tests/fixtures/sanitized_traffic_log.txt",
+      "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+      "bt_name": "Redmi Buds 4 Lite",
+      "mac_redacted": "XX:XX:XX:XX:6B:DE",
+      "service_uuid": "0000fe2c-0000-1000-8000-00805f9b34fb",
+      "raw_hex": "00 50 21 a8 02 82 04 11 4a 34 46 50 7f",
+      "expected": {
+        "status": "SUCCESS",
+        "left_percent": 70,
+        "left_charging": false,
+        "right_percent": 80,
+        "right_charging": false,
+        "case_percent": null,
+        "case_charging": false,
+        "show_battery_ui": false,
+        "lid_event": "CLOSED_OR_SILENT"
+      }
+    },
+    {
+      "id": "fast_pair_spec_lid_open_with_case_battery",
+      "device": "Fast Pair Specification Reference (LTV type 0x3 = Show UI)",
+      "source_file": "devices/shared/fixtures/fast_pair_conformance.json",
+      "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+      "bt_name": "Fast Pair Reference",
+      "mac_redacted": "00:11:22:33:44:55",
+      "service_uuid": "0000fe2c-0000-1000-8000-00805f9b34fb",
+      "raw_hex": "00 33 55 e4 28",
+      "expected": {
+        "status": "SUCCESS",
+        "left_percent": 85,
+        "left_charging": false,
+        "right_percent": 100,
+        "right_charging": true,
+        "case_percent": 40,
+        "case_charging": false,
+        "show_battery_ui": true,
+        "lid_event": "OPEN_VERIFIED"
+      }
+    },
+    {
+      "id": "fast_pair_discoverable_redmi_model_id",
+      "device": "Xiaomi Redmi Buds 4 Lite (Discoverable 24-bit Model ID)",
+      "source_file": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+      "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+      "bt_name": "Redmi Buds 4 Lite",
+      "mac_redacted": "XX:XX:XX:XX:6B:DE",
+      "service_uuid": "0000fe2c-0000-1000-8000-00805f9b34fb",
+      "raw_hex": "08 c7 50",
+      "expected": {
+        "status": "NO_BATTERY_TLV",
+        "model_id_hex": "08c750",
+        "left_percent": null,
+        "right_percent": null,
+        "case_percent": null,
+        "show_battery_ui": null,
+        "lid_event": "UNKNOWN"
+      }
+    },
+    {
+      "id": "fast_pair_all_unavailable_0x7f",
+      "device": "Any Fast Pair Device (All Slots Unavailable)",
+      "source_file": "devices/shared/fixtures/fast_pair_conformance.json",
+      "telemetry_source": "FAST_PAIR_ADVERTISEMENT",
+      "bt_name": "Unknown Fast Pair Buds",
+      "mac_redacted": "AA:BB:CC:DD:EE:FF",
+      "service_uuid": "0000fe2c-0000-1000-8000-00805f9b34fb",
+      "raw_hex": "00 33 7f 7f 7f",
+      "expected": {
+        "status": "UNKNOWN_VALUE",
+        "left_percent": null,
+        "right_percent": null,
+        "case_percent": null,
+        "show_battery_ui": true,
+        "lid_event": "UNKNOWN"
+      }
+    },
+    {
+      "id": "gatt_bas_standard_0x180f_level_64",
+      "device": "Standard GATT BAS Headset",
+      "source_file": "tests/fixtures/ble_earbuds_captures.json",
+      "telemetry_source": "GATT_STANDARD_BAS",
+      "bt_name": "Generic BAS Earbuds",
+      "mac_redacted": "12:34:56:78:9A:BC",
+      "service_uuid": "0000180f-0000-1000-8000-00805f9b34fb",
+      "raw_hex": "40",
+      "expected": {
+        "combined_percent": 64,
+        "availability": "AVAILABLE"
+      }
+    }
+  ]
+}

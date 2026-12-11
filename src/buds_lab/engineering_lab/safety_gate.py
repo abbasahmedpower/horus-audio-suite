@@ -55,6 +55,8 @@ class SafetyGate:
                 decision = SafetyDecision(False, "AI cannot execute non-dry-run configuration writes.", now, req.operation_id, req.operation_class)
             elif not req.dry_run and not (self.allow_reversible_with_backup and req.has_verified_backup):
                 decision = SafetyDecision(False, "Reversible configuration write requires a verified backup.", now, req.operation_id, req.operation_class)
+            elif not req.dry_run and not (req.explicit_human_approval_token and req.explicit_human_approval_token.strip()):
+                decision = SafetyDecision(False, "Non-dry-run write requires explicit human confirmation token.", now, req.operation_id, req.operation_class)
             else:
                 decision = SafetyDecision(True, "Reversible operation approved with backup/dry-run guard.", now, req.operation_id, req.operation_class)
         else:

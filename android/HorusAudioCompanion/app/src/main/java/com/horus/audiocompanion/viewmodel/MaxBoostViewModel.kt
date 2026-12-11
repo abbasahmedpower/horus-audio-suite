@@ -1,12 +1,14 @@
 package com.horus.audiocompanion.viewmodel
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.horus.audiocompanion.audio.HorusSessionBrain
 import com.horus.audiocompanion.audio.MaxBoostController
 import com.horus.audiocompanion.audio.MaxBoostUiState
 import com.horus.audiocompanion.audio.SessionBrainUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
@@ -38,8 +40,17 @@ class MaxBoostViewModel @Inject constructor(
         sessionBrain.syncBoostParameters(cur.volumeBoostEnabled, cur.volumeBoostPercent)
     }
 
+    fun runPerDeviceTruthProbe() {
+        viewModelScope.launch {
+            sessionBrain.runPerDeviceTruthProbe()
+        }
+    }
+
     fun probeTier3GlobalSessionZero() = sessionBrain.probeTier3GlobalSessionZero()
     fun setTier3GlobalMixOptIn(enabled: Boolean) = sessionBrain.setTier3GlobalMixOptIn(enabled)
+    fun setShizukuDiscoveryOptIn(enabled: Boolean) = sessionBrain.setShizukuDiscoveryOptIn(enabled)
+    fun pollShizukuSessionsOnce() = sessionBrain.pollShizukuSessionsOnce()
+    fun setExperimentalCaptureOptIn(enabled: Boolean) = sessionBrain.setExperimentalCaptureOptIn(enabled)
     fun setSystemSoundPercent(percent: Int) = controller.setSystemSoundPercent(percent)
     fun setOverlayEnabled(enabled: Boolean) = controller.setOverlayEnabled(enabled)
 }

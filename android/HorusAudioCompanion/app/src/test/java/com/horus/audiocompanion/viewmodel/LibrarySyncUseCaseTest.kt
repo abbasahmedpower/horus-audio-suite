@@ -128,7 +128,13 @@ class LibrarySyncUseCaseTest {
             videoItems = listOf(sampleVideo(10L, "Clip One")),
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val useCase = LibrarySyncUseCase(ds, scope, observerDebounceMs = 20L)
+        val useCase = LibrarySyncUseCase(
+            ds,
+            scope,
+            observerDebounceMs = 20L,
+            searchDebounceMs = 0L,
+            filterDispatcher = Dispatchers.Unconfined,
+        )
 
         assertFalse(useCase.state.value.hasAudioPermission)
         assertFalse(useCase.state.value.hasVideoPermission)
@@ -160,7 +166,13 @@ class LibrarySyncUseCaseTest {
             videoItems = listOf(sampleVideo(1L, "Selected Clip 1")),
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val useCase = LibrarySyncUseCase(ds, scope, observerDebounceMs = 20L)
+        val useCase = LibrarySyncUseCase(
+            ds,
+            scope,
+            observerDebounceMs = 20L,
+            searchDebounceMs = 0L,
+            filterDispatcher = Dispatchers.Unconfined,
+        )
 
         // Android 14 partial access granted
         ds.videoPerm = VideoPermissionState.PARTIAL_ACCESS
@@ -257,7 +269,14 @@ class LibrarySyncUseCaseTest {
             ),
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val useCase = LibrarySyncUseCase(ds, scope, observerDebounceMs = 20L, preferencesStore = store)
+        val useCase = LibrarySyncUseCase(
+            ds,
+            scope,
+            observerDebounceMs = 20L,
+            preferencesStore = store,
+            searchDebounceMs = 0L,
+            filterDispatcher = Dispatchers.Unconfined,
+        )
 
         // Restored preferences applied immediately
         assertEquals(LibrarySortOrder.DURATION_DESC, useCase.state.value.audioSortOrder)
@@ -303,7 +322,13 @@ class LibrarySyncUseCaseTest {
             throwOnVideoScan = IllegalStateException("Video cursor unavailable"),
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val useCase = LibrarySyncUseCase(ds, scope, observerDebounceMs = 20L)
+        val useCase = LibrarySyncUseCase(
+            ds,
+            scope,
+            observerDebounceMs = 20L,
+            searchDebounceMs = 0L,
+            filterDispatcher = Dispatchers.Unconfined,
+        )
 
         assertNotNull(useCase.state.value.audioScanError)
         assertTrue(useCase.state.value.audioScanError!!.contains("Audio MediaStore denied"))

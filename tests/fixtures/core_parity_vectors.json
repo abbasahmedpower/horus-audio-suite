@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "description": "Canonical cross-language parity vectors executed identically on Rust (horus-dsp), Python (buds_lab), and Kotlin (HorusAudioCompanion).",
+  "gain_policy_vectors": [
+    {
+      "id": "lab_horus_pcm_full_64db",
+      "tier": "LAB",
+      "backend": "HORUS_PCM_DSP",
+      "requested_db": 64.0,
+      "expected_clamped_db": 64.0,
+      "expected_millibels": 6400,
+      "expected_warning_tier_db": 48
+    },
+    {
+      "id": "lab_external_native_capped_20db",
+      "tier": "LAB",
+      "backend": "ANDROID_LOUDNESS_ENHANCER",
+      "requested_db": 40.0,
+      "expected_clamped_db": 20.0,
+      "expected_millibels": 2000,
+      "expected_warning_tier_db": 36
+    },
+    {
+      "id": "lab_session_zero_capped_12db",
+      "tier": "LAB",
+      "backend": "EXPERIMENTAL_SESSION_ZERO",
+      "requested_db": 30.0,
+      "expected_clamped_db": 12.0,
+      "expected_millibels": 1200,
+      "expected_warning_tier_db": 20
+    },
+    {
+      "id": "default_safe_capped_6db",
+      "tier": "DEFAULT_SAFE",
+      "backend": "HORUS_PCM_DSP",
+      "requested_db": 10.0,
+      "expected_clamped_db": 6.0,
+      "expected_millibels": 600,
+      "expected_warning_tier_db": null
+    },
+    {
+      "id": "negative_gain_clamped_zero",
+      "tier": "EXTENDED",
+      "backend": "HORUS_PCM_DSP",
+      "requested_db": -5.0,
+      "expected_clamped_db": 0.0,
+      "expected_millibels": 0,
+      "expected_warning_tier_db": null
+    }
+  ],
+  "intensity_mapping_vectors": [
+    { "percent": 0, "tier": "DEFAULT_SAFE", "expected_db": 0.0 },
+    { "percent": 50, "tier": "DEFAULT_SAFE", "expected_db": 3.0 },
+    { "percent": 100, "tier": "DEFAULT_SAFE", "expected_db": 6.0 },
+    { "percent": 50, "tier": "EXTENDED", "expected_db": 8.0 },
+    { "percent": 100, "tier": "EXTENDED", "expected_db": 20.0 },
+    { "percent": 50, "tier": "LAB", "expected_db": 8.0 },
+    { "percent": 100, "tier": "LAB", "expected_db": 64.0 }
+  ],
+  "truth_model_vectors": [
+    {
+      "id": "boost_off",
+      "boost_enabled": false,
+      "horus_pcm_active": true,
+      "effect_verified": true,
+      "external_session_detected": false,
+      "control_lost": false,
+      "failed": false,
+      "expected_state": "IDLE_OFF"
+    },
+    {
+      "id": "own_pcm_active",
+      "boost_enabled": true,
+      "horus_pcm_active": true,
+      "effect_verified": true,
+      "external_session_detected": false,
+      "control_lost": false,
+      "failed": false,
+      "expected_state": "PROCESSING_ACTIVE"
+    },
+    {
+      "id": "external_detected_unverified",
+      "boost_enabled": true,
+      "horus_pcm_active": false,
+      "effect_verified": false,
+      "external_session_detected": true,
+      "control_lost": false,
+      "failed": false,
+      "expected_state": "PLAYBACK_DETECTED"
+    },
+    {
+      "id": "control_lost",
+      "boost_enabled": true,
+      "horus_pcm_active": false,
+      "effect_verified": false,
+      "external_session_detected": true,
+      "control_lost": true,
+      "failed": false,
+      "expected_state": "EFFECT_CONTROL_LOST"
+    },
+    {
+      "id": "effect_failed",
+      "boost_enabled": true,
+      "horus_pcm_active": false,
+      "effect_verified": false,
+      "external_session_detected": false,
+      "control_lost": false,
+      "failed": true,
+      "expected_state": "FAILED"
+    }
+  ],
+  "limiter_math_vectors": [
+    {
+      "id": "minus_1_dbtp_clips_overshoot",
+      "ceiling_dbtp": -1.0,
+      "input_linear": 1.5,
+      "expected_ceiling_linear": 0.8912509,
+      "expected_output_linear": 0.8912509
+    },
+    {
+      "id": "minus_1_dbtp_passes_clean",
+      "ceiling_dbtp": -1.0,
+      "input_linear": 0.5,
+      "expected_ceiling_linear": 0.8912509,
+      "expected_output_linear": 0.5
+    }
+  ],
+  "fast_pair_vectors": [
+    {
+      "id": "redmi_real_capture_case_unavailable",
+      "raw_hex": "00 50 21 a8 02 82 04 11 4a 34 46 50 7f",
+      "expected_status": "SUCCESS",
+      "expected_left": 70,
+      "expected_right": 80,
+      "expected_case": null,
+      "expected_lid_event": "CLOSED_OR_SILENT",
+      "expected_model_id": null
+    },
+    {
+      "id": "spec_lid_open_with_case",
+      "raw_hex": "00 33 55 e4 28",
+      "expected_status": "SUCCESS",
+      "expected_left": 85,
+      "expected_right": 100,
+      "expected_case": 40,
+      "expected_lid_event": "OPEN_VERIFIED",
+      "expected_model_id": null
+    },
+    {
+      "id": "redmi_discoverable_model_id",
+      "raw_hex": "08 c7 50",
+      "expected_status": "NO_BATTERY_TLV",
+      "expected_left": null,
+      "expected_right": null,
+      "expected_case": null,
+      "expected_lid_event": "UNKNOWN",
+      "expected_model_id": "08c750"
+    }
+  ]
+}

@@ -332,23 +332,30 @@ fun QuickBoostScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        "Session Brain (Active OS Streams: ${sessionBrainState.activePlaybackCount})",
+                        "Session Brain (Active OS Streams: ${sessionBrainState.activePlaybackCount} • Route: ${sessionBrainState.activeRouteKey.outputRoute})",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(sessionBrainState.tier1Status, style = MaterialTheme.typography.bodySmall)
                     Text(sessionBrainState.tier3ProbeStatus, style = MaterialTheme.typography.bodySmall)
                     Text(sessionBrainState.tier4RootStatus, style = MaterialTheme.typography.bodySmall)
-                    if (sessionBrainState.externalSessions.isEmpty()) {
+                    sessionBrainState.lastSafetyReleaseNotice?.let { notice ->
                         Text(
-                            "Tier 2 (External Apps): No third-party app has announced OPEN_AUDIO_EFFECT_CONTROL_SESSION.",
+                            notice,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                    if (sessionBrainState.perAppResults.isEmpty()) {
+                        Text(
+                            "External Apps: NOT_ANNOUNCED — No external app is currently detected or announcing OPEN_AUDIO_EFFECT_CONTROL_SESSION.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        sessionBrainState.externalSessions.forEach { ext ->
+                        sessionBrainState.perAppResults.forEach { app ->
                             Text(
-                                "• ${ext.packageName} (#${ext.audioSessionId}): ${ext.result.name} — ${ext.reason}",
+                                "• ${app.formatSummaryLine()}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }

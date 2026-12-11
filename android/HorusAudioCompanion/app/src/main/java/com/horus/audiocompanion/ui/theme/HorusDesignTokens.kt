@@ -34,7 +34,19 @@ object HorusDesignTokens {
     val SwitchWidth = 52.dp
     val SwitchHeight = 32.dp
     val SwitchThumbSize = 26.dp
+    val SwitchThumbOffOffset = 3.dp
+    val SwitchThumbOnOffset = 23.dp
+
+    // Elevation hierarchy (tonal surface first, soft ambient shadows only for floating chrome)
+    val ElevationFlat = 0.dp
     val ElevationCard = 2.dp
+    val ElevationFloating = 6.dp
+
+    // Motion timings (ms) aligned with Stitch spec
+    const val MotionSwitchThumbMs = 200
+    const val MotionSwitchTrackMs = 180
+    const val MotionSurfaceEnterMs = 240
+    const val MotionSurfaceExitMs = 160
 }
 
 val HorusShapes = Shapes(

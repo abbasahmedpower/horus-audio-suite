@@ -14,11 +14,10 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.ui.theme.SemanticColors
-
-private val GridLine = Color(0x1AFFFFFF)
 
 /**
  * Zero-recomposition waveform chart adapted from StreamLinkWear.
@@ -30,6 +29,7 @@ fun LiveWaveformChart(
     maxScale: Float = 100f,
     height: Dp = 84.dp,
 ) {
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -37,18 +37,18 @@ fun LiveWaveformChart(
     ) {
         val history = signalHistory.value
         if (history.isEmpty()) return@Canvas
-        drawGrid()
+        drawGrid(gridColor)
         drawWaveform(history, maxScale)
         drawGlowDot(history, maxScale)
     }
 }
 
-private fun DrawScope.drawGrid() {
+private fun DrawScope.drawGrid(gridColor: Color) {
     val lines = 4
     repeat(lines) { i ->
         val y = size.height * (i + 1) / (lines + 1)
         drawLine(
-            color = GridLine,
+            color = gridColor,
             start = Offset(0f, y),
             end = Offset(size.width, y),
             strokeWidth = 1f,

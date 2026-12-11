@@ -30,7 +30,9 @@ import com.horus.audiocompanion.service.HorusAudioService
 import com.horus.audiocompanion.service.HorusBoosterForegroundService
 import com.horus.audiocompanion.service.QuickBoostOverlayService
 import com.horus.audiocompanion.ui.HorusApp
+import com.horus.audiocompanion.ui.HorusNavTab
 import com.horus.audiocompanion.ui.HorusSection
+import com.horus.audiocompanion.ui.LibrarySegment
 import com.horus.audiocompanion.ui.QuickBoostScreen
 import com.horus.audiocompanion.ui.theme.HorusAudioTheme
 import com.horus.audiocompanion.viewmodel.DspViewModel
@@ -51,6 +53,7 @@ class MainActivity : ComponentActivity() {
     private var hasBluetoothPermissions by mutableStateOf(false)
     private var showQuickBoost by mutableStateOf(true)
     private var openSettingsRequested by mutableStateOf(false)
+    private var requestedLibrarySegment by mutableStateOf(LibrarySegment.MUSIC)
     private var showVideoPlayer by mutableStateOf(false)
     private var selectedVideoUri by mutableStateOf<Uri?>(null)
     private var videoSubtitleCues by mutableStateOf<List<SubtitleCue>>(emptyList())
@@ -185,6 +188,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun setBoosterServiceRunning(enabled: Boolean) {
+        val svc = Intent(this, HorusBoosterForegroundService::class.java)
+        if (enabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+        } else {
+            stopService(svc)
+        }
+    }
+
     private fun handleNavigationIntent(incoming: Intent?) {
         if (incoming == null) return
         val decision = HorusNavigationIntentRouter.resolve(
@@ -198,7 +210,8 @@ class MainActivity : ComponentActivity() {
             openSettingsRequested = true
         }
         decision.targetSection?.let { section ->
-            horusVm.selectTab(section.ordinal)
+            section.toLibrarySegmentOrNull()?.let { seg -> requestedLibrarySegment = seg }
+            horusVm.selectTab(section.toNavTab().ordinal)
         }
     }
 
@@ -266,19 +279,15 @@ class MainActivity : ComponentActivity() {
                         sessionBrainState = sessionBrainState,
                         onToggleVolumeBoost = { enabled ->
                             maxBoostVm.setVolumeBoostEnabled(enabled)
-                            val svc = Intent(this@MainActivity, HorusBoosterForegroundService::class.java)
-                            if (enabled) {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
-                            } else {
-                                stopService(svc)
-                            }
+                            setBoosterServiceRunning(enabled)
                         },
                         onVolumeBoostPercentChange = maxBoostVm::setVolumeBoostPercent,
                         onSystemSoundPercentChange = maxBoostVm::setSystemSoundPercent,
                         onProbeTier3 = { maxBoostVm.probeTier3GlobalSessionZero() },
                         onOpenFullApp = { showQuickBoost = false },
                         onOpenPlayer = {
-                            horusVm.selectTab(HorusSection.MUSIC.ordinal)
+                            requestedLibrarySegment = LibrarySegment.MUSIC
+                            horusVm.selectTab(HorusNavTab.LIBRARY.ordinal)
                             showQuickBoost = false
                         },
                         onOpenSettings = {
@@ -304,7 +313,20 @@ class MainActivity : ComponentActivity() {
                         dspVm = dspVm,
                         multipointVm = multipointVm,
                         playerVm = playerVm,
+                        maxBoostState = quickBoostState,
                         sessionBrainState = sessionBrainState,
+                        onToggleBoost = { enabled ->
+                            maxBoostVm.setVolumeBoostEnabled(enabled)
+                            setBoosterServiceRunning(enabled)
+                        },
+                        onBoostPercentChange = maxBoostVm::setVolumeBoostPercent,
+                        onSystemVolumePercentChange = maxBoostVm::setSystemSoundPercent,
+                        initialLibrarySegment = requestedLibrarySegment,
+                        onRunTruthProbe = maxBoostVm::runPerDeviceTruthProbe,
+                        onToggleMeasuredSessionZero = { maxBoostVm.setTier3GlobalMixOptIn(it) },
+                        onToggleShizukuDiscovery = { maxBoostVm.setShizukuDiscoveryOptIn(it) },
+                        onPollShizuku = { maxBoostVm.pollShizukuSessionsOnce() },
+                        onToggleExperimentalCapture = { maxBoostVm.setExperimentalCaptureOptIn(it) },
                         hasBluetoothPermissions = hasBluetoothPermissions,
                         onToggleBackgroundMonitoring = ::setBackgroundMonitoring,
                         onRequestPermissions = { permissionLauncher.launch(requiredPermissions()) },

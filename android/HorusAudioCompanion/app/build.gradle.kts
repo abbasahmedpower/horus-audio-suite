@@ -7,11 +7,13 @@ plugins {
 }
 
 val rootVersionFile = rootProject.file("../../VERSION")
-val appVerName = if (rootVersionFile.exists()) rootVersionFile.readText().trim() else "4.0.0"
+check(rootVersionFile.exists()) {
+    "Missing root VERSION file at ${rootVersionFile.absolutePath} — single version source of truth required."
+}
+val appVerName = rootVersionFile.readText().trim()
 val verParts = appVerName.split(".").mapNotNull { it.toIntOrNull() }
-val appVerCode = (verParts.getOrElse(0) { 4 } * 10000) +
-    (verParts.getOrElse(1) { 0 } * 100) +
-    verParts.getOrElse(2) { 0 }
+require(verParts.size == 3) { "Root VERSION must be semantic X.Y.Z, got '$appVerName'" }
+val appVerCode = (verParts[0] * 10000) + (verParts[1] * 100) + verParts[2]
 
 android {
     namespace = "com.horus.audiocompanion"

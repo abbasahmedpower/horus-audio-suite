@@ -1,7 +1,14 @@
 package com.horus.audiocompanion.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -12,25 +19,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.R
+import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 import java.util.Locale
 
-private val GaugeGold = Color(0xFFE0B94A)
-private val GaugeCyan = Color(0xFF5CD6E6)
-private val GaugeWarn = Color(0xFFF2B04C)
-private val GaugeTrack = Color(0xFF2A2F40)
-
 /**
- * Tactile circular/arc Gain & Headroom Gauge displaying:
- * - Requested Gain (dB)
- * - Applied Gain (dB)
- * - Live -1.0 dBTP Limiter Gain Reduction (dB)
+ * Tactile circular/arc Gain & Headroom Gauge driven strictly by [MaterialTheme.colorScheme]
+ * and [HorusDesignTokens] (zero ad-hoc hex colors or hardcoded UI labels).
  */
 @Composable
 fun HorusGainHeadroomGauge(
@@ -46,20 +48,28 @@ fun HorusGainHeadroomGauge(
     val appNorm = (appliedGainDb.coerceAtLeast(0f) / maxGainDb).coerceIn(0f, 1f)
     val grActive = limiterReductionDb > 0.05f
 
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val warningColor = MaterialTheme.colorScheme.error
+    val trackColor = MaterialTheme.colorScheme.outlineVariant
+    val activeAccent = if (grActive) warningColor else primaryColor
+
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-        shape = RoundedCornerShape(20.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(HorusDesignTokens.RadiusTile),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(HorusDesignTokens.SpaceLg),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceLg),
         ) {
             Box(
-                modifier = Modifier.size(92.dp),
+                modifier = Modifier.size(96.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -68,9 +78,8 @@ fun HorusGainHeadroomGauge(
                     val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                     val topLeft = Offset(inset, inset)
 
-                    // Background arc (240 deg sweep from 150 deg)
                     drawArc(
-                        color = GaugeTrack,
+                        color = trackColor,
                         startAngle = 150f,
                         sweepAngle = 240f,
                         useCenter = false,
@@ -78,10 +87,9 @@ fun HorusGainHeadroomGauge(
                         size = arcSize,
                         style = Stroke(width = strokePx, cap = StrokeCap.Round),
                     )
-                    // Requested gain outer arc
                     if (reqNorm > 0f) {
                         drawArc(
-                            color = if (grActive) GaugeWarn else GaugeGold,
+                            color = activeAccent,
                             startAngle = 150f,
                             sweepAngle = 240f * reqNorm,
                             useCenter = false,
@@ -90,7 +98,6 @@ fun HorusGainHeadroomGauge(
                             style = Stroke(width = strokePx, cap = StrokeCap.Round),
                         )
                     }
-                    // Applied gain inner highlight arc
                     val innerInset = inset + strokePx + 3.dp.toPx()
                     val innerSize = Size(
                         (size.width - innerInset * 2f).coerceAtLeast(8f),
@@ -98,7 +105,7 @@ fun HorusGainHeadroomGauge(
                     )
                     if (appNorm > 0f) {
                         drawArc(
-                            color = GaugeCyan,
+                            color = secondaryColor,
                             startAngle = 150f,
                             sweepAngle = 240f * appNorm,
                             useCenter = false,
@@ -112,7 +119,7 @@ fun HorusGainHeadroomGauge(
                     Icon(
                         painter = painterResource(R.drawable.ic_boost_gauge),
                         contentDescription = null,
-                        tint = if (grActive) GaugeWarn else GaugeGold,
+                        tint = activeAccent,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
@@ -121,7 +128,7 @@ fun HorusGainHeadroomGauge(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "dB",
+                        text = stringResource(R.string.gauge_unit_db),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -130,36 +137,35 @@ fun HorusGainHeadroomGauge(
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
             ) {
                 Text(
-                    text = "Gain & Headroom Gauge",
+                    text = stringResource(R.string.gauge_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = String.format(Locale.US, "Requested: +%.1f dB", requestedGainDb.coerceAtLeast(0f)),
+                    text = stringResource(R.string.gauge_requested_fmt, requestedGainDb.coerceAtLeast(0f)),
                     style = MaterialTheme.typography.bodySmall,
-                    color = GaugeGold,
+                    color = primaryColor,
                 )
                 Text(
-                    text = String.format(Locale.US, "Applied: %+.1f dB", appliedGainDb),
+                    text = stringResource(R.string.gauge_applied_fmt, appliedGainDb),
                     style = MaterialTheme.typography.bodySmall,
-                    color = GaugeCyan,
+                    color = secondaryColor,
                 )
                 Text(
-                    text = String.format(
-                        Locale.US,
-                        "Limiter (%.1f dBTP): -%.2f dB GR",
+                    text = stringResource(
+                        R.string.gauge_limiter_fmt,
                         limiterCeilingDbtp,
                         limiterReductionDb.coerceAtLeast(0f),
                     ),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (grActive) GaugeWarn else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (grActive) warningColor else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (audioSessionId > 0) {
                     Text(
-                        text = "Bound AudioSession #$audioSessionId",
+                        text = stringResource(R.string.gauge_session_fmt, audioSessionId),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

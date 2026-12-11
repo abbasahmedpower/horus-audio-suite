@@ -46,6 +46,8 @@ private val HorusLightScheme = lightColorScheme(
     onSecondaryContainer = LightColors.OnSecondaryContainer,
     tertiary = LightColors.Tertiary,
     onTertiary = LightColors.OnTertiary,
+    tertiaryContainer = LightColors.TertiaryContainer,
+    onTertiaryContainer = LightColors.OnTertiaryContainer,
     background = LightColors.Background,
     onBackground = LightColors.OnBackground,
     surface = LightColors.Surface,
@@ -53,8 +55,11 @@ private val HorusLightScheme = lightColorScheme(
     surfaceVariant = LightColors.SurfaceVariant,
     onSurfaceVariant = LightColors.OnSurfaceVariant,
     outline = LightColors.Outline,
+    outlineVariant = LightColors.OutlineVariant,
     error = LightColors.Error,
     onError = LightColors.OnError,
+    errorContainer = LightColors.ErrorContainer,
+    onErrorContainer = LightColors.OnErrorContainer,
 )
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }

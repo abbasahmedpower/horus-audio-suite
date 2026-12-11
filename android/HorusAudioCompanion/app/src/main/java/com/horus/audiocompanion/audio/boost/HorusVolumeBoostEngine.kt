@@ -13,6 +13,10 @@ import java.util.concurrent.TimeUnit
  * - Never recreates effects on slider drag.
  * - Never stacks native Android effects onto HORUS-owned PCM DSP sessions.
  * - Never claims ENABLED when creation/activation fails.
+ * - Allows opt-in Session-0 ONLY when a Per-Device Truth Probe measured a real digital delta
+ *   on the exact active `(manufacturer, model, androidSdk, outputRoute)`.
+ * - Releases external handles immediately on output route change / headset disconnect without
+ *   auto-escalating gain.
  */
 class HorusVolumeBoostEngine(
     private val effectFactory: HorusAudioEffectFactory,
@@ -27,57 +31,202 @@ class HorusVolumeBoostEngine(
     val state: StateFlow<BoostEngineUiState> = _state.asStateFlow()
 
     private var globalHandle: HorusEffectHandle? = null
-    @Volatile private var globalMixEnabled: Boolean = enableGlobalMixByDefault
+    @Volatile private var globalMixEnabled: Boolean = false
+    @Volatile private var verifiedGlobalRouteKey: DeviceRouteKey? = null
+    @Volatile private var verifiedGlobalDeltaDb: Float? = null
     @Volatile private var shutdown = false
 
-    fun setGlobalMixEnabled(enabled: Boolean) {
-        if (shutdown) return
-        globalMixEnabled = enabled
-        controlExecutor.execute {
-            if (!enabled) {
-                runCatching { globalHandle?.release() }
-                globalHandle = null
-            } else if (_state.value.masterEnabled) {
-                ensureGlobalHandleLocked(_state.value.targetGainMb.millibels)
-            }
+    init {
+        // Explicit safety rule: Session-0 is NEVER enabled by default without a measured Truth Probe.
+        if (enableGlobalMixByDefault) {
+            HorusLog.log("HorusBoostEngine", "Ignoring enableGlobalMixByDefault=true until measured Truth Probe verifies device+route")
         }
     }
 
-    fun reattachGlobalMix() {
-        if (shutdown || !globalMixEnabled) return
+    /**
+     * Legacy/unverified entry point: without a measured [DeviceTruthProbeRecord] for the active
+     * route, Session-0 is ALWAYS refused as UNSUPPORTED.
+     */
+    fun setGlobalMixEnabled(enabled: Boolean) {
+        setGlobalMixEnabled(enabled = enabled, probeRecord = null, currentRouteKey = null)
+    }
+
+    /**
+     * Opt-in experimental Session-0 gate:
+     * Activates Session-0 ONLY if [TruthProbeEvaluator.isSessionZeroPermitted] confirms a measured
+     * digital level change on the EXACT active `(device, outputRoute)`.
+     */
+    fun setGlobalMixEnabled(
+        enabled: Boolean,
+        probeRecord: DeviceTruthProbeRecord?,
+        currentRouteKey: DeviceRouteKey?,
+    ) {
+        if (shutdown) return
         controlExecutor.execute {
-            runCatching { globalHandle?.release() }
-            globalHandle = null
+            if (!enabled) {
+                disableGlobalMixLocked("Opt-in Session-0 disabled by user")
+                return@execute
+            }
+            val key = currentRouteKey
+            if (key == null) {
+                disableGlobalMixLocked(
+                    reason = "Session-0 requires an active DeviceRouteKey and measured Truth Probe",
+                    reportUnsupported = true,
+                )
+                return@execute
+            }
+            val (permitted, reason) = TruthProbeEvaluator.isSessionZeroPermitted(
+                record = probeRecord,
+                currentKey = key,
+                userOptedIn = true,
+            )
+            if (!permitted) {
+                HorusLog.log("HorusBoostEngine", "Session-0 refused: $reason")
+                disableGlobalMixLocked(reason = reason, reportUnsupported = true)
+                return@execute
+            }
+
+            globalMixEnabled = true
+            verifiedGlobalRouteKey = key
+            verifiedGlobalDeltaDb = probeRecord?.globalSessionZeroLoudness?.measuredDeltaDb
             val cur = _state.value
-            if (cur.masterEnabled && cur.targetGainMb.millibels > 0) {
-                ensureGlobalHandleLocked(cur.targetGainMb.millibels)
+            val sessionZeroMb = HorusBoostPolicy.dbToMillibelsFor(
+                requestedDb = cur.targetGainDb.db,
+                tier = cur.policyTier,
+                backend = AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO,
+            )
+            val status = if (cur.masterEnabled && sessionZeroMb.millibels > 0) {
+                ensureGlobalHandleLocked(sessionZeroMb.millibels)
+            } else {
+                AudioEffectStatus.DISABLED
+            }
+            val active = globalMixEnabled && status != AudioEffectStatus.UNSUPPORTED && status != AudioEffectStatus.CREATION_FAILED
+            _state.value = _state.value.copy(
+                globalMixEnabled = active,
+                globalMixVerifiedDeltaDb = if (active) verifiedGlobalDeltaDb else null,
+                globalMixReason = reason,
+                activeBackend = if (status == AudioEffectStatus.ENABLED) AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO else _state.value.activeBackend,
+                activeStatus = status,
+                capability = if (active) AudioEffectCapability.GLOBAL_PROCESSING_VERIFIED else _state.value.capability,
+            )
+        }
+    }
+
+    private fun disableGlobalMixLocked(
+        reason: String,
+        reportUnsupported: Boolean = false,
+    ) {
+        globalMixEnabled = false
+        verifiedGlobalRouteKey = null
+        verifiedGlobalDeltaDb = null
+        runCatching { globalHandle?.release() }
+        globalHandle = null
+        _state.value = _state.value.copy(
+            globalMixEnabled = false,
+            globalMixVerifiedDeltaDb = null,
+            globalMixReason = reason,
+            activeStatus = if (reportUnsupported) AudioEffectStatus.UNSUPPORTED else _state.value.activeStatus,
+        )
+    }
+
+    fun reattachGlobalMix() {
+        if (shutdown) return
+        controlExecutor.execute {
+            if (!globalMixEnabled || verifiedGlobalRouteKey == null) return@execute
+            val cur = _state.value
+            if (!cur.masterEnabled) return@execute
+            val mb = HorusBoostPolicy.dbToMillibelsFor(
+                requestedDb = cur.targetGainDb.db,
+                tier = cur.policyTier,
+                backend = AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO,
+            )
+            if (mb.millibels > 0) {
+                ensureGlobalHandleLocked(mb.millibels)
             }
         }
     }
 
     private fun ensureGlobalHandleLocked(gainMb: Int): AudioEffectStatus {
+        if (!globalMixEnabled || verifiedGlobalRouteKey == null) {
+            return AudioEffectStatus.UNSUPPORTED
+        }
         val existing = globalHandle
         if (existing != null) {
-            existing.setTargetGainMillibels(gainMb)
+            val upd = existing.setTargetGainMillibels(gainMb)
+            if (upd == AudioEffectStatus.UPDATE_FAILED) return upd
             return existing.setEnabled(gainMb > 0)
         }
-        val created = effectFactory.createForSession(AudioSessionId(0)) { _ ->
+        val created = effectFactory.createVerifiedGlobalSessionZero {
             controlExecutor.execute {
-                runCatching { globalHandle?.release() }
-                globalHandle = null
+                HorusLog.log("HorusBoostEngine", "Verified Session-0 control lost")
+                disableGlobalMixLocked(
+                    reason = "Session-0 control revoked by OEM Audio HAL",
+                    reportUnsupported = false,
+                )
                 _state.value = _state.value.copy(activeStatus = AudioEffectStatus.CONTROL_NOT_GRANTED)
             }
         }
-        if (created.isFailure) return AudioEffectStatus.UNSUPPORTED
+        if (created.isFailure) {
+            val exc = created.exceptionOrNull()
+            val st = if (exc is UnsupportedOperationException) {
+                AudioEffectStatus.UNSUPPORTED
+            } else {
+                AudioEffectStatus.CREATION_FAILED
+            }
+            disableGlobalMixLocked(
+                reason = "Verified Session-0 creation failed: ${exc?.message ?: st.name}",
+                reportUnsupported = st == AudioEffectStatus.UNSUPPORTED,
+            )
+            return st
+        }
         val handle = created.getOrThrow()
-        handle.setTargetGainMillibels(gainMb)
-        val enRes = handle.setEnabled(gainMb > 0)
-        if (gainMb > 0 && enRes != AudioEffectStatus.ENABLED) {
+        val upd = handle.setTargetGainMillibels(gainMb)
+        if (upd == AudioEffectStatus.UPDATE_FAILED) {
             handle.release()
-            return enRes
+            return upd
+        }
+        val en = handle.setEnabled(gainMb > 0)
+        if (gainMb > 0 && en != AudioEffectStatus.ENABLED) {
+            handle.release()
+            disableGlobalMixLocked(reason = "Session-0 enable failed ($en)", reportUnsupported = false)
+            return en
         }
         globalHandle = handle
-        return enRes
+        return en
+    }
+
+    /**
+     * Safety rule (Task 9):
+     * Immediately releases external handles and disables boost on route change or headset disconnect.
+     * Never auto-escalates gain and immediately invalidates any route-bound Session-0 opt-in.
+     */
+    fun onOutputRouteChanged(newRouteKey: DeviceRouteKey, isHeadsetDisconnect: Boolean) {
+        if (shutdown) return
+        controlExecutor.execute {
+            val reason = if (isHeadsetDisconnect) {
+                "Safety release: headset disconnected (route=${newRouteKey.outputRoute}); boost reset to 0 dB"
+            } else {
+                "Safety release: output route changed to ${newRouteKey.outputRoute}; re-probe required for Session-0"
+            }
+            HorusLog.log("HorusBoostEngine", reason)
+            globalMixEnabled = false
+            verifiedGlobalRouteKey = null
+            verifiedGlobalDeltaDb = null
+            runCatching { globalHandle?.release() }
+            globalHandle = null
+            registry.releaseAll()
+            _state.value = _state.value.copy(
+                masterEnabled = false,
+                targetGainDb = TargetGainDb(0.0f),
+                targetGainMb = TargetGainMillibels(0),
+                activeBackend = AudioEffectBackend.NONE,
+                activeStatus = AudioEffectStatus.RELEASED,
+                activeSessions = emptyList(),
+                globalMixEnabled = false,
+                globalMixVerifiedDeltaDb = null,
+                globalMixReason = reason,
+            )
+        }
     }
 
     fun setMasterEnabled(enabled: Boolean) {
@@ -96,18 +245,26 @@ class HorusVolumeBoostEngine(
             val nowMs = System.currentTimeMillis()
 
             if (globalMixEnabled) {
-                if (enabled) {
-                    val gst = ensureGlobalHandleLocked(nextMb.millibels)
+                val s0Mb = HorusBoostPolicy.dbToMillibelsFor(
+                    requestedDb = nextDb.db,
+                    tier = cur.policyTier,
+                    backend = AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO,
+                )
+                if (enabled && s0Mb.millibels > 0) {
+                    val gst = ensureGlobalHandleLocked(s0Mb.millibels)
                     if (gst == AudioEffectStatus.ENABLED) anyEnabled = true
                     lastStatus = gst
                 } else {
+                    runCatching { globalHandle?.setTargetGainMillibels(0) }
                     runCatching { globalHandle?.setEnabled(false) }
                 }
             }
 
             registry.forEachActiveSlot { entry, h ->
-                val st = if (enabled && nextMb.millibels > 0) {
-                    val upd = h.setTargetGainMillibels(nextMb.millibels)
+                val cappedDb = HorusBoostPolicy.clampGainDbFor(nextDb.db, cur.policyTier, h.backendType)
+                val cappedMb = HorusBoostPolicy.dbToMillibelsFor(nextDb.db, cur.policyTier, h.backendType)
+                val st = if (enabled && cappedMb.millibels > 0) {
+                    val upd = h.setTargetGainMillibels(cappedMb.millibels)
                     if (upd == AudioEffectStatus.UPDATE_FAILED) {
                         upd
                     } else {
@@ -121,9 +278,9 @@ class HorusVolumeBoostEngine(
                 lastStatus = st
                 entry.copy(
                     status = st,
-                    appliedGainDb = if (st == AudioEffectStatus.ENABLED) nextDb.db else 0.0f,
+                    appliedGainDb = if (st == AudioEffectStatus.ENABLED) cappedDb.db else 0.0f,
                     reason = when (st) {
-                        AudioEffectStatus.ENABLED -> "Active ${h.backendType.name} (+${"%.1f".format(nextDb.db)} dB)"
+                        AudioEffectStatus.ENABLED -> "Active ${h.backendType.name} (+${"%.1f".format(cappedDb.db)} dB)"
                         AudioEffectStatus.DISABLED -> "Standby ${h.backendType.name} (+0.0 dB)"
                         else -> "Effect update/enable failed ($st)"
                     },
@@ -159,7 +316,7 @@ class HorusVolumeBoostEngine(
                 targetGainMb = if (cur.masterEnabled) clampedMb else TargetGainMillibels(0),
             )
             if (cur.masterEnabled) {
-                applyGainToHandlesLocked(clampedDb, clampedMb)
+                applyGainToHandlesLocked(clampedDb, clampedMb, tier)
             }
         }
     }
@@ -169,16 +326,18 @@ class HorusVolumeBoostEngine(
         val safeDb = if (gainDb.isFinite()) gainDb.coerceIn(0.0f, HorusBoostPolicy.HARD_CEILING_DB) else 0.0f
         controlExecutor.execute {
             val cur = _state.value
-            val targetDb = TargetGainDb(safeDb)
-            val targetMb = HorusBoostPolicy.dbToMillibels(safeDb)
-            val pct = ((safeDb / HorusBoostPolicy.HARD_CEILING_DB) * 100.0f).toInt().coerceIn(0, 100)
+            val clampedTierDb = TargetGainDb(safeDb.coerceIn(0.0f, cur.policyTier.maxGainDb))
+            val targetMb = HorusBoostPolicy.dbToMillibels(clampedTierDb.db)
+            val pct = ((clampedTierDb.db / cur.policyTier.maxGainDb.coerceAtLeast(1.0f)) * 100.0f)
+                .toInt()
+                .coerceIn(0, 100)
             _state.value = cur.copy(
                 requestedIntensity = RequestedBoostIntensity(pct),
-                targetGainDb = if (cur.masterEnabled) targetDb else TargetGainDb(0.0f),
+                targetGainDb = if (cur.masterEnabled) clampedTierDb else TargetGainDb(0.0f),
                 targetGainMb = if (cur.masterEnabled) targetMb else TargetGainMillibels(0),
             )
             if (cur.masterEnabled) {
-                applyGainToHandlesLocked(targetDb, targetMb)
+                applyGainToHandlesLocked(clampedTierDb, targetMb, cur.policyTier)
             }
         }
     }
@@ -186,6 +345,9 @@ class HorusVolumeBoostEngine(
     fun releaseAll() {
         if (shutdown) return
         controlExecutor.execute {
+            globalMixEnabled = false
+            verifiedGlobalRouteKey = null
+            verifiedGlobalDeltaDb = null
             runCatching { globalHandle?.release() }
             globalHandle = null
             registry.releaseAll()
@@ -195,6 +357,8 @@ class HorusVolumeBoostEngine(
                 targetGainMb = TargetGainMillibels(0),
                 activeStatus = AudioEffectStatus.RELEASED,
                 activeSessions = emptyList(),
+                globalMixEnabled = false,
+                globalMixVerifiedDeltaDb = null,
             )
         }
     }
@@ -212,7 +376,7 @@ class HorusVolumeBoostEngine(
                 targetGainMb = if (cur.masterEnabled) targetMb else TargetGainMillibels(0),
             )
             if (cur.masterEnabled) {
-                applyGainToHandlesLocked(targetDb, targetMb)
+                applyGainToHandlesLocked(targetDb, targetMb, cur.policyTier)
             }
         }
     }
@@ -221,6 +385,8 @@ class HorusVolumeBoostEngine(
         pkgName: String,
         rawSessionId: Int,
         nowMs: Long = System.currentTimeMillis(),
+        discoverySource: SessionDiscoverySource = SessionDiscoverySource.BROADCAST_OPEN_EFFECT_SESSION,
+        measuredDeltaDb: Float? = null,
         onResult: ((ManagedSessionEntry) -> Unit)? = null,
     ) {
         if (shutdown) return
@@ -238,20 +404,19 @@ class HorusVolumeBoostEngine(
 
         controlExecutor.execute {
             if (registry.contains(pkg, sid)) {
-                // Idempotent duplicate open: report existing verified entry without re-creating handle
                 val existing = registry.snapshot().firstOrNull { it.packageIdentity == pkg && it.sessionId == sid }
                 if (existing != null) onResult?.invoke(existing)
                 return@execute
             }
 
             val cur = _state.value
-            val gainMb = if (cur.masterEnabled) cur.targetGainMb.millibels else 0
-            val gainDb = if (cur.masterEnabled) cur.targetGainDb.db else 0.0f
+            val rawGainDb = if (cur.masterEnabled) cur.targetGainDb.db else 0.0f
 
             var createdHandle: HorusEffectHandle? = null
             var status: AudioEffectStatus
             var capability: AudioEffectCapability
             var reason: String
+            var effectiveGainDb = 0.0f
 
             val result = effectFactory.createForSession(sid) { lostSid ->
                 controlExecutor.execute {
@@ -270,18 +435,21 @@ class HorusVolumeBoostEngine(
                 reason = exc?.message ?: "Effect creation failed"
             } else {
                 val handle = result.getOrThrow()
-                val setRes = handle.setTargetGainMillibels(gainMb)
-                val enRes = handle.setEnabled(cur.masterEnabled && gainMb > 0)
-                if (cur.masterEnabled && gainMb > 0 && enRes != AudioEffectStatus.ENABLED) {
+                val cappedDb = HorusBoostPolicy.clampGainDbFor(rawGainDb, cur.policyTier, handle.backendType)
+                val cappedMb = HorusBoostPolicy.dbToMillibelsFor(rawGainDb, cur.policyTier, handle.backendType)
+                val setRes = handle.setTargetGainMillibels(cappedMb.millibels)
+                val enRes = handle.setEnabled(cur.masterEnabled && cappedMb.millibels > 0)
+                if (cur.masterEnabled && cappedMb.millibels > 0 && enRes != AudioEffectStatus.ENABLED) {
                     handle.release()
                     status = enRes
                     capability = AudioEffectCapability.UNSUPPORTED
                     reason = "Effect enablement failed ($enRes)"
                 } else {
                     createdHandle = handle
-                    status = if (cur.masterEnabled && gainMb > 0) AudioEffectStatus.ENABLED else AudioEffectStatus.CREATED
+                    effectiveGainDb = if (cur.masterEnabled && cappedMb.millibels > 0) cappedDb.db else 0.0f
+                    status = if (cur.masterEnabled && cappedMb.millibels > 0) AudioEffectStatus.ENABLED else AudioEffectStatus.CREATED
                     capability = AudioEffectCapability.THIRD_PARTY_SESSION_SUPPORTED
-                    reason = "Attached ${handle.backendType.name} ($setRes)"
+                    reason = "Attached ${handle.backendType.name} via ${discoverySource.name} ($setRes)"
                 }
             }
 
@@ -291,9 +459,11 @@ class HorusVolumeBoostEngine(
                 backend = createdHandle?.backendType ?: AudioEffectBackend.NONE,
                 status = status,
                 capability = capability,
-                appliedGainDb = gainDb,
+                appliedGainDb = effectiveGainDb,
                 reason = reason,
                 updatedAtMs = nowMs,
+                discoverySource = discoverySource,
+                measuredDeltaDb = measuredDeltaDb,
             )
             registry.registerOrReuse(pkg, sid, entry) { createdHandle }
             _state.value = _state.value.copy(
@@ -317,24 +487,35 @@ class HorusVolumeBoostEngine(
         }
     }
 
-    private fun applyGainToHandlesLocked(targetDb: TargetGainDb, targetMb: TargetGainMillibels) {
+    private fun applyGainToHandlesLocked(
+        targetDb: TargetGainDb,
+        targetMb: TargetGainMillibels,
+        tier: BoostPolicyTier,
+    ) {
         val nowMs = System.currentTimeMillis()
         if (globalMixEnabled) {
+            val s0Mb = HorusBoostPolicy.dbToMillibelsFor(
+                requestedDb = targetDb.db,
+                tier = tier,
+                backend = AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO,
+            )
             val gh = globalHandle
             if (gh != null) {
-                gh.setTargetGainMillibels(targetMb.millibels)
-                gh.setEnabled(targetMb.millibels > 0)
-            } else if (targetMb.millibels > 0) {
-                ensureGlobalHandleLocked(targetMb.millibels)
+                gh.setTargetGainMillibels(s0Mb.millibels)
+                gh.setEnabled(s0Mb.millibels > 0)
+            } else if (s0Mb.millibels > 0) {
+                ensureGlobalHandleLocked(s0Mb.millibels)
             }
         }
         var lastFailure: AudioEffectStatus? = null
         registry.forEachActiveSlot { entry, handle ->
-            val setRes = handle.setTargetGainMillibels(targetMb.millibels)
+            val cappedDb = HorusBoostPolicy.clampGainDbFor(targetDb.db, tier, handle.backendType)
+            val cappedMb = HorusBoostPolicy.dbToMillibelsFor(targetDb.db, tier, handle.backendType)
+            val setRes = handle.setTargetGainMillibels(cappedMb.millibels)
             val finalStatus = if (setRes == AudioEffectStatus.UPDATE_FAILED) {
                 lastFailure = setRes
                 setRes
-            } else if (targetMb.millibels > 0) {
+            } else if (cappedMb.millibels > 0) {
                 val enRes = handle.setEnabled(true)
                 if (enRes != AudioEffectStatus.ENABLED) lastFailure = enRes
                 enRes
@@ -343,9 +524,9 @@ class HorusVolumeBoostEngine(
             }
             entry.copy(
                 status = finalStatus,
-                appliedGainDb = if (finalStatus == AudioEffectStatus.ENABLED) targetDb.db else 0.0f,
+                appliedGainDb = if (finalStatus == AudioEffectStatus.ENABLED) cappedDb.db else 0.0f,
                 reason = when (finalStatus) {
-                    AudioEffectStatus.ENABLED -> "Active ${handle.backendType.name} (+${"%.1f".format(targetDb.db)} dB)"
+                    AudioEffectStatus.ENABLED -> "Active ${handle.backendType.name} (+${"%.1f".format(cappedDb.db)} dB)"
                     AudioEffectStatus.DISABLED -> "Standby ${handle.backendType.name} (+0.0 dB)"
                     else -> "Gain update failed ($finalStatus)"
                 },
@@ -366,6 +547,9 @@ class HorusVolumeBoostEngine(
     fun shutdown() {
         shutdown = true
         controlExecutor.execute {
+            globalMixEnabled = false
+            verifiedGlobalRouteKey = null
+            verifiedGlobalDeltaDb = null
             runCatching { globalHandle?.release() }
             globalHandle = null
             registry.releaseAll()
@@ -373,6 +557,8 @@ class HorusVolumeBoostEngine(
                 masterEnabled = false,
                 activeStatus = AudioEffectStatus.RELEASED,
                 activeSessions = emptyList(),
+                globalMixEnabled = false,
+                globalMixVerifiedDeltaDb = null,
             )
         }
         controlExecutor.shutdown()

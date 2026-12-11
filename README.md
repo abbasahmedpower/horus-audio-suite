@@ -1,78 +1,61 @@
 ![HORUS Audio Suite Banner](docs/assets/horus_banner.png)
 
-# HORUS Audio Suite (v4.0.0) — حورس للصوتيات
+# HORUS Audio Suite (v9.0.0) — حورس للصوتيات
 
-> **Designed & Engineered by Eng/Abbas AboAlatta — المهندس عباس أبو العطا | سيبرحورس تك (CyberHorus Tech)**  
-> **Evidence-First, Read-Only-by-Default Cross-Platform Bluetooth, DSP, Multi-Host Orchestration, and Acoustic Latency Engineering Platform for Redmi Buds 4 Lite.**
+> **Designed & Engineered by Eng. Abbas AboAlatta — المهندس عباس أبو العطا | سيبرحورس تك (CyberHorus Tech)**
+> **Evidence-First, Read-Only-by-Default Cross-Platform Audio Intelligence, DSP, and Bluetooth Earbuds Diagnostics Suite.**
 
-## 1. Operating Modes & Safety Architecture
-- Default mode is **READ-ONLY (`AUDIT`)**.
-- Explicit modes (`src/buds_lab/core/modes.py`): `AUDIT`, `MONITOR`, `MEASURE`, `GENERATE`, `APPLY`, `RESTORE`.
-- `APPLY` and `RESTORE` require explicit `--confirm` and a SHA-256 validated backup (`backups/windows_v3_backup.json`).
-- **GATT Write Policy**: Disabled in all production paths (`windows`, `linux`, `android`). `research_archive/probe_buds.py` is isolated for historical reference only.
+---
 
-## 2. Multi-Host & Multipoint Orchestration (New in V3)
-- **Capability Registry (`src/buds_lab/core/capability_registry.py`):**
-  - Tracks `native_multipoint`, `two_simultaneous_a2dp_streams`, `a2dp_plus_hfp_cross_host`, `internal_audio_mixing`, `automatic_call_priority`, and `automatic_media_resumption`.
-  - All capabilities default to `NOT_TESTED` until physical hardware evidence is recorded.
-- **Orchestrator (`src/buds_lab/core/multipoint_orchestrator.py`):**
-  - Distinguishes paired, remembered, active ACL, active A2DP, active HFP, current media source, current call source, and verified audible output.
-  - Supports saved connection profiles: `ANDROID_WINDOWS`, `ANDROID_FEDORA`, `DUAL_ANDROID`, `WINDOWS_FEDORA`.
-  - **Mode A (`MODE_A_NATIVE_MULTIPOINT`):** Active only when `native_multipoint == VERIFIED_SUPPORTED`.
-  - **Mode B (`MODE_B_CALL_PRIORITY_RESUMPTION`):** Safe fallback that pauses/ducks computer media on incoming call and resumes after call ends.
-- **Platform Managers:**
-  - Windows: `python -m buds_lab.platforms.windows.multipoint_manager`
-  - Fedora Linux: `python -m buds_lab.platforms.linux.multipoint_manager`
+## 1. Platform Audio Reality & Honest Limits (READ THIS FIRST)
 
-## 3. Capability Matrix (Verified Status)
+HORUS never fabricates capabilities or hides OS sandboxing limits:
 
-| Capability | Windows | Fedora | Android |
+| Platform | System-Wide / External-App Boost | In-App Player DSP (`-1.0 dBTP` Limiter + 10-Band EQ) | Notes & Architectural Boundary |
 |---|---|---|---|
-| BLE Discovery | Verified on hardware (`BleakScanner`) | Not yet verified on Fedora | Implemented (`BluetoothLeScanner`); requires Android Studio build & device test |
-| Battery Monitoring | Verified on hardware (`0xFE2C` L/R; Case=`0x7F` when in-ear) | Not yet verified on Fedora | Unit-tested (`FastPairDecoderTest.kt`); requires device test |
-| GATT Read | Verified (`READ_ONLY_GATT`) | Not yet verified on Fedora | Read-only policy enforced |
-| GATT Write | Disabled by default | Disabled by default | Disabled by default |
-| Audio Audit | Verified on Windows 10/11 (`audio_audit.py`) | Implemented (`pipewire_audit.py`); requires Fedora test | Implemented (`AndroidAudioInspector.kt`); requires device test |
-| EQ Generation | Verified (`dsp_preset_generator.py`, summed-peak Preamp) | Verified JSON export (`redmi_buds4_lite.easyeffects`) | Session-based `AudioEffect` inspection only |
-| EQ Playback | Equalizer APO (`redmi_buds4_lite_eq.txt`, manual import) | EasyEffects (manual import) | In-app session-based only (system-wide EQ not guaranteed) |
-| Multipoint / Call Priority | Orchestrator & PnP inspection unit-tested (`29/29`) | BlueZ `bluetoothctl` parser unit-tested; Fedora test pending | `Multipoint Control Center` + `multipoint/` package (`MultipointStatusManagerTest.kt`) |
-| Latency Measurement | Verified via simulation (`latency_analyzer.py`); mic capture pending | Same Python analyzer | Guidance & external mic workflow |
-| Notifications | Implemented (`NotificationManager`, Toast + `winsound`) | Not implemented | Manifest `POST_NOTIFICATIONS` ready |
+| **Android** | **Partial (NOT every app)** — Tier B works only for apps announcing `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` (`<= 20 dB`); Tier C (`Session 0`, `<= 12 dB`) is opt-in and unlocked **only** if `HorusDeviceTruthProbe` measures a real digital delta on that device+route. OEMs (Xiaomi HyperOS, vivo, OnePlus) frequently restrict or drop global effects. | **100% Reliable (Tier A)** — HORUS Music, Video & IPTV playback runs through `HorusMedia3AudioProcessor` + ITU-R BS.1770-5 true-peak limiter. | Per-app UI always reports truthful states (`NOT_ANNOUNCED`, `PENDING`, `APPLIED(+dB)`, `REFUSED`, `UNSUPPORTED`). |
+| **iOS (Planned)** | **NOT POSSIBLE** — iOS `AVAudioSession` sandboxing prohibits any third-party app from modifying or boosting audio from other apps. | **Supported via shared Rust core (`horus-dsp` staticlib / UniFFI)** — in-app media player only. | HORUS on iOS will strictly be an in-app audio/media DSP player + read-only BLE companion. |
+| **macOS (Planned)** | **Requires a Virtual Audio Driver** — system-wide EQ/boost on macOS requires a signed CoreAudio `AudioServerPlugIn` HAL virtual audio driver installed with explicit user consent. | **Supported via shared Rust core (`horus-dsp`)** | Plain sandboxed macOS apps cannot intercept system audio without a virtual driver. |
+| **Windows** | **Equalizer APO / WASAPI** (manual or guarded config with backup/rollback). | **Supported (`horus-dsp` + Python desktop tools)** | `horus_dsp.dll` is a DSP library, not a registered Windows APO driver. |
+| **Linux** | **PipeWire filter-chain / EasyEffects** (guarded config with rollback). | **Supported (`horus-dsp` + Python desktop tools)** | Native PipeWire integration verified via unit tests. |
 
-## 4. Quick Commands
+---
+
+## 2. Core Engineering Principles
+
+- **Single Source of Truth (`VERSION` = `9.0.0`):** `VERSION` drives `pyproject.toml`, all Rust `Cargo.toml` crates (`horus-core`, `horus-dsp`, `horus-ui`), Android `app/build.gradle.kts`, and CI releases (`tests/test_version_consistency.py`).
+- **Shared Rust Core (`desktop/horus-desktop/crates/horus-dsp/`):** Gain policy, boost truth model, ITU-R BS.1770-5 limiter math, FxLMS/narrowband ANC safety engine, IPTV parser, and Fast Pair decoder live in Rust with a UniFFI contract (`horus_dsp.udl`) and cross-language parity tests (`tests/fixtures/core_parity_vectors.json`) executed on Rust, Python, and Kotlin.
+- **Read-Only Hardware Default (`SafetyGate`):** Zero undocumented GATT writes and zero firmware flashing. Every earbuds telemetry field displays its provenance (`Fast Pair 0xFE2C`, `GATT 0x180F`, `GATT 0x180A`, `Android Audio/BT API`, or `UNKNOWN`).
+- **Virtual ANC Physics Honesty:** Zero hard-coded latency defaults (`UNMEASURED` keeps anti-noise disabled). Broadband feedforward ANC requires measured loop delay `<= 1.5 ms`; Bluetooth A2DP (`~100–300 ms`) is physically infeasible and reported honestly. Any reduction without a calibrated in-ear/coupler mic is labelled **`digital-only, acoustic NOT measured`**.
+- **Release Artifacts Policy:** Build artifacts (`dist/**`, `.apk`, `.aab`, `.exe`, `.dll`, `.deb`, `.rpm`, `.zip`) are **never committed to git**; they are published exclusively via GitHub Releases with `SHA256SUMS.txt`.
+
+---
+
+## 3. Architecture Decisions & Navigation
+
+- **Code Map:** See [CODE_MAP.md](CODE_MAP.md) (and bilingual guide [docs/CODE_MAP_WHERE_TO_EDIT.md](docs/CODE_MAP_WHERE_TO_EDIT.md)).
+- **ADRs (`docs/adr/`):**
+  - [ADR-001: Boost Tier Strategy](docs/adr/ADR-001-boost-tier-strategy.md)
+  - [ADR-002: ANC Feasibility Policy](docs/adr/ADR-002-anc-feasibility-policy.md)
+  - [ADR-003: Device Pack Format](docs/adr/ADR-003-device-pack-format.md)
+  - [ADR-004: Security Model](docs/adr/ADR-004-security-model.md)
+- **Hardware & Audio Matrices:** [docs/DEVICE_MATRIX.md](docs/DEVICE_MATRIX.md), [docs/BOOST_DEVICE_MATRIX.md](docs/BOOST_DEVICE_MATRIX.md), [docs/reports/VIRTUAL_ANC_LATENCY_LAB_REPORT.md](docs/reports/VIRTUAL_ANC_LATENCY_LAB_REPORT.md).
+
+---
+
+## 4. Quick Verification Commands
 
 ```powershell
+# Python unit, fixture, version-consistency, and cross-language parity tests
 $env:PYTHONPATH = "src"
-
-# 1. Run all Python unit, integration, safety, DSP, and latency tests
 python -m unittest discover -s tests -v
 
-# 2. Read-only Windows Audio & Multipoint inspection
-python -m buds_lab.platforms.windows.audio_audit
-python -m buds_lab.platforms.windows.multipoint_manager
+# Rust formatting & workspace tests (horus-core, horus-dsp, horus-ui)
+Set-Location desktop\horus-desktop
+cargo fmt --check
+cargo test --workspace
 
-# 3. Transaction-safe Windows Backup & Restore Dry-Run
-python -m buds_lab.platforms.windows.windows_audio backup
-python -m buds_lab.platforms.windows.windows_audio validate-backup
-python -m buds_lab.platforms.windows.windows_audio restore
-
-# 4. Generate DSP Presets (adaptive peak refinement + safe negative Preamp)
-python -m buds_lab.audio.dsp_preset_generator --profile BALANCED
-
-# 5. Passive BLE Monitor (replay sanitized fixture or live)
-python -m buds_lab.monitoring.buds_monitor --replay-log tests/fixtures/sanitized_traffic_log.txt --no-sound
-
-# 6. Acoustic Latency Measurement (External Microphone)
-python -m buds_lab.audio.latency_analyzer generate-ref --out logs\reference_click.wav
-# Record playback via external mic as logs\cap_off.wav (Low Latency OFF) and logs\cap_on.wav (Low Latency ON):
-python -m buds_lab.audio.latency_analyzer analyze --ref logs\reference_click.wav --cap logs\cap_off.wav --condition low_latency_off
-python -m buds_lab.audio.latency_analyzer analyze --ref logs\reference_click.wav --cap logs\cap_on.wav --condition low_latency_on
+# Android lint, unit tests, and debug APK
+Set-Location ..\..\android\HorusAudioCompanion
+.\gradlew.bat lintDebug testDebugUnitTest assembleDebug --no-daemon --console=plain
 ```
-
-## 5. Android Companion (`android/HorusAudioCompanion/`)
-- Includes `bluetooth/`, `audio/`, `ui/HorusApp.kt` (with **Multipoint Control Center**), and `multipoint/` (`MultipointStatusManager.kt`, `BluetoothConnectionObserver.kt`, `AudioRouteMonitor.kt`, `CallStateObserver.kt`, `DeviceProfileManager.kt`, `AudioSourceCoordinator.kt`, `ConnectionHistoryRepository.kt`).
-- Open `android/HorusAudioCompanion` in **Android Studio**, let Gradle Sync download SDK/Wrapper components, then choose **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**.
-
-## 6. Hardware Low-Latency Mode (Redmi Buds 4 Lite)
-- **Enable:** Press and hold touch areas on **both earbuds simultaneously for 1.5s** until the confirmation tone sounds.
-- **Disable:** Place both earbuds in the charging case and close the lid.

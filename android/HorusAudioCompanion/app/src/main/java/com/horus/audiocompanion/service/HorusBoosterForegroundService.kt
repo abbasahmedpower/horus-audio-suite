@@ -41,9 +41,13 @@ class HorusBoosterForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
+        // Task 7: Re-register AudioEffect & route-safety receivers immediately after OEM process restart
+        sessionBrain.ensureReceiversRegistered()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Re-verify dynamic receivers on every start / START_STICKY OEM restart (intent == null)
+        sessionBrain.ensureReceiversRegistered()
         when (intent?.action) {
             ACTION_STOP_SERVICE -> {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -55,6 +59,11 @@ class HorusBoosterForegroundService : Service() {
                 maxBoostController.setVolumeBoostEnabled(!cur)
                 val updated = maxBoostController.state.value
                 sessionBrain.syncBoostParameters(updated.volumeBoostEnabled, updated.volumeBoostPercent)
+            }
+            null -> {
+                // START_STICKY restart after OEM kill: restore safe boost state (never auto-escalate high gain)
+                val restored = maxBoostController.state.value
+                sessionBrain.syncBoostParameters(restored.volumeBoostEnabled, restored.volumeBoostPercent)
             }
         }
 

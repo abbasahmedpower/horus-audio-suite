@@ -43,10 +43,11 @@ enum class AudioLibraryCategory {
 }
 
 enum class MusicLibraryTab(val label: String) {
-    TRACKS("Tracks"),
+    TRACKS("Songs"),
     ALBUMS("Albums"),
     ARTISTS("Artists"),
     FOLDERS("Folders"),
+    RECENTLY_ADDED("Recent"),
     PLAYLISTS("Playlists"),
 }
 
@@ -58,6 +59,7 @@ enum class VideoLibraryTab(val label: String) {
 enum class LibrarySortOrder {
     TITLE_ASC,
     TITLE_DESC,
+    RECENTLY_ADDED,
     DURATION_DESC,
     DURATION_ASC,
     FOLDER_ASC,
@@ -70,6 +72,10 @@ data class UnifiedLibrarySearchResult(
     val totalCount: Int get() = tracks.size + videos.size
 }
 
+/**
+ * Local audio track with ONCE-computed cached normalized search fields so filtering 10k+
+ * tracks performs zero per-keystroke Unicode NFD allocations.
+ */
 data class LocalAudioTrack(
     val id: Long,
     val uriString: String,
@@ -80,6 +86,10 @@ data class LocalAudioTrack(
     val mimeType: String,
     val folderName: String,
     val category: AudioLibraryCategory = AudioLibraryCategory.MUSIC,
+    val dateAddedSec: Long = 0L,
+    val normalizedTitle: String = HorusTextNormalizer.normalize(title),
+    val normalizedFolder: String = HorusTextNormalizer.normalize(folderName),
+    val cachedSearchableText: String = buildSearchableText(title, artist, album, folderName),
 ) {
     fun toMusicTrackItem(): MusicTrackItem = MusicTrackItem(
         uriString = uriString,
@@ -87,6 +97,23 @@ data class LocalAudioTrack(
         artist = if (album.isNotBlank() && album != "Unknown Album") "$artist • $album" else artist,
         durationMs = durationMs,
     )
+
+    companion object {
+        fun buildSearchableText(
+            title: String,
+            artist: String,
+            album: String,
+            folderName: String,
+        ): String = buildString(title.length + artist.length + album.length + folderName.length + 4) {
+            append(HorusTextNormalizer.normalize(title))
+            append(' ')
+            append(HorusTextNormalizer.normalize(artist))
+            append(' ')
+            append(HorusTextNormalizer.normalize(album))
+            append(' ')
+            append(HorusTextNormalizer.normalize(folderName))
+        }
+    }
 }
 
 data class LocalVideoItem(
@@ -97,11 +124,40 @@ data class LocalVideoItem(
     val mimeType: String,
     val folderName: String,
     val sizeBytes: Long,
-)
+    val dateAddedSec: Long = 0L,
+    val normalizedTitle: String = HorusTextNormalizer.normalize(title),
+    val normalizedFolder: String = HorusTextNormalizer.normalize(folderName),
+    val cachedSearchableText: String = buildSearchableText(title, folderName, mimeType),
+) {
+    companion object {
+        fun buildSearchableText(
+            title: String,
+            folderName: String,
+            mimeType: String,
+        ): String = buildString(title.length + folderName.length + mimeType.length + 3) {
+            append(HorusTextNormalizer.normalize(title))
+            append(' ')
+            append(HorusTextNormalizer.normalize(folderName))
+            append(' ')
+            append(HorusTextNormalizer.normalize(mimeType))
+        }
+    }
+}
 
 object LocalAudioLibraryFilter {
+    private val arabicAwareComparator = Comparator<String> { a, b ->
+        HorusTextNormalizer.compareNormalizedKeys(
+            HorusTextNormalizer.normalize(a),
+            HorusTextNormalizer.normalize(b),
+        )
+    }
+
     fun normalizeSearchText(input: String): String = HorusTextNormalizer.normalize(input)
 
+    /**
+     * Multi-token search using pre-normalized `cachedSearchableText` (ZERO NFD normalization
+     * per track at filter time).
+     */
     fun filterTracks(
         tracks: List<LocalAudioTrack>,
         query: String,
@@ -113,15 +169,16 @@ object LocalAudioLibraryFilter {
         } else {
             tracks.filter { it.category == category }
         }
-        val trimmed = normalizeSearchText(query)
-        val matched = if (trimmed.isEmpty()) {
+        val tokens = HorusTextNormalizer.tokenize(query)
+        val matched = if (tokens.isEmpty()) {
             byCat
+        } else if (tokens.size == 1) {
+            val single = tokens[0]
+            byCat.filter { it.cachedSearchableText.contains(single) }
         } else {
-            byCat.filter { t ->
-                normalizeSearchText(t.title).contains(trimmed) ||
-                    normalizeSearchText(t.artist).contains(trimmed) ||
-                    normalizeSearchText(t.album).contains(trimmed) ||
-                    normalizeSearchText(t.folderName).contains(trimmed)
+            byCat.filter { track ->
+                val hay = track.cachedSearchableText
+                tokens.all { tok -> hay.contains(tok) }
             }
         }
         return sortTracks(matched, sortOrder)
@@ -132,14 +189,16 @@ object LocalAudioLibraryFilter {
         query: String,
         sortOrder: LibrarySortOrder = LibrarySortOrder.TITLE_ASC,
     ): List<LocalVideoItem> {
-        val trimmed = normalizeSearchText(query)
-        val matched = if (trimmed.isEmpty()) {
+        val tokens = HorusTextNormalizer.tokenize(query)
+        val matched = if (tokens.isEmpty()) {
             videos
+        } else if (tokens.size == 1) {
+            val single = tokens[0]
+            videos.filter { it.cachedSearchableText.contains(single) }
         } else {
-            videos.filter { v ->
-                normalizeSearchText(v.title).contains(trimmed) ||
-                    normalizeSearchText(v.folderName).contains(trimmed) ||
-                    normalizeSearchText(v.mimeType).contains(trimmed)
+            videos.filter { video ->
+                val hay = video.cachedSearchableText
+                tokens.all { tok -> hay.contains(tok) }
             }
         }
         return sortVideos(matched, sortOrder)
@@ -158,44 +217,80 @@ object LocalAudioLibraryFilter {
     )
 
     fun sortTracks(tracks: List<LocalAudioTrack>, sortOrder: LibrarySortOrder): List<LocalAudioTrack> = when (sortOrder) {
-        LibrarySortOrder.TITLE_ASC -> tracks.sortedBy { normalizeSearchText(it.title) }
-        LibrarySortOrder.TITLE_DESC -> tracks.sortedByDescending { normalizeSearchText(it.title) }
+        LibrarySortOrder.TITLE_ASC -> tracks.sortedWith { a, b ->
+            HorusTextNormalizer.compareNormalizedKeys(a.normalizedTitle, b.normalizedTitle)
+        }
+        LibrarySortOrder.TITLE_DESC -> tracks.sortedWith { a, b ->
+            HorusTextNormalizer.compareNormalizedKeys(b.normalizedTitle, a.normalizedTitle)
+        }
+        LibrarySortOrder.RECENTLY_ADDED -> tracks.sortedWith(
+            compareByDescending<LocalAudioTrack> { it.dateAddedSec }
+                .thenComparator { a, b -> HorusTextNormalizer.compareNormalizedKeys(a.normalizedTitle, b.normalizedTitle) },
+        )
         LibrarySortOrder.DURATION_DESC -> tracks.sortedWith(
-            compareByDescending<LocalAudioTrack> { it.durationMs }.thenBy { normalizeSearchText(it.title) },
+            compareByDescending<LocalAudioTrack> { it.durationMs }
+                .thenComparator { a, b -> HorusTextNormalizer.compareNormalizedKeys(a.normalizedTitle, b.normalizedTitle) },
         )
         LibrarySortOrder.DURATION_ASC -> tracks.sortedWith(
-            compareBy<LocalAudioTrack> { it.durationMs }.thenBy { normalizeSearchText(it.title) },
+            compareBy<LocalAudioTrack> { it.durationMs }
+                .thenComparator { a, b -> HorusTextNormalizer.compareNormalizedKeys(a.normalizedTitle, b.normalizedTitle) },
         )
-        LibrarySortOrder.FOLDER_ASC -> tracks.sortedWith(
-            compareBy<LocalAudioTrack> { normalizeSearchText(it.folderName) }.thenBy { normalizeSearchText(it.title) },
-        )
+        LibrarySortOrder.FOLDER_ASC -> tracks.sortedWith { a, b ->
+            val cmpFolder = HorusTextNormalizer.compareNormalizedKeys(a.normalizedFolder, b.normalizedFolder)
+            if (cmpFolder != 0) cmpFolder else HorusTextNormalizer.compareNormalizedKeys(a.normalizedTitle, b.normalizedTitle)
+        }
     }
 
     fun sortVideos(videos: List<LocalVideoItem>, sortOrder: LibrarySortOrder): List<LocalVideoItem> = when (sortOrder) {
-        LibrarySortOrder.TITLE_ASC -> videos.sortedBy { normalizeSearchText(it.title) }
-        LibrarySortOrder.TITLE_DESC -> videos.sortedByDescending { normalizeSearchText(it.title) }
+        LibrarySortOrder.TITLE_ASC -> videos.sortedWith { a, b ->
+            HorusTextNormalizer.compareNormalizedKeys(a.normalizedTitle, b.normalizedTitle)
+        }
+        LibrarySortOrder.TITLE_DESC -> videos.sortedWith { a, b ->
+            HorusTextNormalizer.compareNormalizedKeys(b.normalizedTitle, a.normalizedTitle)
+        }
+        LibrarySortOrder.RECENTLY_ADDED -> videos.sortedWith(
+            compareByDescending<LocalVideoItem> { it.dateAddedSec }
+                .thenComparator { a, b -> HorusTextNormalizer.compareNormalizedKeys(a.normalizedTitle, b.normalizedTitle) },
+        )
         LibrarySortOrder.DURATION_DESC -> videos.sortedWith(
-            compareByDescending<LocalVideoItem> { it.durationMs }.thenBy { normalizeSearchText(it.title) },
+            compareByDescending<LocalVideoItem> { it.durationMs }
+                .thenComparator { a, b -> HorusTextNormalizer.compareNormalizedKeys(a.normalizedTitle, b.normalizedTitle) },
         )
         LibrarySortOrder.DURATION_ASC -> videos.sortedWith(
-            compareBy<LocalVideoItem> { it.durationMs }.thenBy { normalizeSearchText(it.title) },
+            compareBy<LocalVideoItem> { it.durationMs }
+                .thenComparator { a, b -> HorusTextNormalizer.compareNormalizedKeys(a.normalizedTitle, b.normalizedTitle) },
         )
-        LibrarySortOrder.FOLDER_ASC -> videos.sortedWith(
-            compareBy<LocalVideoItem> { normalizeSearchText(it.folderName) }.thenBy { normalizeSearchText(it.title) },
-        )
+        LibrarySortOrder.FOLDER_ASC -> videos.sortedWith { a, b ->
+            val cmpFolder = HorusTextNormalizer.compareNormalizedKeys(a.normalizedFolder, b.normalizedFolder)
+            if (cmpFolder != 0) cmpFolder else HorusTextNormalizer.compareNormalizedKeys(a.normalizedTitle, b.normalizedTitle)
+        }
     }
 
     fun groupByAlbum(tracks: List<LocalAudioTrack>): Map<String, List<LocalAudioTrack>> =
-        tracks.groupBy { it.album.ifBlank { "Unknown Album" } }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        tracks.groupBy { it.album.ifBlank { "Unknown Album" } }.toSortedMap(arabicAwareComparator)
 
     fun groupByArtist(tracks: List<LocalAudioTrack>): Map<String, List<LocalAudioTrack>> =
-        tracks.groupBy { it.artist.ifBlank { "Unknown Artist" } }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        tracks.groupBy { it.artist.ifBlank { "Unknown Artist" } }.toSortedMap(arabicAwareComparator)
 
     fun groupByFolder(tracks: List<LocalAudioTrack>): Map<String, List<LocalAudioTrack>> =
-        tracks.groupBy { it.folderName.ifBlank { "Root" } }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        tracks.groupBy { it.folderName.ifBlank { "Root" } }.toSortedMap(arabicAwareComparator)
 
     fun groupVideosByFolder(videos: List<LocalVideoItem>): Map<String, List<LocalVideoItem>> =
-        videos.groupBy { it.folderName.ifBlank { "Root" } }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        videos.groupBy { it.folderName.ifBlank { "Root" } }.toSortedMap(arabicAwareComparator)
+
+    /**
+     * Builds fast-scroll section index (`bucket -> first index in list`) for smooth alphabetical jump.
+     */
+    fun buildFastScrollIndex(tracks: List<LocalAudioTrack>): List<Pair<String, Int>> {
+        val seen = linkedMapOf<String, Int>()
+        tracks.forEachIndexed { idx, track ->
+            val bucket = HorusTextNormalizer.indexBucket(track.normalizedTitle)
+            if (!seen.containsKey(bucket)) {
+                seen[bucket] = idx
+            }
+        }
+        return seen.entries.map { it.key to it.value }
+    }
 
     fun requiredAudioPermission(): String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -211,6 +306,21 @@ object LocalAudioLibraryFilter {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
         else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
+
+    fun evaluateVideoPermissionState(
+        sdkInt: Int,
+        readMediaVideoGranted: Boolean,
+        visualUserSelectedGranted: Boolean,
+        legacyReadStorageGranted: Boolean,
+    ): VideoPermissionState = when {
+        sdkInt >= Build.VERSION_CODES.TIRAMISU -> when {
+            readMediaVideoGranted -> VideoPermissionState.FULL_ACCESS
+            sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && visualUserSelectedGranted -> VideoPermissionState.PARTIAL_ACCESS
+            else -> VideoPermissionState.DENIED
+        }
+        legacyReadStorageGranted -> VideoPermissionState.FULL_ACCESS
+        else -> VideoPermissionState.DENIED
+    }
 }
 
 class LocalAudioLibraryRepository(private val context: Context) : MediaLibraryDataSource {
@@ -220,28 +330,23 @@ class LocalAudioLibraryRepository(private val context: Context) : MediaLibraryDa
     }
 
     override fun getVideoPermissionState(): VideoPermissionState {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val fullGranted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_MEDIA_VIDEO,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (fullGranted) return VideoPermissionState.FULL_ACCESS
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                val partialGranted = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
-                ) == PackageManager.PERMISSION_GRANTED
-                if (partialGranted) return VideoPermissionState.PARTIAL_ACCESS
-            }
-            return VideoPermissionState.DENIED
+        val readVideo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+        } else {
+            false
         }
-
-        val legacyGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_EXTERNAL_STORAGE,
-        ) == PackageManager.PERMISSION_GRANTED
-        return if (legacyGranted) VideoPermissionState.FULL_ACCESS else VideoPermissionState.DENIED
+        val visualPartial = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+        } else {
+            false
+        }
+        val legacy = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        return LocalAudioLibraryFilter.evaluateVideoPermissionState(
+            sdkInt = Build.VERSION.SDK_INT,
+            readMediaVideoGranted = readVideo,
+            visualUserSelectedGranted = visualPartial,
+            legacyReadStorageGranted = legacy,
+        )
     }
 
     override fun hasAnyVideoPermission(): Boolean =
@@ -302,6 +407,8 @@ class LocalAudioLibraryRepository(private val context: Context) : MediaLibraryDa
             add(MediaStore.Audio.Media.ARTIST)
             add(MediaStore.Audio.Media.ALBUM)
             add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.SIZE)
+            add(MediaStore.Audio.Media.DATE_ADDED)
             add(MediaStore.Audio.Media.MIME_TYPE)
             add(MediaStore.Audio.Media.IS_MUSIC)
             add(MediaStore.Audio.Media.IS_PODCAST)
@@ -311,15 +418,19 @@ class LocalAudioLibraryRepository(private val context: Context) : MediaLibraryDa
             }
         }.toTypedArray()
 
-        val selection = "${MediaStore.Audio.Media.DURATION} > 0"
-        val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
+        // Use SIZE > 0 instead of DURATION > 0 so real MP3/Opus files with NULL duration in MediaStore
+        // (verified 506 real MP3 rows on Redmi Note 13 Pro) are not silently dropped.
+        val selection = "${MediaStore.Audio.Media.SIZE} > 0"
+        val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
 
         context.contentResolver.query(collection, projection, selection, null, sortOrder)?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-            val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val durCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
+            val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+            val dateCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
             val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
             val musicCol = cursor.getColumnIndex(MediaStore.Audio.Media.IS_MUSIC)
             val podcastCol = cursor.getColumnIndex(MediaStore.Audio.Media.IS_PODCAST)
@@ -336,8 +447,10 @@ class LocalAudioLibraryRepository(private val context: Context) : MediaLibraryDa
 
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
-                val dur = cursor.getLong(durCol).coerceAtLeast(0L)
-                if (dur == 0L) continue
+                val dur = if (durCol >= 0 && !cursor.isNull(durCol)) cursor.getLong(durCol).coerceAtLeast(0L) else 0L
+                val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol).coerceAtLeast(0L) else 0L
+                if (size <= 0L && dur <= 0L) continue
+                val dateAdded = if (dateCol >= 0 && !cursor.isNull(dateCol)) cursor.getLong(dateCol).coerceAtLeast(0L) else 0L
                 val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "Unknown Track"
                 val artist = cursor.getString(artistCol)?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
                 val album = cursor.getString(albumCol)?.takeIf { it.isNotBlank() } ?: "Unknown Album"
@@ -351,6 +464,10 @@ class LocalAudioLibraryRepository(private val context: Context) : MediaLibraryDa
                     else -> AudioLibraryCategory.RECORDINGS
                 }
                 val contentUri = ContentUris.withAppendedId(collection, id)
+                // Normalize searchable text ONCE here on Dispatchers.IO during scan
+                val normTitle = HorusTextNormalizer.normalize(title)
+                val normFolder = HorusTextNormalizer.normalize(folder)
+                val searchable = LocalAudioTrack.buildSearchableText(title, artist, album, folder)
                 tracks.add(
                     LocalAudioTrack(
                         id = id,
@@ -362,6 +479,10 @@ class LocalAudioLibraryRepository(private val context: Context) : MediaLibraryDa
                         mimeType = mime,
                         folderName = folder,
                         category = cat,
+                        dateAddedSec = dateAdded,
+                        normalizedTitle = normTitle,
+                        normalizedFolder = normFolder,
+                        cachedSearchableText = searchable,
                     ),
                 )
             }
@@ -383,6 +504,7 @@ class LocalAudioLibraryRepository(private val context: Context) : MediaLibraryDa
             add(MediaStore.Video.Media.DURATION)
             add(MediaStore.Video.Media.MIME_TYPE)
             add(MediaStore.Video.Media.SIZE)
+            add(MediaStore.Video.Media.DATE_ADDED)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Video.Media.RELATIVE_PATH)
             }
@@ -391,15 +513,16 @@ class LocalAudioLibraryRepository(private val context: Context) : MediaLibraryDa
         context.contentResolver.query(
             collection,
             projection,
-            "${MediaStore.Video.Media.DURATION} > 0",
+            "${MediaStore.Video.Media.SIZE} > 0",
             null,
-            "${MediaStore.Video.Media.DATE_MODIFIED} DESC",
+            "${MediaStore.Video.Media.DATE_ADDED} DESC",
         )?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
             val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
-            val durCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+            val durCol = cursor.getColumnIndex(MediaStore.Video.Media.DURATION)
             val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
-            val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
+            val sizeCol = cursor.getColumnIndex(MediaStore.Video.Media.SIZE)
+            val dateCol = cursor.getColumnIndex(MediaStore.Video.Media.DATE_ADDED)
             val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
             } else {
@@ -407,15 +530,33 @@ class LocalAudioLibraryRepository(private val context: Context) : MediaLibraryDa
             }
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
-                val dur = cursor.getLong(durCol).coerceAtLeast(0L)
-                if (dur == 0L) continue
+                val dur = if (durCol >= 0 && !cursor.isNull(durCol)) cursor.getLong(durCol).coerceAtLeast(0L) else 0L
+                val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol).coerceAtLeast(0L) else 0L
+                if (size <= 0L && dur <= 0L) continue
+                val dateAdded = if (dateCol >= 0 && !cursor.isNull(dateCol)) cursor.getLong(dateCol).coerceAtLeast(0L) else 0L
                 val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "Video #$id"
                 val mime = cursor.getString(mimeCol) ?: "video/*"
-                val size = cursor.getLong(sizeCol).coerceAtLeast(0L)
                 val relPath = if (relCol >= 0) (cursor.getString(relCol) ?: "Movies/") else "Movies/"
                 val folder = relPath.trimEnd('/').substringAfterLast('/', "Movies")
                 val uri = ContentUris.withAppendedId(collection, id)
-                videos.add(LocalVideoItem(id, uri.toString(), title, dur, mime, folder, size))
+                val normTitle = HorusTextNormalizer.normalize(title)
+                val normFolder = HorusTextNormalizer.normalize(folder)
+                val searchable = LocalVideoItem.buildSearchableText(title, folder, mime)
+                videos.add(
+                    LocalVideoItem(
+                        id = id,
+                        uriString = uri.toString(),
+                        title = title,
+                        durationMs = dur,
+                        mimeType = mime,
+                        folderName = folder,
+                        sizeBytes = size,
+                        dateAddedSec = dateAdded,
+                        normalizedTitle = normTitle,
+                        normalizedFolder = normFolder,
+                        cachedSearchableText = searchable,
+                    ),
+                )
             }
         }
         videos

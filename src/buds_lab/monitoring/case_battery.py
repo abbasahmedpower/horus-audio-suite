@@ -165,6 +165,27 @@ def parse_gatt_bas_level(
     )
 
 
+class LidEventState(str, Enum):
+    OPEN_VERIFIED = "OPEN_VERIFIED"
+    CLOSED_OR_SILENT = "CLOSED_OR_SILENT"
+    UNKNOWN = "UNKNOWN"
+
+
+def decode_fast_pair_lid_event(payload: bytes) -> tuple[LidEventState, BatterySource]:
+    """Derive lid-open popup eligibility ONLY from documented Fast Pair LTV type 0x3 vs 0x4.
+
+    - LTV type 0x3 (show_battery_ui=True) with at least one valid battery slot -> OPEN_VERIFIED.
+    - LTV type 0x4 (show_battery_ui=False) with valid battery -> CLOSED_OR_SILENT.
+    - All-0x7F / truncated / missing battery LTV -> UNKNOWN (never trigger popup).
+    """
+    pkt = decode_fast_pair(payload)
+    if pkt.status != FastPairParseStatus.SUCCESS or pkt.show_battery_ui is None:
+        return LidEventState.UNKNOWN, BatterySource.FAST_PAIR_ADV
+    if pkt.show_battery_ui:
+        return LidEventState.OPEN_VERIFIED, BatterySource.FAST_PAIR_ADV
+    return LidEventState.CLOSED_OR_SILENT, BatterySource.FAST_PAIR_ADV
+
+
 def evaluate_freshness(
     reading: CanonicalBatteryReading,
     monotonic_now: float,

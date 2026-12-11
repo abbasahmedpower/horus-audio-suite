@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -15,23 +16,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.TransparencyUiState
+import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 import java.util.Locale
 
 enum class HorusNoiseControlMode {
     NORMAL,
-    ANC,
-    TRANSPARENCY,
+    HARDWARE_ANC,
+    AMBIENT_PASSTHROUGH,
 }
 
 /**
- * 3-button Noise Control card (Normal | ANC | Transparency) wired to the real
- * [com.horus.audiocompanion.audio.TransparencyMonitorEngine], strictly enforcing hardware honesty:
- * - Hardware ANC is enabled ONLY when the connected headset pack verifies native ANC support.
- * - Transparency toggles the real phone-mic [com.horus.audiocompanion.audio.TransparencyMonitorEngine]
- *   (requiring RECORD_AUDIO + connected headset) and never claims it is earbud hardware ANC.
+ * Deliverable 4 Honest Noise & Ambient Passthrough Control Card:
+ * - Strictly separates Hardware ANC from Ambient Passthrough (TransparencyMonitorEngine).
+ * - NEVER labels host noise reduction, call ENC, or ambient passthrough as "ANC".
  */
 @Composable
 fun HorusNoiseControlCard(
@@ -42,14 +43,14 @@ fun HorusNoiseControlCard(
     onStopTransparency: () -> Unit = {},
     onRequestMicPermission: () -> Unit = {},
 ) {
-    var ancDeniedNotice by remember { mutableStateOf<String?>(null) }
+    var ancNoticeRes by remember { mutableStateOf<Int?>(null) }
     val activeMode = when {
-        transparencyState.isEnabled -> HorusNoiseControlMode.TRANSPARENCY
+        transparencyState.isEnabled -> HorusNoiseControlMode.AMBIENT_PASSTHROUGH
         else -> HorusNoiseControlMode.NORMAL
     }
 
     val statusText = when {
-        ancDeniedNotice != null -> ancDeniedNotice!!
+        ancNoticeRes != null -> stringResource(ancNoticeRes!!)
         transparencyState.isEnabled -> buildString {
             append(transparencyState.statusMessage)
             if (transparencyState.softwarePipelineMedianMs > 0.0) {
@@ -65,44 +66,53 @@ fun HorusNoiseControlCard(
         }
         transparencyState.statusMessage.startsWith("Blocked:") ||
             transparencyState.statusMessage.startsWith("Failed") -> transparencyState.statusMessage
-        hardwareAncSupported -> "وضع التحكم بالضوضاء العتادي متاح لهذه السماعة."
-        else -> "الوضع العادي نشط — عزل الضوضاء العتادي (ANC) غير مكشوف من هذه السماعة؛ وضع الشفافية يستخدم TransparencyMonitorEngine عبر ميكروفون الهاتف عند التفعيل."
+        hardwareAncSupported -> stringResource(R.string.noise_ctrl_hw_anc_supported)
+        else -> stringResource(R.string.noise_ctrl_default_honest)
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(HorusDesignTokens.RadiusCard),
+    ) {
+        Column(
+            modifier = Modifier.padding(HorusDesignTokens.SpaceLg),
+            verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
+        ) {
             Text(
-                text = "التحكم بالضوضاء / Noise Control",
+                text = stringResource(R.string.noise_ctrl_title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
+            ) {
                 FilterChip(
                     selected = activeMode == HorusNoiseControlMode.NORMAL,
                     onClick = {
-                        ancDeniedNotice = null
+                        ancNoticeRes = null
                         onStopTransparency()
                     },
-                    label = { Text("عادي / Normal") },
+                    label = { Text(stringResource(R.string.noise_ctrl_normal)) },
                     modifier = Modifier.weight(1f),
                 )
                 FilterChip(
-                    selected = activeMode == HorusNoiseControlMode.ANC,
+                    selected = activeMode == HorusNoiseControlMode.HARDWARE_ANC,
                     onClick = {
                         onStopTransparency()
-                        ancDeniedNotice = if (hardwareAncSupported) {
-                            "عزل الضوضاء العتادي (Hardware ANC) مفعّل."
+                        ancNoticeRes = if (hardwareAncSupported) {
+                            R.string.noise_ctrl_hw_anc_supported
                         } else {
-                            "غير مدعوم عتادياً من هذه السماعة — معالج الهاتف/البلوتوث لا ينشئ ANC عتادي؛ يتوفر تقليل ضوضاء للميكروفون (ENC) فقط."
+                            R.string.noise_ctrl_hw_anc_unsupported
                         }
                     },
-                    label = { Text("ANC") },
+                    label = { Text(stringResource(R.string.noise_ctrl_hw_anc)) },
                     modifier = Modifier.weight(1f),
                 )
                 FilterChip(
-                    selected = activeMode == HorusNoiseControlMode.TRANSPARENCY,
+                    selected = activeMode == HorusNoiseControlMode.AMBIENT_PASSTHROUGH,
                     onClick = {
-                        ancDeniedNotice = null
+                        ancNoticeRes = null
                         if (transparencyState.isEnabled) {
                             onStopTransparency()
                         } else if (!transparencyState.hasMicPermission && !hardwareTransparencySupported) {
@@ -111,7 +121,14 @@ fun HorusNoiseControlCard(
                             onStartTransparency()
                         }
                     },
-                    label = { Text(if (transparencyState.isEnabled) "الشفافية (ON)" else "الشفافية") },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (transparencyState.isEnabled) R.string.noise_ctrl_passthrough_on
+                                else R.string.noise_ctrl_passthrough,
+                            ),
+                        )
+                    },
                     modifier = Modifier.weight(1f),
                 )
             }

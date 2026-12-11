@@ -45,6 +45,23 @@ data class BinaryTriageMetadata(
     val shannonEntropyBitsPerByte: Double,
     val headerMagicHex: String,
     val likelyEncryptedOrCompressed: Boolean,
+    val extractedStrings: List<String> = emptyList(),
+)
+
+enum class FirmwareUpdateStatus {
+    UP_TO_DATE,
+    UPDATE_AVAILABLE,
+    INSTALLED_VERSION_NOT_EXPOSED,
+    VENDOR_CATALOG_UNKNOWN,
+}
+
+data class FirmwareUpdateCheckResult(
+    val status: FirmwareUpdateStatus,
+    val installedVersion: String?,
+    val installedVersionSource: TelemetrySource,
+    val publishedVersion: String?,
+    val vendorSourceUrl: String?,
+    val summary: String,
 )
 
 data class DiagnosticSignal(
@@ -229,11 +246,67 @@ class FirmwareAnalyzer(
         return findings
     }
 
+    /**
+     * Read-only firmware update check:
+     * Compares installed GATT DIS 0x2A26 version (when exposed) against the vendor's published version
+     * in the catalog. Never performs OTA writes or firmware flashing.
+     */
+    fun checkForVendorUpdate(
+        installedVersion: String?,
+        installedSource: TelemetrySource,
+        publishedVersion: String?,
+        vendorSourceUrl: String?,
+    ): FirmwareUpdateCheckResult {
+        val cleanInstalled = installedVersion?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanPublished = publishedVersion?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanInstalled == null || installedSource == TelemetrySource.UNKNOWN) {
+            return FirmwareUpdateCheckResult(
+                status = FirmwareUpdateStatus.INSTALLED_VERSION_NOT_EXPOSED,
+                installedVersion = null,
+                installedVersionSource = TelemetrySource.UNKNOWN,
+                publishedVersion = cleanPublished,
+                vendorSourceUrl = vendorSourceUrl,
+                summary = "Installed firmware version is not exposed by this device over standard GATT DIS (0x180A/0x2A26).",
+            )
+        }
+        if (cleanPublished == null) {
+            return FirmwareUpdateCheckResult(
+                status = FirmwareUpdateStatus.VENDOR_CATALOG_UNKNOWN,
+                installedVersion = cleanInstalled,
+                installedVersionSource = installedSource,
+                publishedVersion = null,
+                vendorSourceUrl = vendorSourceUrl,
+                summary = "Installed version $cleanInstalled read (${installedSource.shortCode}); no verified public vendor release version in catalog.",
+            )
+        }
+        val cmp = compareVersionStrings(cleanInstalled, cleanPublished)
+        return if (cmp < 0) {
+            FirmwareUpdateCheckResult(
+                status = FirmwareUpdateStatus.UPDATE_AVAILABLE,
+                installedVersion = cleanInstalled,
+                installedVersionSource = installedSource,
+                publishedVersion = cleanPublished,
+                vendorSourceUrl = vendorSourceUrl,
+                summary = "Vendor published $cleanPublished (installed: $cleanInstalled). Update via the official vendor app only; HORUS is strictly read-only.",
+            )
+        } else {
+            FirmwareUpdateCheckResult(
+                status = FirmwareUpdateStatus.UP_TO_DATE,
+                installedVersion = cleanInstalled,
+                installedVersionSource = installedSource,
+                publishedVersion = cleanPublished,
+                vendorSourceUrl = vendorSourceUrl,
+                summary = "Installed firmware ($cleanInstalled) is up to date with published version ($cleanPublished).",
+            )
+        }
+    }
+
     internal fun triageFirmwareImage(bytes: ByteArray): BinaryTriageMetadata {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         val sha256 = digest.joinToString("") { "%02x".format(it) }
         val magic = bytes.take(8).joinToString(" ") { "%02X".format(it) }
         val entropy = computeShannonEntropy(bytes)
+        val strings = extractPrintableStrings(bytes)
 
         return BinaryTriageMetadata(
             sizeBytes = bytes.size,
@@ -241,7 +314,51 @@ class FirmwareAnalyzer(
             shannonEntropyBitsPerByte = entropy,
             headerMagicHex = magic,
             likelyEncryptedOrCompressed = entropy >= 7.5,
+            extractedStrings = strings,
         )
+    }
+
+    internal fun extractPrintableStrings(
+        data: ByteArray,
+        minLength: Int = 5,
+        maxCount: Int = 24,
+    ): List<String> {
+        val results = mutableListOf<String>()
+        val current = StringBuilder()
+        for (b in data) {
+            val c = b.toInt() and 0xFF
+            if (c in 0x20..0x7E) {
+                current.append(c.toChar())
+            } else {
+                if (current.length >= minLength) {
+                    val token = current.toString().trim()
+                    if (token.length >= minLength && token !in results) {
+                        results.add(token.take(80))
+                        if (results.size >= maxCount) return results
+                    }
+                }
+                current.setLength(0)
+            }
+        }
+        if (current.length >= minLength && results.size < maxCount) {
+            val token = current.toString().trim()
+            if (token.length >= minLength && token !in results) {
+                results.add(token.take(80))
+            }
+        }
+        return results
+    }
+
+    private fun compareVersionStrings(a: String, b: String): Int {
+        val pa = a.split('.', '-', '_').mapNotNull { it.toIntOrNull() }
+        val pb = b.split('.', '-', '_').mapNotNull { it.toIntOrNull() }
+        val len = maxOf(pa.size, pb.size)
+        for (i in 0 until len) {
+            val va = pa.getOrElse(i) { 0 }
+            val vb = pb.getOrElse(i) { 0 }
+            if (va != vb) return va.compareTo(vb)
+        }
+        return a.compareTo(b)
     }
 
     private fun computeShannonEntropy(data: ByteArray): Double {

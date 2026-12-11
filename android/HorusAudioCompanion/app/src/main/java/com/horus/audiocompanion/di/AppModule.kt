@@ -116,7 +116,14 @@ object AppModule {
     fun provideHorusSessionBrain(
         @ApplicationContext context: Context,
         boostEngine: HorusVolumeBoostEngine,
-    ): HorusSessionBrain = HorusSessionBrain(context, boostEngine)
+        prefs: HorusPreferencesRepository,
+        maxBoostController: MaxBoostController,
+    ): HorusSessionBrain = HorusSessionBrain(
+        context = context,
+        boostEngine = boostEngine,
+        prefs = prefs,
+        onRouteSafetyDisconnect = { reason -> maxBoostController.onSafeRouteDisconnect(reason) },
+    )
 
     @Provides
     @Singleton

@@ -37,9 +37,9 @@ contents:
     dst: /usr/lib/horus-audio-suite/README.md
     file_info:
       mode: 0644
-  - src: F:/Temp/horus_nfpm_stage/src
+  - src: build/nfpm_stage/src
     dst: /usr/lib/horus-audio-suite/src
     type: tree
-  - src: F:/Temp/horus_nfpm_stage/devices
+  - src: build/nfpm_stage/devices
     dst: /usr/lib/horus-audio-suite/devices
     type: tree

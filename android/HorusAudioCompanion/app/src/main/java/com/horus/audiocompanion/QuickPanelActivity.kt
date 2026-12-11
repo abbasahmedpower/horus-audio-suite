@@ -52,6 +52,7 @@ import com.horus.audiocompanion.audio.boost.HorusSystemVolumeController
 import com.horus.audiocompanion.audio.boost.HorusVolumeBoostEngine
 import com.horus.audiocompanion.ui.components.HorusSwitch
 import com.horus.audiocompanion.ui.theme.HorusAudioTheme
+import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -97,10 +98,11 @@ class QuickPanelActivity : ComponentActivity() {
 
                 val displayStatus = HorusBoostStatusMapper.map(
                     boostEnabled = maxBoostState.volumeBoostEnabled,
-                    requestedGainDb = MaxBoostMath.sliderPercentToGainDb(maxBoostState.volumeBoostPercent),
+                    requestedGainDb = maxBoostState.requestedGainDb,
                     horusPcmActive = horusPcmActive,
                     effectStatus = boostState.activeStatus,
                     hasActiveThirdPartySession = boostState.activeSessions.isNotEmpty(),
+                    globalProbeActive = boostState.globalMixEnabled,
                 )
 
                 val sliderPercent = maxBoostState.volumeBoostPercent.coerceIn(0, 100)
@@ -128,14 +130,14 @@ class QuickPanelActivity : ComponentActivity() {
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                             ) { /* consume click inside card */ },
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(HorusDesignTokens.RadiusCard),
                         colors = CardDefaults.cardColors(
-                            containerColor = Color(0xFF101B2D),
-                            contentColor = Color(0xFFECE7DA),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                         ),
-                        border = BorderStroke(1.dp, Color(0xFFD8A93B).copy(alpha = 0.55f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                     ) {
-                        Column(modifier = Modifier.padding(20.dp)) {
+                        Column(modifier = Modifier.padding(HorusDesignTokens.SpaceXl)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -145,25 +147,25 @@ class QuickPanelActivity : ComponentActivity() {
                                     Icon(
                                         imageVector = Icons.Rounded.Settings,
                                         contentDescription = stringResource(R.string.nav_settings),
-                                        tint = Color(0xFFD8A93B),
+                                        tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                                 Text(
                                     text = stringResource(R.string.quick_panel_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFD8A93B),
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                                 IconButton(onClick = { finish() }) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = stringResource(R.string.action_close),
-                                        tint = Color(0xFFA9A59A),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(HorusDesignTokens.SpaceMd))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -179,8 +181,8 @@ class QuickPanelActivity : ComponentActivity() {
                                     Text(
                                         text = "$sliderPercent% ($effectiveLabel)",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = Color(0xFFD8A93B),
-                                        modifier = Modifier.padding(end = 8.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(end = HorusDesignTokens.SpaceSm),
                                     )
                                     HorusSwitch(
                                         checked = maxBoostState.volumeBoostEnabled,
@@ -202,12 +204,12 @@ class QuickPanelActivity : ComponentActivity() {
                                 },
                                 valueRange = 0f..100f,
                                 colors = SliderDefaults.colors(
-                                    thumbColor = Color(0xFFD8A93B),
-                                    activeTrackColor = Color(0xFFD8A93B),
+                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                    activeTrackColor = MaterialTheme.colorScheme.primary,
                                 ),
                             )
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(HorusDesignTokens.SpaceSm))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -222,7 +224,7 @@ class QuickPanelActivity : ComponentActivity() {
                                 Text(
                                     text = "${volState.percent}%",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFF2FB5A8),
+                                    color = MaterialTheme.colorScheme.secondary,
                                 )
                             }
 
@@ -231,36 +233,36 @@ class QuickPanelActivity : ComponentActivity() {
                                 onValueChange = { systemVolumeController.setPercent(it.toInt()) },
                                 valueRange = 0f..100f,
                                 colors = SliderDefaults.colors(
-                                    thumbColor = Color(0xFF2FB5A8),
-                                    activeTrackColor = Color(0xFF2FB5A8),
+                                    thumbColor = MaterialTheme.colorScheme.secondary,
+                                    activeTrackColor = MaterialTheme.colorScheme.secondary,
                                 ),
                             )
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(HorusDesignTokens.SpaceSm))
 
                             Text(
                                 text = displayStatus.headlineAr,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFECE7DA),
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
                                 text = "${displayStatus.headlineEn} — ${displayStatus.secondaryDetail}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFA9A59A),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(HorusDesignTokens.SpaceLg))
 
                             Button(
                                 onClick = { launchMain(targetTab = null) },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp),
-                                shape = RoundedCornerShape(999.dp),
+                                    .height(HorusDesignTokens.MinTouchTarget),
+                                shape = RoundedCornerShape(HorusDesignTokens.RadiusPill),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFD8A93B),
-                                    contentColor = Color(0xFF0B0D10),
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
                                 ),
                             ) {
                                 Text(

@@ -13,6 +13,8 @@ import java.util.Locale
  * - Strips Arabic tatweel (U+0640).
  * - Normalizes Alef forms (أ إ آ ٱ -> ا), Teh Marbuta (ة -> ه), Alef Maksura / Yeh-Hamza (ى ئ -> ي),
  *   and Waw-Hamza (ؤ -> و).
+ * - Treats filename separators (`_`, `-`, `–`, `—`, `/`, `\`, `|`, `¦`, brackets, punctuation)
+ *   as token spaces so real MediaStore filenames like `موسيقى_حزينه_جدا_(360p)` match `موسيقى حزينة`.
  * - Lowercases using Locale.ROOT and collapses whitespace.
  */
 object HorusTextNormalizer {
@@ -36,6 +38,9 @@ object HorusTextNormalizer {
                 '\u0629' -> '\u0647'                               // ة -> ه
                 '\u0649', '\u0626' -> '\u064A'                     // ى ئ -> ي
                 '\u0624' -> '\u0648'                               // ؤ -> و
+                '_', '-', '\u2013', '\u2014', '/', '\\', '|', '\u00A6',
+                '(', ')', '[', ']', '{', '}', '"', '\'', '\u201C', '\u201D',
+                ',', '\u060C', ';', '\u061B', ':', '.', '!', '?' -> ' '
                 else -> ch
             }
             if (mapped.isWhitespace()) {
@@ -44,7 +49,7 @@ object HorusTextNormalizer {
                     prevSpace = true
                 }
             } else {
-                sb.append(mapped.toString().lowercase(Locale.ROOT))
+                sb.append(mapped.lowercaseChar())
                 prevSpace = false
             }
         }
@@ -52,5 +57,53 @@ object HorusTextNormalizer {
             sb.setLength(sb.length - 1)
         }
         return sb.toString()
+    }
+
+    /**
+     * Splits a query into normalized non-empty search tokens.
+     */
+    fun tokenize(query: String): List<String> {
+        val norm = normalize(query)
+        if (norm.isEmpty()) return emptyList()
+        return norm.split(' ').filter { it.isNotEmpty() }
+    }
+
+    /**
+     * Returns the fast-scroll index bucket label (Arabic initial letter, A–Z, or `#`).
+     */
+    fun indexBucket(normalizedTitle: String): String {
+        val first = normalizedTitle.firstOrNull { !it.isWhitespace() } ?: return "#"
+        return when {
+            first in '\u0621'..'\u064A' -> first.toString()
+            first in 'a'..'z' -> first.uppercaseChar().toString()
+            else -> "#"
+        }
+    }
+
+    /**
+     * Arabic-aware deterministic comparator on pre-normalized keys:
+     * Orders Arabic alphabetically first (with Alef/Teh-Marbuta/Yeh already unified),
+     * then Latin A–Z, then numerals/symbols.
+     */
+    fun compareNormalizedKeys(a: String, b: String): Int {
+        val len = minOf(a.length, b.length)
+        for (i in 0 until len) {
+            val ca = a[i]
+            val cb = b[i]
+            if (ca != cb) {
+                val ga = charSortGroup(ca)
+                val gb = charSortGroup(cb)
+                if (ga != gb) return ga.compareTo(gb)
+                return ca.compareTo(cb)
+            }
+        }
+        return a.length.compareTo(b.length)
+    }
+
+    private fun charSortGroup(ch: Char): Int = when {
+        ch in '\u0621'..'\u064A' -> 0 // Arabic letters first in normalized order
+        ch in 'a'..'z' -> 1           // Latin letters
+        ch in '0'..'9' -> 2           // Digits
+        else -> 3
     }
 }

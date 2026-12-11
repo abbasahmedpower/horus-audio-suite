@@ -4,16 +4,22 @@
   "capabilities": {
     "simulated_battery_telemetry": {
       "state": "SUPPORTED",
+      "access_mode": "READABLE",
       "evidence": {
         "evidence_source": "MockVendor synthetic fixture (NOT a physical earbud)",
+        "evidence_file": "devices/mock_vendor/mock_buds_pro/protocol/adapter.py",
+        "telemetry_source": "VENDOR_PROTOCOL",
         "test_result": "passed",
         "confidence": "Simulated"
       }
     },
     "native_touch_remapping": {
       "state": "UNKNOWN",
+      "access_mode": "UNKNOWN",
       "evidence": {
-        "evidence_source": "none"
+        "evidence_source": "none",
+        "evidence_file": null,
+        "telemetry_source": "UNKNOWN"
       }
     }
   }

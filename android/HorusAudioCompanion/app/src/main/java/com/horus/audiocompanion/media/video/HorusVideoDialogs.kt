@@ -1,0 +1,158 @@
+package com.horus.audiocompanion.media.video
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.horus.audiocompanion.R
+import com.horus.audiocompanion.ui.theme.HorusDesignTokens
+
+@Composable
+internal fun VideoSubtitleDialog(
+    textTracks: List<MediaTrackOption>,
+    subtitleDelayMs: Long,
+    onPickSubtitle: () -> Unit,
+    onSelectTextTrack: (MediaTrackOption) -> Unit,
+    onSubtitleDelayChange: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(HorusDesignTokens.RadiusCard),
+        title = { Text(stringResource(R.string.video_subtitles_cd)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm)) {
+                Button(
+                    onClick = {
+                        onDismiss()
+                        onPickSubtitle()
+                    },
+                    shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                ) {
+                    Text(stringResource(R.string.video_open_file))
+                }
+                textTracks.forEach { tr ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget)
+                            .clickable {
+                                onSelectTextTrack(tr)
+                                onDismiss()
+                            }
+                            .padding(vertical = HorusDesignTokens.SpaceXs),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(tr.label)
+                        if (tr.selected) Text("✓", color = MaterialTheme.colorScheme.secondary)
+                    }
+                }
+                HorizontalDivider()
+                Text(
+                    text = "${"%+.1f".format(subtitleDelayMs / 1000f)} s",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Slider(
+                    value = subtitleDelayMs.toFloat(),
+                    onValueChange = { onSubtitleDelayChange(MxGestureMath.clampSubtitleOffsetMs(it.toLong())) },
+                    valueRange = MxGestureMath.SUBTITLE_OFFSET_MIN_MS.toFloat()..MxGestureMath.SUBTITLE_OFFSET_MAX_MS.toFloat(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm)) {
+                    OutlinedButton(onClick = { onSubtitleDelayChange(MxGestureMath.clampSubtitleOffsetMs(subtitleDelayMs - 500L)) }) { Text("-0.5s") }
+                    OutlinedButton(onClick = { onSubtitleDelayChange(0L) }) { Text("0.0s") }
+                    OutlinedButton(onClick = { onSubtitleDelayChange(MxGestureMath.clampSubtitleOffsetMs(subtitleDelayMs + 500L)) }) { Text("+0.5s") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
+    )
+}
+
+@Composable
+internal fun VideoAudioTrackDialog(
+    audioTracks: List<MediaTrackOption>,
+    audioSessionId: Int,
+    onSelectAudioTrack: (MediaTrackOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(HorusDesignTokens.RadiusCard),
+        title = { Text(stringResource(R.string.video_audio_track_cd)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm)) {
+                if (audioTracks.isEmpty()) {
+                    Text(stringResource(R.string.gauge_session_fmt, audioSessionId))
+                } else {
+                    audioTracks.forEach { tr ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget)
+                                .clickable {
+                                    onSelectAudioTrack(tr)
+                                    onDismiss()
+                                }
+                                .padding(vertical = HorusDesignTokens.SpaceXs),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(tr.label)
+                            if (tr.selected) Text("✓", color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
+    )
+}
+
+@Composable
+internal fun VideoSpeedDialog(
+    currentSpeed: Float,
+    onSelectSpeed: (Float) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(HorusDesignTokens.RadiusCard),
+        title = { Text(stringResource(R.string.video_speed_cd)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs)) {
+                MxGestureMath.PLAYBACK_SPEED_OPTIONS.forEach { sp ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget)
+                            .clickable {
+                                onSelectSpeed(sp)
+                                onDismiss()
+                            }
+                            .padding(vertical = HorusDesignTokens.SpaceXs),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("${sp}x")
+                        if (currentSpeed == sp) Text("✓", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
+    )
+}

@@ -9,21 +9,38 @@ __pycache__/
 .venv/
 venv/
 env/
-dist/
 
-# Android / Gradle / Rust
-.gradle/
-build/
-target/
-local.properties
-*.iml
+# Build & release artifacts (publish via GitHub Releases with SHA256SUMS only — never commit to git)
+dist/
+dist/**
+*.exe
+*.dll
+*.deb
+*.rpm
+*.msi
+*.zip
+*.tar.gz
 *.apk
 *.aab
 *.jks
 *.keystore
+*.sbom.json
+*.cdx.json
+
+# Android / Gradle / Rust
+.gradle/
+build/
+**/build/
+target/
+**/target/
+local.properties
+**/local.properties
+*.iml
 
 # Runtime logs & local backups
 logs/
+logs/**
+*.log
 backups/
 
 # OS & IDEs
@@ -31,4 +48,5 @@ backups/
 Thumbs.db
 .vscode/
 .idea/
+.idea/workspace.xml
 .vs/
