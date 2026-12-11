@@ -1,18 +1,33 @@
 package com.horus.audiocompanion.viewmodel
 
 import androidx.compose.runtime.Immutable
+import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.horus.audiocompanion.audio.*
+import com.horus.audiocompanion.audio.dsp.AutoEqConnectionController
+import com.horus.audiocompanion.audio.dsp.AutoEqDecision
+import com.horus.audiocompanion.audio.dsp.AutoEqCatalogResolver
+import com.horus.audiocompanion.audio.dsp.AutoEqUserProfileStore
+import com.horus.audiocompanion.audio.dsp.ParametricEqImporter
+import com.horus.audiocompanion.audio.dsp.ParametricImportResult
 import com.horus.audiocompanion.bluetooth.BleDeviceTelemetry
+import com.horus.audiocompanion.bluetooth.HorusConnectionState
+import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+data class AutoEqStatus(val activeProfileName: String? = null, val message: String = "AutoEQ idle")
 
 @Immutable
 data class DspUiState(
@@ -41,11 +56,72 @@ data class DspUiState(
 
 @HiltViewModel
 class DspViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val savedStateHandle: SavedStateHandle,
     private val pcmPlayer: HorusPcmPlayer,
     private val dspEngine: HorusDspEngine,
     private val transparencyMonitor: TransparencyMonitorEngine,
+    private val authoritativeRepo: AuthoritativeDeviceRepository,
 ) : ViewModel() {
+    private val autoEqResolver = AutoEqCatalogResolver(appContext)
+    private val autoEqController = AutoEqConnectionController { autoEqResolver.matcher() }
+    private val _autoEqStatus = MutableStateFlow(AutoEqStatus())
+    val autoEqStatus: StateFlow<AutoEqStatus> = _autoEqStatus
+
+    private fun applyAutoEqDecision(decision: AutoEqDecision) {
+        when (decision) {
+            is AutoEqDecision.NoChange -> Unit
+            is AutoEqDecision.Apply -> {
+                val bands = decision.bandsDb
+                savedStateHandle[KEY_BANDS] = bands
+                savedStateHandle[KEY_GAIN] = decision.digitalGainDb
+                val (_, preamp) = HorusDspMath.computeSafePreampDb(bands, decision.digitalGainDb)
+                pcmPlayer.updateParameters(bands, preamp, decision.digitalGainDb)
+                val p = decision.match.profile
+                _autoEqStatus.value = AutoEqStatus(
+                    p.displayName,
+                    "Applied ${p.profileOrigin} profile (${decision.match.evidence}, confidence ${decision.match.confidence}, preamp ${"%.1f".format(preamp)} dB)",
+                )
+            }
+            is AutoEqDecision.Reset -> {
+                val flat = FloatArray(HorusDspMath.BAND_FREQUENCIES_HZ.size) { 0.0f }
+                savedStateHandle[KEY_BANDS] = flat
+                savedStateHandle[KEY_GAIN] = 0.0f
+                pcmPlayer.updateParameters(flat, 0.0f, 0.0f)
+                _autoEqStatus.value = AutoEqStatus(null, "Reset to flat 0 dB: ${decision.reason}")
+            }
+            is AutoEqDecision.Rejected -> _autoEqStatus.value = AutoEqStatus(null, "Not applied: ${decision.reason}")
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            authoritativeRepo.snapshot
+                .map { Triple(it.connectionState == HorusConnectionState.CONNECTED, it.deviceName, it.fastPairModelIdHex) }
+                .distinctUntilChanged()
+                .collect { (connected, name, fp) ->
+                    applyAutoEqDecision(autoEqController.onConnectionChanged(connected, name, fp))
+                }
+        }
+    }
+
+    /** Imports a standard AutoEQ ParametricEQ.txt as an `origin = "user"` profile and re-evaluates the live connection. */
+    fun importParametricEq(text: String, deviceName: String, sourceLabel: String): ParametricImportResult {
+        val result = ParametricEqImporter.parse(text, deviceName, sourceLabel)
+        if (result is ParametricImportResult.Success) {
+            AutoEqUserProfileStore(java.io.File(appContext.filesDir, "autoeq_user_profiles.json")).upsert(result.profile)
+            autoEqResolver.invalidate()
+            val s = authoritativeRepo.snapshot.value
+            // Force a fresh evaluation (controller is idempotent per model id, so reset first).
+            applyAutoEqDecision(autoEqController.onConnectionChanged(false, null, null))
+            applyAutoEqDecision(
+                autoEqController.onConnectionChanged(
+                    s.connectionState == HorusConnectionState.CONNECTED, s.deviceName, s.fastPairModelIdHex,
+                ),
+            )
+        }
+        return result
+    }
     val transparencyState: StateFlow<TransparencyUiState> = transparencyMonitor.state
 
     fun startTransparency() {

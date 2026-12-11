@@ -158,15 +158,29 @@ class AutoEqMatcher(private val profiles: List<AutoEqDeviceProfile>) {
     }
 }
 
-class AutoEqCatalogResolver(context: Context) {
-    private val catalog: CatalogResult by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        runCatching {
+class AutoEqCatalogResolver(private val context: Context) {
+    @Volatile private var cache: CatalogResult? = null
+
+    /** Call after importing a user profile so the next resolve sees it. */
+    fun invalidate() { cache = null }
+
+    private fun catalog(): CatalogResult = cache ?: synchronized(this) { cache ?: loadMerged().also { cache = it } }
+
+    private fun loadMerged(): CatalogResult {
+        val bundled = runCatching {
             context.assets.open("autoeq_profiles.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.map(AutoEqCatalogParser::parse).getOrElse { CatalogResult.Invalid(it.message ?: "asset unreadable") }
+        if (bundled !is CatalogResult.Loaded) return bundled
+        val user = runCatching {
+            AutoEqUserProfileStore(java.io.File(context.filesDir, "autoeq_user_profiles.json")).load()
+        }.getOrDefault(emptyList())
+        val merged = bundled.profiles + user.filter { u -> bundled.profiles.none { it.modelId == u.modelId } }
+        return bundled.copy(profiles = merged)
     }
 
-    fun catalogStatus(): CatalogResult = catalog
-    fun allProfiles(): List<AutoEqDeviceProfile> = (catalog as? CatalogResult.Loaded)?.profiles.orEmpty()
+    fun catalogStatus(): CatalogResult = catalog()
+    fun allProfiles(): List<AutoEqDeviceProfile> = (catalog() as? CatalogResult.Loaded)?.profiles.orEmpty()
+    fun matcher(): AutoEqMatcher = AutoEqMatcher(allProfiles())
     fun resolve(bluetoothName: String?, fastPairModelId: String? = null): AutoEqMatch? =
-        AutoEqMatcher(allProfiles()).resolve(bluetoothName, fastPairModelId)
+        matcher().resolve(bluetoothName, fastPairModelId)
 }
