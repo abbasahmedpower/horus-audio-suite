@@ -393,4 +393,10 @@
     <string name="noise_ctrl_reduction">Noise reduction</string>
     <string name="noise_ctrl_reduction_call_only">Call mic noise reduction (HFP/phone only) — hardware ANC is not supported on this model.</string>
     <string name="noise_ctrl_passthrough_host_desc">Ambient Passthrough uses the phone microphone (NOT hardware ANC).</string>
+    <string name="earbud_view_full">Full set</string>
+    <string name="earbud_view_left">Left bud</string>
+    <string name="earbud_view_right">Right bud</string>
+    <string name="earbud_view_case">Charging case</string>
+    <string name="earbud_view_desc_fmt">%1$s — %2$s</string>
+    <string name="earbud_images_fallback_note">Bundled vector artwork active (no external photos configured)</string>
 </resources>

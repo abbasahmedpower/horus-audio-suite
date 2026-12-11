@@ -70,6 +70,7 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         val CALIBRATION_CONSENT = stringPreferencesKey("calibration_consent_v1")
         val PER_DEVICE_PROFILES = stringPreferencesKey("per_device_audio_profiles_v1")
         val LATENCY_LAB_RECORDS = stringPreferencesKey("latency_lab_records_v1")
+        val ALLOW_MOBILE_DATA_IMAGES = booleanPreferencesKey("allow_mobile_data_images")
     }
 
     private val safeData: Flow<Preferences> = context.horusDataStore.data.catch { exc ->
@@ -268,6 +269,12 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
             current[clean.deviceKey] = clean
             prefs[Keys.PER_DEVICE_PROFILES] = PerDeviceProfileCodec.encodeMap(current)
         }
+    }
+
+    val allowMobileDataForImages: Flow<Boolean> = safeData.map { it[Keys.ALLOW_MOBILE_DATA_IMAGES] ?: false }
+
+    suspend fun setAllowMobileDataForImages(allowed: Boolean) {
+        context.horusDataStore.edit { it[Keys.ALLOW_MOBILE_DATA_IMAGES] = allowed }
     }
 
     val latencyLabRecords: Flow<Map<String, LatencyLabRecord>> = safeData.map { prefs ->

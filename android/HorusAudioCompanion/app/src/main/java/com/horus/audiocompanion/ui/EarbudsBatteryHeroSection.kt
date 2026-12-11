@@ -48,6 +48,7 @@ import com.horus.audiocompanion.bluetooth.LidEventState
 import com.horus.audiocompanion.bluetooth.TelemetrySource
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
 import com.horus.audiocompanion.ui.components.BatterySlotCard
+import com.horus.audiocompanion.ui.components.EarbudsFourViewGallery
 import com.horus.audiocompanion.ui.components.EarbudsModelPickerDialog
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 import java.text.SimpleDateFormat
@@ -243,6 +244,11 @@ fun EarbudsBatteryHeroSection(
                 snap.lastError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
         }
+
+        EarbudsFourViewGallery(
+            identity = resolvedIdentity,
+            bundledDrawableRes = resolvedImage.bundledDrawableRes,
+        )
 
         val leftSrc = if (snap.leftPercent != null) snap.batteryTelemetrySource else TelemetrySource.UNKNOWN
         val rightSrc = if (snap.rightPercent != null) snap.batteryTelemetrySource else TelemetrySource.UNKNOWN

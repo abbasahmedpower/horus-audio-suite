@@ -10,6 +10,35 @@ enum class EarbudsArtworkKind {
     GENERIC_FALLBACK,
 }
 
+enum class EarbudsImageSlot(val fileStem: String) {
+    FULL("full"),
+    LEFT("left"),
+    RIGHT("right"),
+    CASE("case"),
+}
+
+data class EarbudsImageAssetSpec(
+    val url: String,
+    val sha256: String,
+    val license: String,
+    val sourcePage: String,
+    val fetchedDate: String,
+)
+
+data class EarbudsFourViewImages(
+    val full: EarbudsImageAssetSpec? = null,
+    val left: EarbudsImageAssetSpec? = null,
+    val right: EarbudsImageAssetSpec? = null,
+    val caseView: EarbudsImageAssetSpec? = null,
+) {
+    fun specFor(slot: EarbudsImageSlot): EarbudsImageAssetSpec? = when (slot) {
+        EarbudsImageSlot.FULL -> full
+        EarbudsImageSlot.LEFT -> left
+        EarbudsImageSlot.RIGHT -> right
+        EarbudsImageSlot.CASE -> caseView
+    }
+}
+
 data class EarbudsCatalogEntry(
     val modelId: String,
     val fastPairModelId: String?,
@@ -31,6 +60,7 @@ data class EarbudsCatalogEntry(
     val supportedCodecs: List<String> = emptyList(),
     val publishedFirmwareVersion: String? = null,
     val firmwareSourceUrl: String? = null,
+    val images: EarbudsFourViewImages = EarbudsFourViewImages(),
 ) {
     fun artworkKind(): EarbudsArtworkKind = when (artworkKey.lowercase()) {
         "redmi_buds_4_lite" -> EarbudsArtworkKind.REDMI_BUDS_4_LITE
@@ -78,6 +108,7 @@ data class ResolvedEarbudsIdentity(
     val supportedCodecs: List<String> = emptyList(),
     val publishedFirmwareVersion: String? = null,
     val firmwareSourceUrl: String? = null,
+    val images: EarbudsFourViewImages = EarbudsFourViewImages(),
 )
 
 /**
@@ -98,6 +129,50 @@ object EarbudsBatteryFormatter {
  */
 object EarbudsCatalogParser {
     private val isoDateRegex = Regex("""^\d{4}-\d{2}-\d{2}$""")
+    private val sha256Regex = Regex("""^[0-9a-fA-F]{64}$""")
+
+    fun parseImageAssetSpec(raw: Any?): EarbudsImageAssetSpec? {
+        val obj = raw as? Map<*, *> ?: return null
+        val url = obj["url"]?.toString()?.trim().orEmpty()
+        val sha256 = obj["sha256"]?.toString()?.trim()?.lowercase().orEmpty()
+        val license = obj["license"]?.toString()?.trim().orEmpty()
+        val sourcePage = obj["source_page"]?.toString()?.trim().orEmpty()
+        val fetchedDate = obj["fetched_date"]?.toString()?.trim().orEmpty()
+        if (!url.startsWith("https://", ignoreCase = true) || !HorusIptvParser.isSafeStreamUrl(url)) return null
+        if (!sha256Regex.matches(sha256)) return null
+        if (license.isEmpty()) return null
+        if (!sourcePage.startsWith("https://", ignoreCase = true) || !HorusIptvParser.isSafeStreamUrl(sourcePage)) return null
+        if (!isoDateRegex.matches(fetchedDate)) return null
+        return EarbudsImageAssetSpec(
+            url = url,
+            sha256 = sha256,
+            license = license,
+            sourcePage = sourcePage,
+            fetchedDate = fetchedDate,
+        )
+    }
+
+    fun parseFourViewImages(raw: Any?): Pair<EarbudsFourViewImages, Boolean> {
+        if (raw == null) return EarbudsFourViewImages() to true
+        val obj = raw as? Map<*, *> ?: return EarbudsFourViewImages() to false
+        val slots = listOf("full", "left", "right", "case")
+        val parsed = mutableMapOf<String, EarbudsImageAssetSpec?>()
+        for (slot in slots) {
+            val slotVal = obj[slot]
+            if (slotVal == null) {
+                parsed[slot] = null
+            } else {
+                val spec = parseImageAssetSpec(slotVal) ?: return EarbudsFourViewImages() to false
+                parsed[slot] = spec
+            }
+        }
+        return EarbudsFourViewImages(
+            full = parsed["full"],
+            left = parsed["left"],
+            right = parsed["right"],
+            caseView = parsed["case"],
+        ) to true
+    }
 
     fun parse(rawJson: String): EarbudsCatalogLoadResult {
         val root = HorusMiniJson.parse(rawJson) as? Map<*, *>
@@ -146,6 +221,12 @@ object EarbudsCatalogParser {
             val imageUrl = obj["image_url"]?.toString()?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) }
             val fwSource = obj["firmware_source_url"]?.toString()?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) }
 
+            val (fourViews, imagesValid) = parseFourViewImages(obj["images"])
+            if (!imagesValid) {
+                rejected++
+                continue
+            }
+
             valid += EarbudsCatalogEntry(
                 modelId = modelId,
                 fastPairModelId = fastPairModelId,
@@ -167,6 +248,7 @@ object EarbudsCatalogParser {
                 supportedCodecs = supportedCodecs,
                 publishedFirmwareVersion = obj["published_firmware_version"]?.toString()?.trim()?.takeIf { it.isNotEmpty() },
                 firmwareSourceUrl = fwSource,
+                images = fourViews,
             )
         }
 
@@ -344,5 +426,6 @@ class EarbudsIdentityResolver(
         supportedCodecs = supportedCodecs,
         publishedFirmwareVersion = publishedFirmwareVersion,
         firmwareSourceUrl = firmwareSourceUrl,
+        images = images,
     )
 }

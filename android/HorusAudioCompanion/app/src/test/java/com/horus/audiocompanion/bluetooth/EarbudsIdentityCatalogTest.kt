@@ -23,7 +23,7 @@ class EarbudsIdentityCatalogTest {
     @Test
     fun bundledCatalog_validatesSchemaAndContainsXiaomiRedmiBuds4LiteWithAttribution() {
         val parsed = EarbudsCatalogParser.parse(loadBundledCatalogFile())
-        assertEquals(1, parsed.schemaVersion)
+        assertEquals(2, parsed.schemaVersion)
         assertEquals(0, parsed.rejectedInvalidCount)
         assertTrue("Catalog must contain at least 3 attributed entries", parsed.entries.size >= 3)
 

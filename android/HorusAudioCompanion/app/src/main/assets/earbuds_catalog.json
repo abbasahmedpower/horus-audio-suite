@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "catalog_version": "2026.12.10",
+  "schema_version": 2,
+  "catalog_version": "2026.12.11",
   "entries": [
     {
       "model_id": "M2231E1",
@@ -17,6 +17,12 @@
       "image_url": null,
       "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
       "image_attribution": "HORUS Audio Suite bundled vector artwork",
+      "images": {
+        "full": null,
+        "left": null,
+        "right": null,
+        "case": null
+      },
       "has_charging_case": true,
       "supports_fast_pair_battery_tlv": true,
       "supports_hardware_anc": false,
@@ -42,6 +48,12 @@
       "image_url": null,
       "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
       "image_attribution": "HORUS Audio Suite bundled vector artwork",
+      "images": {
+        "full": null,
+        "left": null,
+        "right": null,
+        "case": null
+      },
       "has_charging_case": false,
       "supports_fast_pair_battery_tlv": true,
       "supports_hardware_anc": true,
@@ -66,6 +78,12 @@
       "image_url": null,
       "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
       "image_attribution": "HORUS Audio Suite bundled vector artwork",
+      "images": {
+        "full": null,
+        "left": null,
+        "right": null,
+        "case": null
+      },
       "has_charging_case": true,
       "supports_fast_pair_battery_tlv": true,
       "supports_hardware_anc": false,

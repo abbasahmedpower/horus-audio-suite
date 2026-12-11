@@ -393,4 +393,10 @@
     <string name="noise_ctrl_reduction">تقليل الضوضاء</string>
     <string name="noise_ctrl_reduction_call_only">تقليل ضوضاء ميكروفون المكالمات فقط (HFP/الهاتف) — إلغاء الضوضاء العتادي غير مدعوم في هذا الطراز.</string>
     <string name="noise_ctrl_passthrough_host_desc">الشفافية المحيطية تستخدم ميكروفون الهاتف (وليست ANC عتادياً).</string>
+    <string name="earbud_view_full">الطقم الكامل</string>
+    <string name="earbud_view_left">السماعة اليسرى</string>
+    <string name="earbud_view_right">السماعة اليمنى</string>
+    <string name="earbud_view_case">علبة الشحن</string>
+    <string name="earbud_view_desc_fmt">%1$s — %2$s</string>
+    <string name="earbud_images_fallback_note">الرسوم المتجهة المدمجة نشطة (لم تُضف صور خارجية بعد)</string>
 </resources>
