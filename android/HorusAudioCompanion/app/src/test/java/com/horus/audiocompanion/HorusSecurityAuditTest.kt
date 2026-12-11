@@ -27,11 +27,12 @@ class HorusSecurityAuditTest {
         assertTrue(manifest.contains("""android:allowBackup="false""""))
         assertTrue(manifest.contains("""android:networkSecurityConfig="@xml/network_security_config""""))
 
-        // Internal components MUST NOT be exported
-        assertTrue(manifest.contains("""android:name=".MainActivity"""") && manifest.contains("""android:exported="false""""))
+        // WP2.1: MainActivity is the MAIN/LAUNCHER activity; internal services MUST NOT be exported
+        assertTrue(manifest.contains("""android:name=".MainActivity""""))
         assertTrue(manifest.contains("""android:name=".service.HorusAudioService""""))
         assertTrue(manifest.contains("""android:name=".service.HorusBoosterForegroundService""""))
         assertTrue(manifest.contains("""android:name=".service.QuickBoostOverlayService""""))
+        assertTrue(manifest.contains("""android:exported="false""""))
 
         // Sensitive exported services MUST require official Android system permissions
         assertTrue(manifest.contains("""android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE""""))

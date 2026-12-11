@@ -171,6 +171,46 @@ class HorusUiArchitectureAuditTest {
         assertTrue(src.contains("fun LabSettingsHubScreenPreview"))
     }
 
+    @Test
+    fun wp2_launcherMovedToMainActivity_singleScrollPerScreen_andBackStackToBoost() {
+        val manifest = File(appRoot(), "AndroidManifest.xml").readText()
+        val mainBlock = manifest.substringAfter("""android:name=".MainActivity"""").substringBefore("</activity>")
+        val qpBlock = manifest.substringAfter("""android:name=".QuickPanelActivity"""").substringBefore("</activity>")
+        assertTrue("MainActivity must host MAIN/LAUNCHER", mainBlock.contains("android.intent.action.MAIN") && mainBlock.contains("android.intent.category.LAUNCHER"))
+        assertFalse("QuickPanelActivity must NOT be LAUNCHER", qpBlock.contains("android.intent.category.LAUNCHER"))
+        assertTrue("QuickPanelActivity must accept ACTION_QUICK_PANEL for Tile/Widget/Shortcuts", qpBlock.contains("ACTION_QUICK_PANEL"))
+
+        // C6: No screen may combine verticalScroll and vertical LazyColumn/LazyVerticalGrid in the same file
+        val uiDir = File(appRoot(), "java/com/horus/audiocompanion/ui")
+        listOf(
+            "HorusSettingsScreen.kt",
+            "InfoScreen.kt",
+            "QuickBoostScreen.kt",
+            "DashboardScreen.kt",
+            "BoostHeroScreen.kt",
+            "EarbudsHubScreen.kt",
+            "DiagnosticsScreen.kt",
+        ).forEach { name ->
+            val f = File(uiDir, name)
+            if (f.exists()) {
+                val src = f.readText()
+                val hasVerticalScroll = src.contains(".verticalScroll(")
+                val hasLazyVertical = src.contains("LazyColumn(") || src.contains("LazyVerticalGrid(")
+                assertFalse("Nested vertical scroll + Lazy list risk in $name", hasVerticalScroll && hasLazyVertical)
+            }
+        }
+
+        // WP2.4: BackHandler from non-Boost tabs returns to Boost before exiting
+        val horusAppSrc = File(uiDir, "HorusApp.kt").readText()
+        assertTrue("HorusApp must register BackHandler to return to BOOST tab", horusAppSrc.contains("BackHandler(") && horusAppSrc.contains("HorusNavTab.BOOST.ordinal"))
+
+        // WP2.4: Deep links from shortcuts/Tile/notifications resolve cleanly
+        assertEquals(HorusSection.MUSIC, com.horus.audiocompanion.HorusNavigationIntentRouter.resolve(false, "player").targetSection)
+        assertEquals(HorusSection.VIDEO, com.horus.audiocompanion.HorusNavigationIntentRouter.resolve(false, "video").targetSection)
+        assertEquals(HorusSection.DEVICES, com.horus.audiocompanion.HorusNavigationIntentRouter.resolve(false, "earbuds").targetSection)
+        assertTrue(com.horus.audiocompanion.HorusNavigationIntentRouter.resolve(false, "settings").openSettings)
+    }
+
     private fun contrastRatio(fg: Color, bg: Color): Double {
         val l1 = relativeLuminance(fg)
         val l2 = relativeLuminance(bg)

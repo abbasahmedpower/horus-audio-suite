@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
     private val maxBoostVm: MaxBoostViewModel by viewModels()
 
     private var hasBluetoothPermissions by mutableStateOf(false)
-    private var showQuickBoost by mutableStateOf(true)
+    private var showQuickBoost by mutableStateOf(false)
     private var openSettingsRequested by mutableStateOf(false)
     private var requestedLibrarySegment by mutableStateOf(LibrarySegment.MUSIC)
     private var showVideoPlayer by mutableStateOf(false)
@@ -222,7 +223,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
+        setTheme(R.style.Theme_Horus)
         if (savedInstanceState == null) {
             horusVm.incrementSessionLaunchCount()
         }
@@ -341,7 +344,9 @@ class MainActivity : ComponentActivity() {
                         onRequestMicPermission = {
                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         },
-                        onOpenQuickBoost = { showQuickBoost = true },
+                        onOpenQuickBoost = {
+                            startActivity(Intent(this, QuickPanelActivity::class.java))
+                        },
                         onOpenVideoPlayer = {
                             playerVm.onVideoPlaybackStarted()
                             showVideoPlayer = true

@@ -94,7 +94,7 @@ object HorusNavigationIntentRouter {
                 openSettings = true,
                 targetSection = null,
             )
-            "music" -> NavigationIntentDecision(
+            "music", "player" -> NavigationIntentDecision(
                 skipQuickBoost = true,
                 openSettings = false,
                 targetSection = HorusSection.MUSIC,
@@ -104,7 +104,7 @@ object HorusNavigationIntentRouter {
                 openSettings = false,
                 targetSection = HorusSection.VIDEO,
             )
-            "studio" -> NavigationIntentDecision(
+            "studio", "boost", "home" -> NavigationIntentDecision(
                 skipQuickBoost = true,
                 openSettings = false,
                 targetSection = HorusSection.STUDIO,
@@ -114,7 +114,7 @@ object HorusNavigationIntentRouter {
                 openSettings = false,
                 targetSection = HorusSection.LIVE,
             )
-            "devices" -> NavigationIntentDecision(
+            "devices", "earbuds" -> NavigationIntentDecision(
                 skipQuickBoost = true,
                 openSettings = false,
                 targetSection = HorusSection.DEVICES,

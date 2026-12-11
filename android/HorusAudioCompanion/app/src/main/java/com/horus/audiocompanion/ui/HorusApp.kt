@@ -1,6 +1,7 @@
 package com.horus.audiocompanion.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -165,6 +166,10 @@ fun HorusApp(
 
     val tabs = HorusNavTab.entries
     val selectedIndex = dashState.selectedTab.coerceIn(0, tabs.lastIndex)
+
+    BackHandler(enabled = selectedIndex != HorusNavTab.BOOST.ordinal) {
+        horusVm.selectTab(HorusNavTab.BOOST.ordinal)
+    }
 
     val tabIcon: (HorusNavTab) -> ImageVector = { tab ->
         when (tab) {

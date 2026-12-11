@@ -330,6 +330,7 @@ class QuickPanelActivity : ComponentActivity() {
     }
 
     companion object {
+        const val ACTION_QUICK_PANEL = "com.horus.audiocompanion.ACTION_QUICK_PANEL"
         const val EXTRA_SKIP_QUICK_BOOST = "horus_skip_quick_boost"
         const val EXTRA_TARGET_TAB = "horus_target_tab"
     }

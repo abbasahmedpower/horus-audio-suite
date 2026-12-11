@@ -6,7 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import com.horus.audiocompanion.MainActivity
+import com.horus.audiocompanion.QuickPanelActivity
 
 /**
  * Quick Settings Tile that opens the HORUS Audio Dashboard safely across API 28..35+.
@@ -23,7 +23,8 @@ class HorusTileService : TileService() {
     @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         super.onClick()
-        val intent = Intent(this, MainActivity::class.java).apply {
+        val intent = Intent(this, QuickPanelActivity::class.java).apply {
+            action = QuickPanelActivity.ACTION_QUICK_PANEL
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
