@@ -349,11 +349,11 @@
     <string name="anc_latency_unmeasured_notice">UNMEASURED — No loopback impulse measurement saved for this device yet. Anti-noise generation is disabled.</string>
     <string name="anc_latency_saved_header">Measured Route Latencies (%1$d)</string>
     <string name="anc_acceptance_label">Acoustic Acceptance</string>
-    <string name="noise_ctrl_title">Noise &amp; Passthrough Control</string>
+    <string name="noise_ctrl_title">Noise Compensation &amp; Sound Modes</string>
     <string name="noise_ctrl_normal">Normal</string>
     <string name="noise_ctrl_hw_anc">Hardware ANC</string>
-    <string name="noise_ctrl_passthrough">Ambient Passthrough</string>
-    <string name="noise_ctrl_passthrough_on">Passthrough (ON)</string>
+    <string name="noise_ctrl_passthrough">Noise compensation</string>
+    <string name="noise_ctrl_passthrough_on">Noise compensation (ON)</string>
     <string name="noise_ctrl_hw_anc_unsupported">Hardware ANC is not exposed by this headset. Host noise reduction and call ENC are NOT in-ear ANC.</string>
     <string name="noise_ctrl_hw_anc_supported">Native hardware ANC is verified on this headset.</string>
     <string name="noise_ctrl_default_honest">Normal mode active — Hardware ANC not exposed; Ambient Passthrough (NOT ANC) uses phone mic when enabled.</string>
@@ -399,4 +399,6 @@
     <string name="earbud_view_case">Charging case</string>
     <string name="earbud_view_desc_fmt">%1$s — %2$s</string>
     <string name="earbud_images_fallback_note">Bundled vector artwork active (no external photos configured)</string>
+    <string name="why_no_anc_title">Why no ANC on these earbuds?</string>
+    <string name="why_no_anc_body">Active noise cancellation requires total loop latency &lt;= 1.5 ms. Bluetooth A2DP adds ~100–300 ms, and Redmi Buds 4 Lite has no internal ANC DSP. HORUS offers bounded Noise Compensation (speech-band EQ lift, zero recording) instead.</string>
 </resources>

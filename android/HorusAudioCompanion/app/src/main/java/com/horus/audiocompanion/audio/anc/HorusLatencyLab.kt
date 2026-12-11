@@ -87,9 +87,9 @@ object CrossCorrelationDelayEstimator {
     const val MIN_VALID_CORRELATION = 0.25f
 
     /** Generates a short low-level broadband Hann-windowed chirp pulse (-18 dBFS peak). */
-    fun generateProbePulse(sampleRateHz: Int, pulseLengthSamples: Int = 256, peakLinear: Float = 0.125f): FloatArray {
-        val n = pulseLengthSamples.coerceIn(64, 1024)
-        val safePeak = peakLinear.coerceIn(0.01f, 0.25f)
+    fun generateProbePulse(sampleRateHz: Int, pulseLengthSamples: Int = 2048, peakLinear: Float = 0.35f): FloatArray {
+        val n = pulseLengthSamples.coerceIn(64, 4096)
+        val safePeak = peakLinear.coerceIn(0.01f, 0.50f)
         val out = FloatArray(n)
         val f0 = 800.0
         val f1 = 4_800.0
@@ -129,10 +129,15 @@ object CrossCorrelationDelayEstimator {
         var bestCorr = 0.0f
         for (lag in minLagSamples..upperLag) {
             val start = emitOffsetSamples + lag
+            var sumSig = 0.0
+            for (k in referencePulse.indices) {
+                sumSig += recorded[start + k].toDouble()
+            }
+            val meanSig = sumSig / referencePulse.size.toDouble()
             var dot = 0.0
             var sigEnergy = 0.0
             for (k in referencePulse.indices) {
-                val s = recorded[start + k].toDouble()
+                val s = recorded[start + k].toDouble() - meanSig
                 dot += referencePulse[k].toDouble() * s
                 sigEnergy += s * s
             }
@@ -242,7 +247,7 @@ class HorusLatencyLabMeasurer(private val context: Context) {
             return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "RECORD_AUDIO permission required for Latency Lab loopback.")
         }
 
-        val pulse = CrossCorrelationDelayEstimator.generateProbePulse(sampleRateHz, 256, peakLinear = 0.125f)
+        val pulse = CrossCorrelationDelayEstimator.generateProbePulse(sampleRateHz, 2048, peakLinear = 0.35f)
         val totalSamples = sampleRateHz // 1.0 second capture window
         val emitOffset = sampleRateHz / 5 // Emit at 200 ms so capture is steady
         val txBuf = FloatArray(totalSamples)
@@ -261,17 +266,9 @@ class HorusLatencyLabMeasurer(private val context: Context) {
         var rec: AudioRecord? = null
         var trk: AudioTrack? = null
         try {
-            rec = AudioRecord.Builder()
-                .setAudioSource(MediaRecorder.AudioSource.UNPROCESSED)
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                        .setSampleRate(sampleRateHz)
-                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                        .build(),
-                )
-                .setBufferSizeInBytes(minIn * 2)
-                .build()
+            val localRec = buildBestLoopbackRecorder(sampleRateHz, minIn * 2)
+                ?: return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Failed to initialize loopback AudioRecord.")
+            rec = localRec
 
             trk = AudioTrack.Builder()
                 .setAudioAttributes(
@@ -371,6 +368,29 @@ class HorusLatencyLabMeasurer(private val context: Context) {
             runCatching { rec?.stop(); rec?.release() }
             runCatching { trk?.pause(); trk?.flush(); trk?.stop(); trk?.release() }
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun buildBestLoopbackRecorder(sampleRateHz: Int, bufferBytes: Int): AudioRecord? {
+        val sources = listOf(MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.MIC)
+        for (src in sources) {
+            val rec = runCatching {
+                AudioRecord.Builder()
+                    .setAudioSource(src)
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                            .setSampleRate(sampleRateHz)
+                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                            .build(),
+                    )
+                    .setBufferSizeInBytes(bufferBytes)
+                    .build()
+            }.getOrNull()
+            if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) return rec
+            runCatching { rec?.release() }
+        }
+        return null
     }
 
     private fun unmeasuredRecord(

@@ -349,11 +349,11 @@
     <string name="anc_latency_unmeasured_notice">غير مُقاس (UNMEASURED) — لم يتم تسجيل قياس Loopback لهذا الجهاز بعد؛ توليد الضوضاء المضادة معطّل.</string>
     <string name="anc_latency_saved_header">قياسات زمن المسارات (%1$d)</string>
     <string name="anc_acceptance_label">اعتماد القياس الصوتي</string>
-    <string name="noise_ctrl_title">التحكم بالصوت المحيط</string>
+    <string name="noise_ctrl_title">تعويض الضوضاء وأوضاع الصوت</string>
     <string name="noise_ctrl_normal">عادي</string>
     <string name="noise_ctrl_hw_anc">ANC عتادي</string>
-    <string name="noise_ctrl_passthrough">الشفافية (تمرير الصوت)</string>
-    <string name="noise_ctrl_passthrough_on">الشفافية (مفعّلة)</string>
+    <string name="noise_ctrl_passthrough">تعويض الضوضاء</string>
+    <string name="noise_ctrl_passthrough_on">تعويض الضوضاء (مفعّل)</string>
     <string name="noise_ctrl_hw_anc_unsupported">عزل الضوضاء العتادي (Hardware ANC) غير مدعوم من هذه السماعة. تقليل الضوضاء على الهاتف أو المكالمات (ENC) ليس ANC داخل الأذن.</string>
     <string name="noise_ctrl_hw_anc_supported">عزل الضوضاء العتادي (Hardware ANC) موثّق على هذه السماعة.</string>
     <string name="noise_ctrl_default_honest">الوضع العادي نشط — ANC العتادي غير مكشوف؛ الشفافية (ليست ANC) تستخدم ميكروفون الهاتف عند التفعيل.</string>
@@ -399,4 +399,6 @@
     <string name="earbud_view_case">علبة الشحن</string>
     <string name="earbud_view_desc_fmt">%1$s — %2$s</string>
     <string name="earbud_images_fallback_note">الرسوم المتجهة المدمجة نشطة (لم تُضف صور خارجية بعد)</string>
+    <string name="why_no_anc_title">لماذا لا يوجد إلغاء ضوضاء (ANC) على هذه السماعة؟</string>
+    <string name="why_no_anc_body">إلغاء الضوضاء النشط يتطلب تأخيراً كلياً &lt;= 1.5 مللي ثانية، بينما يضيف البلوتوث A2DP تأخيراً ~100–300 مللي ثانية، وهذه السماعة لا تحتوي على معالج ANC عتادي. يوفر حورس تعويض ضوضاء محدوداً (رفع نطاق الكلام دون تسجيل).</string>
 </resources>
