@@ -1,0 +1,10 @@
+{
+  "schema_version": "1.0.0",
+  "graphic_eq_bands_hz": [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],
+  "safety_policy": {
+    "apply_preamp_headroom": true,
+    "true_peak_ceiling_dbtp": -1.0,
+    "auto_bypass_on_bluetooth_disconnect": true
+  },
+  "profiles": []
+}
