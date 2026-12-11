@@ -358,4 +358,11 @@
     <string name="noise_ctrl_hw_anc_supported">عزل الضوضاء العتادي (Hardware ANC) موثّق على هذه السماعة.</string>
     <string name="noise_ctrl_default_honest">الوضع العادي نشط — ANC العتادي غير مكشوف؛ الشفافية (ليست ANC) تستخدم ميكروفون الهاتف عند التفعيل.</string>
     <string name="video_bt_sync_fmt">تزامن الصوت والصورة (بلوتوث): %1$+d مللي ثانية</string>
+    <string name="calibration_consent_title">المعايرة التلقائية لمسار الصوت</string>
+    <string name="calibration_consent_body">يُصدر تطبيق حورس نغمة قياس قصيرة ومنخفضة جداً (-20 dBFS لمدة 250 مللي ثانية) للتحقق من دعم هاتفك لتعزيز صوت التطبيقات الخارجية على المسار الحالي، وتُعاد المعايرة تلقائياً عند التبديل بين السماعة والسماعات السلكية أو البلوتوث.</string>
+    <string name="calibration_consent_accept">موافق ومعايرة الآن</string>
+    <string name="calibration_consent_decline">لاحقاً</string>
+    <string name="calibration_recalibrate_btn">معايرة مسار الصوت</string>
+    <string name="boost_oem_battery_title">إبقاء التعزيز نشطاً في الخلفية</string>
+    <string name="boost_oem_battery_action">فتح إعدادات البطارية والتشغيل التلقائي</string>
 </resources>

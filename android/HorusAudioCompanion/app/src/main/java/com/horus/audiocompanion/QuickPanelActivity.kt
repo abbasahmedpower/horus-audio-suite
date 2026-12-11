@@ -2,9 +2,16 @@ package com.horus.audiocompanion
 
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.horus.audiocompanion.audio.HorusSessionBrain
+import com.horus.audiocompanion.service.HorusBoosterForegroundService
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -77,6 +84,9 @@ class QuickPanelActivity : ComponentActivity() {
     @Inject
     lateinit var sessionCoordinator: AudioSessionCoordinator
 
+    @Inject
+    lateinit var sessionBrain: HorusSessionBrain
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -84,11 +94,14 @@ class QuickPanelActivity : ComponentActivity() {
         window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
         maxBoostController.refreshSystemState()
         systemVolumeController.refresh()
+        sessionBrain.ensureReceiversRegistered()
 
         setContent {
             HorusAudioTheme {
+                val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                 val maxBoostState by maxBoostController.state.collectAsStateWithLifecycle()
                 val boostState by boostEngine.state.collectAsStateWithLifecycle()
+                val sessionBrainState by sessionBrain.state.collectAsStateWithLifecycle()
                 val volState by systemVolumeController.state.collectAsStateWithLifecycle()
                 val sessionSnap by sessionCoordinator.snapshot.collectAsStateWithLifecycle()
 
@@ -102,8 +115,29 @@ class QuickPanelActivity : ComponentActivity() {
                     horusPcmActive = horusPcmActive,
                     effectStatus = boostState.activeStatus,
                     hasActiveThirdPartySession = boostState.activeSessions.isNotEmpty(),
-                    globalProbeActive = boostState.globalMixEnabled,
+                    globalProbeActive = boostState.globalMixEnabled || sessionBrainState.tier3GlobalMixEnabled,
+                    probeFailureReason = sessionBrainState.calibrationFailureReason,
+                    isCalibrating = sessionBrainState.isCalibrating,
+                    measuredGlobalDeltaDb = sessionBrainState.currentRouteProbe?.globalSessionZeroLoudness?.measuredDeltaDb,
                 )
+
+                if (sessionBrainState.calibrationConsentState == "UNSET") {
+                    AlertDialog(
+                        onDismissRequest = { sessionBrain.declineCalibrationConsent() },
+                        title = { Text(stringResource(R.string.calibration_consent_title)) },
+                        text = { Text(stringResource(R.string.calibration_consent_body)) },
+                        confirmButton = {
+                            Button(onClick = { sessionBrain.acceptCalibrationConsent() }) {
+                                Text(stringResource(R.string.calibration_consent_accept))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { sessionBrain.declineCalibrationConsent() }) {
+                                Text(stringResource(R.string.calibration_consent_decline))
+                            }
+                        },
+                    )
+                }
 
                 val sliderPercent = maxBoostState.volumeBoostPercent.coerceIn(0, 100)
                 val effectiveLabel = if (maxBoostState.volumeBoostEnabled) {
@@ -188,7 +222,15 @@ class QuickPanelActivity : ComponentActivity() {
                                         checked = maxBoostState.volumeBoostEnabled,
                                         onCheckedChange = { enabled ->
                                             maxBoostController.setVolumeBoostEnabled(enabled)
-                                            boostEngine.setMasterEnabled(enabled)
+                                            val updated = maxBoostController.state.value
+                                            sessionBrain.syncBoostParameters(updated.volumeBoostEnabled, updated.volumeBoostPercent)
+                                            val svc = Intent(this@QuickPanelActivity, HorusBoosterForegroundService::class.java)
+                                            if (enabled) {
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+                                                sessionBrain.ensureRouteCalibrated(debounceMs = 0L, reason = "quick_panel_toggle_on")
+                                            } else {
+                                                stopService(svc)
+                                            }
                                         },
                                         contentDescriptionLabel = stringResource(R.string.quick_panel_volume_boost),
                                     )
@@ -241,13 +283,13 @@ class QuickPanelActivity : ComponentActivity() {
                             Spacer(modifier = Modifier.height(HorusDesignTokens.SpaceSm))
 
                             Text(
-                                text = displayStatus.headlineAr,
+                                text = if (isRtl) displayStatus.headlineAr else displayStatus.headlineEn,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "${displayStatus.headlineEn} — ${displayStatus.secondaryDetail}",
+                                text = if (isRtl) displayStatus.secondaryDetail else displayStatus.secondaryDetailEn,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

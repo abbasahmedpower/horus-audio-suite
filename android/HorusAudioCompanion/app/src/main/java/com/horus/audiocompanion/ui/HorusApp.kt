@@ -123,6 +123,8 @@ fun HorusApp(
     initialShowSettings: Boolean = false,
     onSettingsDismissed: () -> Unit = {},
     onRunTruthProbe: () -> Unit = {},
+    onAcceptCalibrationConsent: () -> Unit = {},
+    onDeclineCalibrationConsent: () -> Unit = {},
     onToggleMeasuredSessionZero: (Boolean) -> Unit = {},
     onToggleShizukuDiscovery: (Boolean) -> Unit = {},
     onPollShizuku: () -> Unit = {},
@@ -299,6 +301,8 @@ fun HorusApp(
                                 onResetEqFlat = playerVm::resetEqToFlat,
                                 onUndoEq = playerVm::undoEqChange,
                                 onRestoreSavedEq = playerVm::restoreLastSavedPreset,
+                                onAcceptCalibrationConsent = onAcceptCalibrationConsent,
+                                onDeclineCalibrationConsent = onDeclineCalibrationConsent,
                             )
                             HorusNavTab.EARBUDS -> EarbudsHubScreen(
                                 snap = authSnap,

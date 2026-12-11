@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -22,6 +24,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import com.horus.audiocompanion.audio.boost.TruthProbeFailureReason
+import com.horus.audiocompanion.service.OemBatteryGuidance
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,8 +78,12 @@ fun BoostHeroScreen(
     onResetEqFlat: () -> Unit,
     onUndoEq: () -> Unit,
     onRestoreSavedEq: () -> Unit,
+    onAcceptCalibrationConsent: () -> Unit = {},
+    onDeclineCalibrationConsent: () -> Unit = {},
 ) {
+    val context = LocalContext.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val oemChecklist = remember(context) { OemBatteryGuidance.buildChecklistForContext(context) }
     val hasActiveThirdParty = sessionBrainState.perAppResults.any {
         it.outcome == PerAppBoostOutcome.APPLIED ||
             it.outcome == PerAppBoostOutcome.PENDING ||
@@ -94,8 +104,30 @@ fun BoostHeroScreen(
         effectStatus = derivedEffectStatus,
         hasActiveThirdPartySession = hasActiveThirdParty,
         globalProbeActive = sessionBrainState.tier3GlobalMixEnabled,
+        probeFailureReason = sessionBrainState.calibrationFailureReason,
+        isCalibrating = sessionBrainState.isCalibrating,
+        measuredGlobalDeltaDb = sessionBrainState.currentRouteProbe?.globalSessionZeroLoudness?.measuredDeltaDb,
     )
+    val statusDetailLocalized = if (isRtl) displayStatus.secondaryDetail else displayStatus.secondaryDetailEn
     var showEqStudio by remember { mutableStateOf(false) }
+
+    if (sessionBrainState.calibrationConsentState == "UNSET") {
+        AlertDialog(
+            onDismissRequest = onDeclineCalibrationConsent,
+            title = { Text(stringResource(R.string.calibration_consent_title)) },
+            text = { Text(stringResource(R.string.calibration_consent_body)) },
+            confirmButton = {
+                Button(onClick = onAcceptCalibrationConsent) {
+                    Text(stringResource(R.string.calibration_consent_accept))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDeclineCalibrationConsent) {
+                    Text(stringResource(R.string.calibration_consent_decline))
+                }
+            },
+        )
+    }
 
     if (showDualPane) {
         Row(
@@ -111,7 +143,9 @@ fun BoostHeroScreen(
                         boostState = boostState,
                         playerState = playerState,
                         statusHeadline = if (isRtl) displayStatus.headlineAr else displayStatus.headlineEn,
-                        statusDetail = displayStatus.secondaryDetail,
+                        statusDetail = statusDetailLocalized,
+                        showRecalibrateAction = sessionBrainState.calibrationFailureReason != TruthProbeFailureReason.NONE && !sessionBrainState.isCalibrating,
+                        onRecalibrate = onAcceptCalibrationConsent,
                         onToggleBoost = onToggleBoost,
                         onBoostPercentChange = onBoostPercentChange,
                     )
@@ -170,10 +204,48 @@ fun BoostHeroScreen(
                 boostState = boostState,
                 playerState = playerState,
                 statusHeadline = if (isRtl) displayStatus.headlineAr else displayStatus.headlineEn,
-                statusDetail = displayStatus.secondaryDetail,
+                statusDetail = statusDetailLocalized,
+                showRecalibrateAction = sessionBrainState.calibrationFailureReason != TruthProbeFailureReason.NONE && !sessionBrainState.isCalibrating,
+                onRecalibrate = onAcceptCalibrationConsent,
                 onToggleBoost = onToggleBoost,
                 onBoostPercentChange = onBoostPercentChange,
             )
+        }
+        if (!oemChecklist.ignoringBatteryOptimizations) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(HorusDesignTokens.RadiusTile),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(HorusDesignTokens.SpaceMd),
+                        verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
+                    ) {
+                        Text(
+                            text = if (isRtl) oemChecklist.titleAr else oemChecklist.titleEn,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        val firstStep = if (isRtl) oemChecklist.stepsAr.firstOrNull() else oemChecklist.stepsEn.firstOrNull()
+                        if (!firstStep.isNullOrBlank()) {
+                            Text(
+                                text = firstStep,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { OemBatteryGuidance.openOemBatterySettings(context) },
+                            shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                        ) {
+                            Text(stringResource(R.string.boost_oem_battery_action))
+                        }
+                    }
+                }
+            }
         }
         item {
             BoostSystemVolumeCard(
@@ -219,6 +291,8 @@ private fun BoostPrimaryControlCard(
     playerState: MusicPlayerUiState,
     statusHeadline: String,
     statusDetail: String,
+    showRecalibrateAction: Boolean,
+    onRecalibrate: () -> Unit,
     onToggleBoost: (Boolean) -> Unit,
     onBoostPercentChange: (Int) -> Unit,
 ) {
@@ -295,6 +369,17 @@ private fun BoostPrimaryControlCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (showRecalibrateAction) {
+                        OutlinedButton(
+                            onClick = onRecalibrate,
+                            shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                        ) {
+                            Text(stringResource(R.string.calibration_recalibrate_btn))
+                        }
+                    }
                 }
             }
         }

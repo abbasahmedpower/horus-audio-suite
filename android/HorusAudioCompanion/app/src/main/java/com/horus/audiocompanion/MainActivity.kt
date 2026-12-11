@@ -323,6 +323,8 @@ class MainActivity : ComponentActivity() {
                         onSystemVolumePercentChange = maxBoostVm::setSystemSoundPercent,
                         initialLibrarySegment = requestedLibrarySegment,
                         onRunTruthProbe = maxBoostVm::runPerDeviceTruthProbe,
+                        onAcceptCalibrationConsent = maxBoostVm::acceptCalibrationConsent,
+                        onDeclineCalibrationConsent = maxBoostVm::declineCalibrationConsent,
                         onToggleMeasuredSessionZero = { maxBoostVm.setTier3GlobalMixOptIn(it) },
                         onToggleShizukuDiscovery = { maxBoostVm.setShizukuDiscoveryOptIn(it) },
                         onPollShizuku = { maxBoostVm.pollShizukuSessionsOnce() },

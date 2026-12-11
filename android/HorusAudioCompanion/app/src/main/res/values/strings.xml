@@ -358,4 +358,11 @@
     <string name="noise_ctrl_hw_anc_supported">Native hardware ANC is verified on this headset.</string>
     <string name="noise_ctrl_default_honest">Normal mode active — Hardware ANC not exposed; Ambient Passthrough (NOT ANC) uses phone mic when enabled.</string>
     <string name="video_bt_sync_fmt">Bluetooth A/V Sync Offset: %1$+d ms</string>
+    <string name="calibration_consent_title">Automatic Audio Route Calibration</string>
+    <string name="calibration_consent_body">HORUS plays a brief low-level test tone (-20 dBFS, 250 ms) to verify whether your phone supports external-app boost on the current output. It automatically re-runs whenever you switch speaker, wired, or Bluetooth audio routes.</string>
+    <string name="calibration_consent_accept">Allow &amp; Calibrate</string>
+    <string name="calibration_consent_decline">Not Now</string>
+    <string name="calibration_recalibrate_btn">Calibrate Output Route</string>
+    <string name="boost_oem_battery_title">Keep Booster Active in Background</string>
+    <string name="boost_oem_battery_action">Open Battery &amp; Autostart Settings</string>
 </resources>
