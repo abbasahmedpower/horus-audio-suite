@@ -45,3 +45,21 @@ Previously, `DualMicrophoneAcquisitionEvaluator` in `HorusVirtualAncEngine.kt` s
 - Mandatory `-1.0 dBTP` (`0.89125` linear) output ceiling limiter on anti-noise and ENC paths.
 - Instant bypass (`anti_noise = 0.0`) on: `LATENCY_UNMEASURED`, `CAUSALITY_EXCEEDED`, `SINGLE_MIC_DEGRADED`, `MIC_LOST`, `ROUTE_CHANGED`, `DEADLINE_MISSED`, `OUTPUT_CLIPPED`, `FILTER_DIVERGED`, `NON_FINITE_SIGNAL`, and `SECONDARY_PATH_UNCALIBRATED`.
 - Volume compensation boost invariant: `volumeCompensationBoostDb == 0.0f` (**HORUS never raises playback volume to compensate for noise or ANC bypass**).
+
+---
+
+## 5. Phase 3 Live Hardware Execution (`2026-12-11`, Xiaomi Redmi Note 13 Pro `qwwkus4tca9xvwj7`)
+
+Raw evidence saved in `docs/evidence/live_device_verification_v3.txt`:
+
+1. **`DualMicrophoneAcquisition` (Built-in Speaker route, live hardware):**
+   - **Measured Result:** `status=DEGRADED_SINGLE_MIC_ONLY`, `builtIn=23117RA68G(id=16, opened=true)`, `headset=null(id=null, opened=false)`, `duplicateStreamDetected=false`, `hfpDroppedA2dp=false`.
+   - **Verdict (`VERIFIED`):** Confirmed on real Android 16 hardware that HORUS opens only real physical microphone hardware, never duplicates a single mic into a fake dual-mic pair, and immediately enforces `DEGRADED_SINGLE_MIC_ONLY` (keeping Virtual ANC anti-noise disabled).
+2. **`HorusLatencyLabMeasurer` (Built-in Speaker, background execution):**
+   - **Measured Result:** `verdict=UNMEASURED`, `corr=0.000` (`rt_ms=null`), because Android 11+ privacy rules zero out `AudioRecord` buffers when invoked from a background receiver without a foreground UI/microphone FGS.
+   - **Verdict (`VERIFIED` honesty gate; foreground acoustic capture `NEEDS_HUMAN`):** Proves HORUS NEVER fabricates a fallback latency when correlation is `0.000`. Foreground acoustic loopback on Built-in Speaker, Wired/USB-C, and Redmi Buds 4 Lite A2DP requires tapping **"Measure Active Route Latency"** inside **Lab & Settings -> Audio Lab** with audible speaker/headset playback (`NEEDS_HUMAN`).
+3. **Observed AudioFlinger HAL Buffers (`flinger_dump_session0_active.txt`):**
+   - `AudioOut_D` (low-latency/normal MIXER): `48000 Hz`, `256 frames` (`5.33 ms` buffer)
+   - `AudioOut_15` (`DEEP_BUFFER` MIXER): `48000 Hz`, `1024 frames` (`21.33 ms` buffer), `A2dpOffloadEnabled=false`
+   - Both HAL buffers alone (`5.33–21.33 ms`, before ADC + DAC + BT SBC encoding `100–220 ms`) already exceed the `<= 1.5 ms` broadband feedforward ANC causality budget.
+4. **Main UI Scope Audit (`VERIFIED`):** Main tabs (`Boost`, `Earbuds`, `Library`) contain zero ANC marketing claims; Experimental Virtual ANC & Latency Lab live exclusively inside **Lab & Settings -> Audio Lab** labelled `EXPERIMENTAL`.

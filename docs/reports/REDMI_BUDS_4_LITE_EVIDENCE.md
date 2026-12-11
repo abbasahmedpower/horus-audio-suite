@@ -48,3 +48,18 @@
 | **Native Transparency Mode** | `UNSUPPORTED` | No native earbud ambient passthrough mode exposed. |
 | **Call Mic ENC (HFP)** | `CONDITIONAL` | Outgoing call voice suppression via phone/HFP only — explicitly NOT in-ear ANC. |
 | **Host-Processed Virtual ANC over Bluetooth Classic** | `IMPRACTICAL_OVER_CLASSIC_BT` (Experimental Lab) | Observed on phone: (1) Opening `bt_sco_hs` mic forces Bluetooth Classic HFP/SCO mode, dropping stereo A2DP; (2) `A2dpOffloadEnabled=false` with `1024`-frame HAL buffers (`21.3 ms` per block) plus SBC A2DP transport delay (`~120–220 ms` round-trip) violates broadband acoustic causality (`< 0.5–1.0 ms` required for open-fit broadband cancellation). Host Virtual ANC controller must therefore detect BT Classic route, measure real latency, and **automatically engage safety bypass / degraded mode** instead of faking cancellation, while remaining testable on low-latency wired/USB routes! |
+
+---
+
+## 4. Phase 2 Live Check (`2026-12-11`, `qwwkus4tca9xvwj7`) & Manual Wireshark / HCI Snoop Protocol
+
+- **Live Preflight Confirmation (`docs/evidence/boost/bt_dump_baseline.txt`):**
+  - Paired device `Redmi Buds 4 Lite` (`XX:XX:XX:XX:6B:DE`) confirmed with `0B:02B0:042C`, `hardware_version=FAST_PAIR_08c750`, `A2DP:103` (`optional codec support=0` -> SBC only), `Hfp:0107:1F3F`, `AvrcpController:0106:0003`, `untethered_left/right/case_battery=-1`, `ConnectionState: STATE_DISCONNECTED`.
+  - GATT read-only audit matches `research_archive/gatt_dump.txt` (`0x1800` GAP, `0x1801` GATT, `0xFE2C` Fast Pair only; `0x180F` BAS and `0x180A` DIS verified `UNSUPPORTED`).
+- **Blocked Physical Actions (`NEEDS_HUMAN`):**
+  1. **6-Scenario BLE `0xFE2C` Advert Diff:** Physically connect/open `Redmi Buds 4 Lite` case near the phone/PC and cycle: (1) case closed, (2) lid open, (3) left bud out, (4) right bud out, (5) both buds out, (6) USB-C charging cable plugged in.
+  2. **Classic BT HCI Snoop Capture:** On the phone enable **Settings -> Additional Settings -> Developer Options -> Enable Bluetooth HCI snoop log**, toggle Bluetooth OFF/ON, reconnect `Redmi Buds 4 Lite`, cycle lid/battery events, then pull the log via `adb -s qwwkus4tca9xvwj7 bugreport` or `/data/misc/bluetooth/logs/btsnoop_hci.log`.
+  3. **Wireshark Inspection Filters (`tshark` is not installed on this Windows host):**
+     - Fast Pair BLE `0xFE2C` advertisements: `btcommon.eir_ad.entry.uuid_16 == 0xfe2c`
+     - Classic RFCOMM / HFP / GATT ATT telemetry: `btrfcomm || bthfp || btatt`
+     - HFP battery indicators (`AT+IPHONEACCEV` / `AT+XIAOMI` / `+BIND`): `bthfp contains "AT+" || bthfp contains "+BIND"`
