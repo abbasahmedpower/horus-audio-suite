@@ -108,7 +108,16 @@ fun BoostHeroScreen(
         isCalibrating = sessionBrainState.isCalibrating,
         measuredGlobalDeltaDb = sessionBrainState.currentRouteProbe?.globalSessionZeroLoudness?.measuredDeltaDb,
     )
-    val statusDetailLocalized = if (isRtl) displayStatus.secondaryDetail else displayStatus.secondaryDetailEn
+    val measuredGlobalDelta = sessionBrainState.currentRouteProbe?.globalSessionZeroLoudness?.measuredDeltaDb
+    val statusHeadline = displayStatus.headlineFor(isRtl)
+    val statusDetailLocalized = displayStatus.detailFor(isRtl)
+    val primaryBoostReadout = HorusBoostStatusMapper.formatPrimaryBoostLabel(
+        boostEnabled = boostState.volumeBoostEnabled,
+        requestedDb = boostState.requestedGainDb,
+        effectiveDb = displayStatus.effectiveDb,
+        measuredDeltaDb = measuredGlobalDelta,
+        isRtl = isRtl,
+    )
     var showEqStudio by remember { mutableStateOf(false) }
 
     if (sessionBrainState.calibrationConsentState == "UNSET") {
@@ -142,7 +151,9 @@ fun BoostHeroScreen(
                     BoostPrimaryControlCard(
                         boostState = boostState,
                         playerState = playerState,
-                        statusHeadline = if (isRtl) displayStatus.headlineAr else displayStatus.headlineEn,
+                        measuredDeltaDb = measuredGlobalDelta,
+                        primaryBoostReadout = primaryBoostReadout,
+                        statusHeadline = statusHeadline,
                         statusDetail = statusDetailLocalized,
                         showRecalibrateAction = sessionBrainState.calibrationFailureReason != TruthProbeFailureReason.NONE && !sessionBrainState.isCalibrating,
                         onRecalibrate = onAcceptCalibrationConsent,
@@ -203,7 +214,9 @@ fun BoostHeroScreen(
             BoostPrimaryControlCard(
                 boostState = boostState,
                 playerState = playerState,
-                statusHeadline = if (isRtl) displayStatus.headlineAr else displayStatus.headlineEn,
+                measuredDeltaDb = measuredGlobalDelta,
+                primaryBoostReadout = primaryBoostReadout,
+                statusHeadline = statusHeadline,
                 statusDetail = statusDetailLocalized,
                 showRecalibrateAction = sessionBrainState.calibrationFailureReason != TruthProbeFailureReason.NONE && !sessionBrainState.isCalibrating,
                 onRecalibrate = onAcceptCalibrationConsent,
@@ -289,6 +302,8 @@ fun BoostHeroScreen(
 private fun BoostPrimaryControlCard(
     boostState: MaxBoostUiState,
     playerState: MusicPlayerUiState,
+    measuredDeltaDb: Float?,
+    primaryBoostReadout: String,
     statusHeadline: String,
     statusDetail: String,
     showRecalibrateAction: Boolean,
@@ -338,6 +353,14 @@ private fun BoostPrimaryControlCard(
                 maxGainDb = boostState.policyTier.maxGainDb,
                 limiterCeilingDbtp = boostState.limiterCeilingDb,
                 audioSessionId = playerState.activeAudioSessionId,
+                measuredDeltaDb = measuredDeltaDb,
+            )
+
+            Text(
+                text = primaryBoostReadout,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
             )
 
             Slider(

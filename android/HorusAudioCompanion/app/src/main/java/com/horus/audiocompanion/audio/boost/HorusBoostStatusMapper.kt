@@ -1,5 +1,7 @@
 package com.horus.audiocompanion.audio.boost
 
+import java.util.Locale
+
 enum class BoostPrimaryPath {
     HORUS_PCM,
     SESSION_EFFECT,
@@ -17,7 +19,10 @@ data class BoostDisplayStatus(
     val secondaryDetail: String,
     val secondaryDetailEn: String = secondaryDetail,
     val failureReason: TruthProbeFailureReason = TruthProbeFailureReason.NONE,
-)
+) {
+    fun headlineFor(isRtl: Boolean): String = if (isRtl) headlineAr else headlineEn
+    fun detailFor(isRtl: Boolean): String = if (isRtl) secondaryDetail else secondaryDetailEn
+}
 
 /**
  * HORUS Status Mapper:
@@ -286,6 +291,38 @@ object HorusBoostStatusMapper {
                 reason = cleanReason ?: "Attached in standby (+0.0 dB)",
                 updatedAtMs = updatedAtMs,
             )
+        }
+    }
+
+    /**
+     * WP3.3 (fixes C5): Single canonical boost readout shared across QuickPanel, Hero & MiniPlayer.
+     * - Always shows "+X.X dB" first, never "100%" for unity gain.
+     * - At 0 dB or disabled: "No boost (+0.0 dB)" / "لا تضخيم (+0.0 dB)".
+     * - When a Truth Probe measured delta exists: appends "(actual +Y.Y dB)" / "(الفعلي +Y.Y dB)".
+     */
+    fun formatPrimaryBoostLabel(
+        boostEnabled: Boolean,
+        requestedDb: Float,
+        effectiveDb: Float,
+        measuredDeltaDb: Float?,
+        isRtl: Boolean,
+    ): String {
+        val safeEff = if (boostEnabled && effectiveDb.isFinite()) effectiveDb.coerceAtLeast(0f) else 0f
+        val safeReq = if (boostEnabled && requestedDb.isFinite()) requestedDb.coerceAtLeast(0f) else 0f
+        if (!boostEnabled || (safeEff <= 0.05f && safeReq <= 0.05f)) {
+            return if (isRtl) "لا تضخيم (+0.0 dB)" else "No boost (+0.0 dB)"
+        }
+        val mainDb = if (safeEff > 0.05f) safeEff else safeReq
+        val base = String.format(Locale.US, "+%.1f dB", mainDb)
+        val meas = measuredDeltaDb?.takeIf { it.isFinite() && it > 0.05f }
+        return if (meas != null) {
+            if (isRtl) {
+                String.format(Locale.US, "%s (الفعلي +%.1f dB)", base, meas)
+            } else {
+                String.format(Locale.US, "%s (actual +%.1f dB)", base, meas)
+            }
+        } else {
+            base
         }
     }
 }

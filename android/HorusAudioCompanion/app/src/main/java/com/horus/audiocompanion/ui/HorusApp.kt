@@ -48,8 +48,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horus.audiocompanion.R
+import com.horus.audiocompanion.audio.MaxBoostDspState
 import com.horus.audiocompanion.audio.MaxBoostUiState
 import com.horus.audiocompanion.audio.SessionBrainUiState
+import com.horus.audiocompanion.audio.boost.AudioEffectStatus
+import com.horus.audiocompanion.audio.boost.HorusBoostStatusMapper
+import com.horus.audiocompanion.audio.boost.PerAppBoostOutcome
 import com.horus.audiocompanion.ui.components.HorusPersistentMiniPlayer
 import com.horus.audiocompanion.ui.theme.HorusAdaptiveLayout
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
@@ -209,11 +213,29 @@ fun HorusApp(
                 )
             },
             bottomBar = {
+                // WP3.4: Single UI state source shared across QuickPanel, BoostHero, and PersistentMiniPlayer
+                val miniDisplayStatus = HorusBoostStatusMapper.map(
+                    boostEnabled = maxBoostState.volumeBoostEnabled,
+                    requestedGainDb = maxBoostState.requestedGainDb,
+                    horusPcmActive = maxBoostState.dspState == MaxBoostDspState.HORUS_DSP_ACTIVE,
+                    effectStatus = when {
+                        sessionBrainState.perAppResults.any { it.outcome == PerAppBoostOutcome.APPLIED } -> AudioEffectStatus.ENABLED
+                        sessionBrainState.tier3GlobalMixEnabled -> AudioEffectStatus.ENABLED
+                        sessionBrainState.perAppResults.any { it.outcome == PerAppBoostOutcome.REFUSED } -> AudioEffectStatus.CONTROL_NOT_GRANTED
+                        sessionBrainState.perAppResults.any { it.outcome == PerAppBoostOutcome.UNSUPPORTED } -> AudioEffectStatus.UNSUPPORTED
+                        else -> AudioEffectStatus.DISABLED
+                    },
+                    hasActiveThirdPartySession = sessionBrainState.perAppResults.isNotEmpty(),
+                    globalProbeActive = sessionBrainState.tier3GlobalMixEnabled,
+                    probeFailureReason = sessionBrainState.calibrationFailureReason,
+                    isCalibrating = sessionBrainState.isCalibrating,
+                    measuredGlobalDeltaDb = sessionBrainState.currentRouteProbe?.globalSessionZeroLoudness?.measuredDeltaDb,
+                )
                 Column {
                     HorusPersistentMiniPlayer(
                         playerState = playerState,
                         boostEnabled = maxBoostState.volumeBoostEnabled,
-                        effectiveBoostDb = maxBoostState.appliedGainDb,
+                        effectiveBoostDb = miniDisplayStatus.effectiveDb,
                         onTogglePlayPause = playerVm::togglePlayPause,
                         onNextTrack = playerVm::nextTrack,
                         onOpenLibrary = {

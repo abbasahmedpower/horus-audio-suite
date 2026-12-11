@@ -69,7 +69,7 @@ fun InfoScreen() {
     if (showLicensesDialog) {
         AlertDialog(
             onDismissRequest = { showLicensesDialog = false },
-            title = { Text("Open-Source Licenses", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.about_oss_title), fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -185,11 +185,11 @@ fun InfoScreen() {
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("Architecture & Safety Guarantees", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("• Read-only BLE telemetry: zero undocumented GATT or earbud NVRAM writes.")
-                    Text("• Hard peak limiter enforced on HORUS Path A PCM DSP and Rust horus-dsp (-0.3 dBFS).")
-                    Text("• Encrypted IPTV credential storage (EncryptedSharedPreferences); zero default streams.")
-                    Text("• Honest UI states: never claims active boost without verified AudioEffect control.")
+                    Text(stringResource(R.string.about_guarantees_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("• ${stringResource(R.string.about_guarantee_1)}")
+                    Text("• ${stringResource(R.string.about_guarantee_2)}")
+                    Text("• ${stringResource(R.string.about_guarantee_3)}")
+                    Text("• ${stringResource(R.string.about_guarantee_4)}")
                 }
             }
 
@@ -202,11 +202,11 @@ fun InfoScreen() {
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Legal, Licenses & Links", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.about_legal_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Button(
                         onClick = { showLicensesDialog = true },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Open-Source Licenses (Apache 2.0 / BSD / MIT)") }
+                    ) { Text(stringResource(R.string.about_oss_btn)) }
                     OutlinedButton(
                         onClick = {
                             runCatching {
@@ -216,7 +216,7 @@ fun InfoScreen() {
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Privacy Policy") }
+                    ) { Text(stringResource(R.string.about_privacy_btn)) }
                     OutlinedButton(
                         onClick = {
                             runCatching {

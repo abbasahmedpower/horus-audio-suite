@@ -108,6 +108,7 @@ class HorusUiArchitectureAuditTest {
             "java/com/horus/audiocompanion/ui/EarbudsHubScreen.kt",
             "java/com/horus/audiocompanion/ui/LibraryHubScreen.kt",
             "java/com/horus/audiocompanion/ui/LabSettingsHubScreen.kt",
+            "java/com/horus/audiocompanion/ui/QuickBoostScreen.kt",
             "java/com/horus/audiocompanion/ui/components/HorusSwitch.kt",
             "java/com/horus/audiocompanion/ui/components/HorusGainHeadroomGauge.kt",
             "java/com/horus/audiocompanion/ui/components/HorusScreenStates.kt",
@@ -118,6 +119,55 @@ class HorusUiArchitectureAuditTest {
             val hits = literalTextRegex.findAll(src).map { it.value }.toList()
             assertTrue("Hardcoded user-facing strings found in $rel: $hits", hits.isEmpty())
         }
+
+        // WP3.5(a): No string resource mixes Arabic and English sentences (allow known proper nouns/units only)
+        val stringEntryRegex = Regex("""<string\s+name="([^"]+)">([^<]+)</string>""")
+        val allowedTechTerms = Regex(
+            """%\d+\$[sd]|&amp;|&lt;|&gt;|dBTP|dBFS|dB|Hz|ms|HORUS|MaxBoost|ANC|ENC|EQ|A2DP|SBC|AAC|LDAC|aptX|LC3|BLE|GATT|IPTV|M3U8?|Xtream|USB-C|Media3|AudioEffect|AudioTrack|LoudnessEnhancer|Visualizer|HyperOS|Android|Xiaomi|Redmi|Buds|Lite|Shizuku|RTL|LTR|GitHub|CyberHorus|Tech|Abbas|AboAlatta|MediaStore|ContentObserver|Loopback|Fast\s+Pair|0x[0-9A-Fa-f]+|EncryptedSharedPreferences|Apache|BSD|MIT|Rust|horus-dsp|AudioPlaybackCapture|API|HTTP|HTTPS|Wi-Fi|Bluetooth|Open-Source|PCM|UNMEASURED|Hardware|SAF|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}""",
+        )
+        listOf("res/values/strings.xml" to enXml, "res/values-ar/strings.xml" to arXml).forEach { (path, xml) ->
+            stringEntryRegex.findAll(xml).forEach { m ->
+                val key = m.groupValues[1]
+                val body = m.groupValues[2]
+                val hasAr = body.any { it in '\u0600'..'\u06FF' }
+                val stripped = allowedTechTerms.replace(body, " ")
+                val hasEnSentence = Regex("""[A-Za-z]{3,}\s+[A-Za-z]{3,}""").containsMatchIn(stripped)
+                assertFalse("Mixed AR+EN sentence in $path [$key]: $body", hasAr && hasEnSentence)
+            }
+        }
+    }
+
+    @Test
+    fun wp3_boostLabelsNeverShow100PercentForUnity_andShowMeasuredActualDelta() {
+        val zeroEn = com.horus.audiocompanion.audio.boost.HorusBoostStatusMapper.formatPrimaryBoostLabel(
+            boostEnabled = true,
+            requestedDb = 0.0f,
+            effectiveDb = 0.0f,
+            measuredDeltaDb = null,
+            isRtl = false,
+        )
+        assertTrue(zeroEn.contains("No boost"))
+        assertFalse(zeroEn.contains("100%"))
+
+        val zeroAr = com.horus.audiocompanion.audio.boost.HorusBoostStatusMapper.formatPrimaryBoostLabel(
+            boostEnabled = false,
+            requestedDb = 6.0f,
+            effectiveDb = 0.0f,
+            measuredDeltaDb = null,
+            isRtl = true,
+        )
+        assertTrue(zeroAr.contains("لا تضخيم"))
+        assertFalse(zeroAr.contains("100%"))
+
+        val measuredEn = com.horus.audiocompanion.audio.boost.HorusBoostStatusMapper.formatPrimaryBoostLabel(
+            boostEnabled = true,
+            requestedDb = 6.0f,
+            effectiveDb = 6.0f,
+            measuredDeltaDb = 3.42f,
+            isRtl = false,
+        )
+        assertTrue(measuredEn.startsWith("+6.0 dB"))
+        assertTrue(measuredEn.contains("actual +3.4 dB"))
     }
 
     @Test

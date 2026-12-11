@@ -139,12 +139,13 @@ class QuickPanelActivity : ComponentActivity() {
                     )
                 }
 
-                val sliderPercent = maxBoostState.volumeBoostPercent.coerceIn(0, 100)
-                val effectiveLabel = if (maxBoostState.volumeBoostEnabled) {
-                    "+${"%.1f".format(displayStatus.effectiveDb)} dB"
-                } else {
-                    "+0.0 dB"
-                }
+                val boostBadgeLabel = HorusBoostStatusMapper.formatPrimaryBoostLabel(
+                    boostEnabled = maxBoostState.volumeBoostEnabled,
+                    requestedDb = maxBoostState.requestedGainDb,
+                    effectiveDb = displayStatus.effectiveDb,
+                    measuredDeltaDb = sessionBrainState.currentRouteProbe?.globalSessionZeroLoudness?.measuredDeltaDb,
+                    isRtl = isRtl,
+                )
 
                 Box(
                     modifier = Modifier
@@ -213,7 +214,7 @@ class QuickPanelActivity : ComponentActivity() {
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "$sliderPercent% ($effectiveLabel)",
+                                        text = boostBadgeLabel,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.padding(end = HorusDesignTokens.SpaceSm),
@@ -238,7 +239,7 @@ class QuickPanelActivity : ComponentActivity() {
                             }
 
                             Slider(
-                                value = sliderPercent.toFloat(),
+                                value = maxBoostState.volumeBoostPercent.coerceIn(0, 100).toFloat(),
                                 onValueChange = { value ->
                                     val pct = value.toInt().coerceIn(0, 100)
                                     maxBoostController.setVolumeBoostPercent(pct)
@@ -283,13 +284,13 @@ class QuickPanelActivity : ComponentActivity() {
                             Spacer(modifier = Modifier.height(HorusDesignTokens.SpaceSm))
 
                             Text(
-                                text = if (isRtl) displayStatus.headlineAr else displayStatus.headlineEn,
+                                text = displayStatus.headlineFor(isRtl),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = if (isRtl) displayStatus.secondaryDetail else displayStatus.secondaryDetailEn,
+                                text = displayStatus.detailFor(isRtl),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

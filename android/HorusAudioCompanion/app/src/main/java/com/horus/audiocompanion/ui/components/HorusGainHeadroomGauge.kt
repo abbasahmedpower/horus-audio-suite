@@ -42,6 +42,7 @@ fun HorusGainHeadroomGauge(
     maxGainDb: Float = 64.0f,
     limiterCeilingDbtp: Float = -1.0f,
     audioSessionId: Int = 0,
+    measuredDeltaDb: Float? = null,
     modifier: Modifier = Modifier,
 ) {
     val reqNorm = (requestedGainDb / maxGainDb).coerceIn(0f, 1f)
@@ -123,7 +124,11 @@ fun HorusGainHeadroomGauge(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = String.format(Locale.US, "+%.1f", requestedGainDb.coerceAtLeast(0f)),
+                        text = if (requestedGainDb <= 0.05f) {
+                            stringResource(R.string.gauge_no_boost_short)
+                        } else {
+                            String.format(Locale.US, "+%.1f", requestedGainDb.coerceAtLeast(0f))
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
@@ -153,6 +158,18 @@ fun HorusGainHeadroomGauge(
                     text = stringResource(R.string.gauge_applied_fmt, appliedGainDb),
                     style = MaterialTheme.typography.bodySmall,
                     color = secondaryColor,
+                )
+                if (measuredDeltaDb != null && measuredDeltaDb.isFinite() && measuredDeltaDb > 0.05f) {
+                    Text(
+                        text = stringResource(R.string.gauge_measured_fmt, measuredDeltaDb),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = primaryColor,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.gauge_compression_tooltip),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     text = stringResource(

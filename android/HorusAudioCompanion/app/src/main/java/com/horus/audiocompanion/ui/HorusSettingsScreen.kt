@@ -329,17 +329,18 @@ fun HorusSettingsScreen(
             // Section 6: Devices, Privacy, Updates, Feedback & About
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("6. Devices, Privacy & Updates", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.settings_sec6_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Background passive BLE scan", modifier = Modifier.weight(1f))
+                        val bgLabel = stringResource(R.string.settings_bg_scan)
+                        Text(bgLabel, modifier = Modifier.weight(1f))
                         HorusSwitch(
                             checked = backgroundMonitoring,
                             onCheckedChange = onToggleBackgroundMonitoring,
-                            contentDescriptionLabel = "Background passive BLE scan",
+                            contentDescriptionLabel = bgLabel,
                         )
                     }
                     Row(
@@ -347,11 +348,12 @@ fun HorusSettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Opt-in local crash/diagnostics logs", modifier = Modifier.weight(1f))
+                        val crashLabel = stringResource(R.string.settings_crash_logs)
+                        Text(crashLabel, modifier = Modifier.weight(1f))
                         HorusSwitch(
                             checked = crashReportingOptIn,
                             onCheckedChange = onToggleCrashReporting,
-                            contentDescriptionLabel = "Opt-in local crash diagnostics logs",
+                            contentDescriptionLabel = crashLabel,
                         )
                     }
                     Row(
@@ -359,11 +361,12 @@ fun HorusSettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Include device address in feedback", modifier = Modifier.weight(1f))
+                        val addrLabel = stringResource(R.string.settings_include_addr)
+                        Text(addrLabel, modifier = Modifier.weight(1f))
                         HorusSwitch(
                             checked = includeAddressInFeedback,
                             onCheckedChange = { includeAddressInFeedback = it },
-                            contentDescriptionLabel = "Include device address in feedback",
+                            contentDescriptionLabel = addrLabel,
                         )
                     }
                     Text(liveUpdateStatus, style = MaterialTheme.typography.bodySmall)
@@ -383,7 +386,7 @@ fun HorusSettingsScreen(
                         OutlinedButton(
                             onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latestReleaseUrl))) } },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Open Release Page") }
+                        ) { Text(stringResource(R.string.settings_open_release)) }
                     }
                     Button(
                         onClick = {
@@ -413,7 +416,7 @@ fun HorusSettingsScreen(
                     OutlinedButton(
                         onClick = { showAboutScreen = true },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("About HORUS, Licenses & Privacy") }
+                    ) { Text(stringResource(R.string.settings_about_btn)) }
                 }
             }
         }

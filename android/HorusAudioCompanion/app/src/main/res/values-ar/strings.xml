@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">حورس للصوتيات</string>
-    <string name="app_title">حورس للصوتيات | HORUS Audio Suite</string>
+    <string name="app_title">حورس للصوتيات</string>
     <string name="info_about_title">حول حورس للصوتيات</string>
     <string name="info_developer_label">تطوير وهندسة</string>
     <string name="developer_signature">تطوير وتصميم: Eng/Abbas AboAlatta — المهندس عباس أبو العطا | سيبرحورس تك (CyberHorus Tech)</string>
@@ -336,7 +336,7 @@
     <string name="firmware_no_write_notice">سياسة القراءة فقط: لا يقوم HORUS بتفليش الفيرموير أو إرسال كتابات GATT غير موثقة أبداً.</string>
     <string name="device_profile_title">الملف المحفوظ لـ %1$s</string>
     <string name="device_profile_preamp_fmt">التضخيم المسبق (Preamp): %1$.1f ديسيبل</string>
-    <string name="device_profile_boost_cap_fmt">حد التضخيم (Boost Cap): %1$.0f ديسيبل</string>
+    <string name="device_profile_boost_cap_fmt">حد التضخيم الأقصى: %1$.0f dB</string>
     <string name="device_profile_codec_pref_title">تفضيل الكوديك (استشاري فقط — النظام يقرر)</string>
     <string name="device_profile_save_action">حفظ ملف الجهاز</string>
     <string name="device_profile_saved_banner">تم حفظ ملف الصوت لهذا الجهاز.</string>
@@ -365,4 +365,24 @@
     <string name="calibration_recalibrate_btn">معايرة مسار الصوت</string>
     <string name="boost_oem_battery_title">إبقاء التعزيز نشطاً في الخلفية</string>
     <string name="boost_oem_battery_action">فتح إعدادات البطارية والتشغيل التلقائي</string>
+    <string name="gauge_no_boost_short">0.0</string>
+    <string name="gauge_measured_fmt">الزيادة المقاسة فعلياً: +%1$.2f dB</string>
+    <string name="gauge_compression_tooltip">مؤثر النظام يستخدم ضغطاً ديناميكياً ناعماً، لذا قد تكون الزيادة المقاسة أقل من المطلوبة.</string>
+    <string name="quick_panel_probe_tier3_btn">فحص الجلسة 0 (المزج العام)</string>
+    <string name="quick_panel_no_ext_apps">التطبيقات الخارجية: لا توجد جلسة معلنة حالياً.</string>
+    <string name="settings_sec6_title">6. الأجهزة والخصوصية والتحديثات</string>
+    <string name="settings_bg_scan">مسح BLE سلبي في الخلفية</string>
+    <string name="settings_crash_logs">سجلات التشخيص المحلية الاختيارية</string>
+    <string name="settings_include_addr">تضمين عنوان الجهاز في الملاحظات</string>
+    <string name="settings_open_release">فتح صفحة الإصدار</string>
+    <string name="settings_about_btn">حول حورس والتراخيص والخصوصية</string>
+    <string name="about_oss_title">تراخيص المصادر المفتوحة</string>
+    <string name="about_guarantees_title">ضمانات المعمارية والسلامة</string>
+    <string name="about_guarantee_1">قراءة BLE فقط: لا توجد كتابات GATT غير موثّقة على السماعة.</string>
+    <string name="about_guarantee_2">محدّد قمة إلزامي على مسار PCM الداخلي ومحرك Rust (-1.0 dBTP).</string>
+    <string name="about_guarantee_3">تخزين مشفّر لبيانات IPTV عبر EncryptedSharedPreferences دون قنوات افتراضية.</string>
+    <string name="about_guarantee_4">حالات واجهة صادقة: لا ادعاء بتضخيم نشط دون تحقق فعلي من المؤثر.</string>
+    <string name="about_legal_title">الجانب القانوني والتراخيص والروابط</string>
+    <string name="about_oss_btn">تراخيص المصادر المفتوحة (Apache 2.0 / BSD / MIT)</string>
+    <string name="about_privacy_btn">سياسة الخصوصية</string>
 </resources>

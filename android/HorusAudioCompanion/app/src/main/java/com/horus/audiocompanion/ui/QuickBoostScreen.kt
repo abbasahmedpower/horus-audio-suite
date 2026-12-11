@@ -348,7 +348,7 @@ fun QuickBoostScreen(
                     }
                     if (sessionBrainState.perAppResults.isEmpty()) {
                         Text(
-                            "External Apps: NOT_ANNOUNCED — No external app is currently detected or announcing OPEN_AUDIO_EFFECT_CONTROL_SESSION.",
+                            stringResource(R.string.quick_panel_no_ext_apps),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -361,7 +361,7 @@ fun QuickBoostScreen(
                         }
                     }
                     OutlinedButton(onClick = onProbeTier3, modifier = Modifier.fillMaxWidth()) {
-                        Text("Probe Tier 3 (Session-0 Global Mix)")
+                        Text(stringResource(R.string.quick_panel_probe_tier3_btn))
                     }
                 }
             }

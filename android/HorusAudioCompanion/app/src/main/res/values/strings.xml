@@ -365,4 +365,24 @@
     <string name="calibration_recalibrate_btn">Calibrate Output Route</string>
     <string name="boost_oem_battery_title">Keep Booster Active in Background</string>
     <string name="boost_oem_battery_action">Open Battery &amp; Autostart Settings</string>
+    <string name="gauge_no_boost_short">0.0</string>
+    <string name="gauge_measured_fmt">Measured Delta: +%1$.2f dB</string>
+    <string name="gauge_compression_tooltip">System LoudnessEnhancer uses soft-knee compression; measured gain can be lower than requested.</string>
+    <string name="quick_panel_probe_tier3_btn">Probe Tier 3 (Session-0 Global Mix)</string>
+    <string name="quick_panel_no_ext_apps">External Apps: NOT_ANNOUNCED — No external app is currently announcing an audio effect session.</string>
+    <string name="settings_sec6_title">6. Devices, Privacy &amp; Updates</string>
+    <string name="settings_bg_scan">Background passive BLE scan</string>
+    <string name="settings_crash_logs">Opt-in local crash &amp; diagnostics logs</string>
+    <string name="settings_include_addr">Include device address in feedback</string>
+    <string name="settings_open_release">Open Release Page</string>
+    <string name="settings_about_btn">About HORUS, Licenses &amp; Privacy</string>
+    <string name="about_oss_title">Open-Source Licenses</string>
+    <string name="about_guarantees_title">Architecture &amp; Safety Guarantees</string>
+    <string name="about_guarantee_1">Read-only BLE telemetry: zero undocumented GATT or earbud NVRAM writes.</string>
+    <string name="about_guarantee_2">Hard peak limiter enforced on HORUS Path A PCM DSP and Rust horus-dsp (-1.0 dBTP).</string>
+    <string name="about_guarantee_3">Encrypted IPTV credential storage (EncryptedSharedPreferences); zero default streams.</string>
+    <string name="about_guarantee_4">Honest UI states: never claims active boost without verified AudioEffect control.</string>
+    <string name="about_legal_title">Legal, Licenses &amp; Links</string>
+    <string name="about_oss_btn">Open-Source Licenses (Apache 2.0 / BSD / MIT)</string>
+    <string name="about_privacy_btn">Privacy Policy</string>
 </resources>
