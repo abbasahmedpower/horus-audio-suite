@@ -1,7 +1,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="HORUS Audio Suite"
            Manufacturer="CyberHorus Tech (Eng. Abbas AboAlatta)"
-           Version="9.0.0.0"
+           Version="10.1.0.0"
            UpgradeCode="7A9B4C21-6E31-4C5E-9A14-8B4F2C109000"
            Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer version of HORUS Audio Suite is already installed." />
@@ -22,7 +22,7 @@
         <File Id="LaunchHorusCmd" Source="packaging\windows\launch_horus.cmd" KeyPath="yes" />
         <Shortcut Id="StartMenuShortcut"
                   Directory="HorusMenuFolder"
-                  Name="HORUS Audio Suite 9.0.0"
+                  Name="HORUS Audio Suite 10.1.0"
                   Description="Launch HORUS Audio Suite Desktop"
                   WorkingDirectory="INSTALLFOLDER"
                   Advertise="no" />
@@ -37,7 +37,7 @@
       <Files Include="devices\**" />
     </ComponentGroup>
 
-    <Feature Id="MainFeature" Title="HORUS Audio Suite 9.0.0" Level="1">
+    <Feature Id="MainFeature" Title="HORUS Audio Suite 10.1.0" Level="1">
       <ComponentGroupRef Id="HorusCoreFiles" />
     </Feature>
   </Package>

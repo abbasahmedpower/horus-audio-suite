@@ -1,6 +1,6 @@
 ![HORUS Audio Suite Banner](docs/assets/horus_banner.png)
 
-# HORUS Audio Suite (v9.0.0) — حورس للصوتيات
+# HORUS Audio Suite (v10.1.0) — حورس للصوتيات
 
 > **Designed & Engineered by Eng. Abbas AboAlatta — المهندس عباس أبو العطا | سيبرحورس تك (CyberHorus Tech)**
 > **Evidence-First, Read-Only-by-Default Cross-Platform Audio Intelligence, DSP, and Bluetooth Earbuds Diagnostics Suite.**

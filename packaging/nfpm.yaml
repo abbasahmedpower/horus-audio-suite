@@ -1,7 +1,7 @@
 name: horus-audio-suite
 arch: amd64
 platform: linux
-version: 9.0.0
+version: 10.1.0
 release: "1"
 section: sound
 priority: optional

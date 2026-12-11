@@ -31,7 +31,7 @@ data class StoredIptvCredentials(
     }
 
     companion object {
-        const val DEFAULT_IPTV_USER_AGENT = "HORUS-Audio-Suite/9.0.0 (Android; Media3)"
+        const val DEFAULT_IPTV_USER_AGENT = "HORUS-Audio-Suite/10.1.0 (Android; Media3)"
     }
 }
 
