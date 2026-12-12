@@ -1,0 +1,56 @@
+[
+    {
+        "File":  "horus-audio-suite_10.1.0_amd64.deb",
+        "Bytes":  79244,
+        "SHA256":  "8c731005b260d790e8ee7da89c8a190332499ce39c955a936f9a0b961b3baac0",
+        "Check":  "MATCH"
+    },
+    {
+        "File":  "horus-audio-suite-10.1.0-1.x86_64.rpm",
+        "Bytes":  88718,
+        "SHA256":  "11678fa9b07e7d3ba6b0a2542ac4c92e77093724155044c3e5b38570c242d112",
+        "Check":  "MATCH"
+    },
+    {
+        "File":  "HORUS-Audio-Suite-10.1.0-android-debug.apk",
+        "Bytes":  78073784,
+        "SHA256":  "05bd8c77ca96cc40951e7fc11580eba6911d5bb89d1116b47c058fd8730d77a3",
+        "Check":  "MATCH"
+    },
+    {
+        "File":  "HORUS-Audio-Suite-10.1.0-android-release-unsigned.aab",
+        "Bytes":  9375716,
+        "SHA256":  "ec01955babfad4a719ea16873e5227c56bcc4293cdf071e12e7afb5aaae4852f",
+        "Check":  "MATCH"
+    },
+    {
+        "File":  "HORUS-Audio-Suite-10.1.0-android-release-unsigned.apk",
+        "Bytes":  8190431,
+        "SHA256":  "49e33a74bfcf222856a4027639b4aa098a0149817749681d47c64609c8b8188a",
+        "Check":  "MATCH"
+    },
+    {
+        "File":  "HORUS-Audio-Suite-10.1.0-windows-portable.zip",
+        "Bytes":  168424,
+        "SHA256":  "bc61b91721d3dfc03d7b871880f04e17f8e05b306eac48267c8a08b78542706f",
+        "Check":  "MATCH"
+    },
+    {
+        "File":  "HORUS-Audio-Suite-10.1.0-x64.msi",
+        "Bytes":  122880,
+        "SHA256":  "3f37bdac098c58d0bd08feebd1d66dcfdf29f8f45dce1ce54494a7705b33939d",
+        "Check":  "MATCH"
+    },
+    {
+        "File":  "HORUS-Audio-Suite-version-10.1.0-debug.apk",
+        "Bytes":  76839895,
+        "SHA256":  "3908d5fb75058cdf1161e3e9fefc791cbf52eba20a0c765f151d95de731f4199",
+        "Check":  "MATCH"
+    },
+    {
+        "File":  "HORUS-Audio-Suite-version-10.1.0-release-unsigned.apk",
+        "Bytes":  8081010,
+        "SHA256":  "2277750aa618dcc19641a305c722c2b399acc6d524cab3f2462c8ef0bf122620",
+        "Check":  "MATCH"
+    }
+]

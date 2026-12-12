@@ -1,0 +1,10 @@
+﻿WP12 device probe 2026-12-12T02:42:32.9842200+02:00
+adb=F:\Android\Sdk\platform-tools\adb.exe
+devices:
+List of devices attached
+
+wakefulness:
+
+verdict=NEEDS_HUMAN(reconnect USB + File transfer + USB debugging + authorize RSA; then recapture boost_live/earbuds_live/library_live/lab_live.png)
+a2dp=NEEDS_HUMAN(no live connected dump this run; stepC Connected devices empty)
+dist_sha256_verify=9/9_MATCH

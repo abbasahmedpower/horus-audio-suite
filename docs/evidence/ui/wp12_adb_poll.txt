@@ -1,0 +1,146 @@
+WP12 ADB poll start 2026-12-12T02:38:53.4840324+02:00
+attempt=1
+List of devices attached
+
+
+attempt=2
+List of devices attached
+
+
+attempt=3
+List of devices attached
+
+
+attempt=4
+List of devices attached
+
+
+attempt=5
+List of devices attached
+
+
+attempt=6
+List of devices attached
+
+
+attempt=7
+List of devices attached
+
+
+attempt=8
+List of devices attached
+
+
+attempt=9
+List of devices attached
+
+
+attempt=10
+List of devices attached
+
+
+attempt=11
+List of devices attached
+
+
+attempt=12
+List of devices attached
+
+
+attempt=13
+List of devices attached
+
+
+attempt=14
+List of devices attached
+
+
+attempt=15
+List of devices attached
+
+
+attempt=16
+List of devices attached
+
+
+attempt=17
+List of devices attached
+
+
+attempt=18
+List of devices attached
+
+
+attempt=19
+List of devices attached
+
+
+attempt=20
+List of devices attached
+
+
+attempt=21
+List of devices attached
+
+
+attempt=22
+List of devices attached
+
+
+attempt=23
+List of devices attached
+
+
+attempt=24
+List of devices attached
+
+
+attempt=25
+List of devices attached
+
+
+attempt=26
+List of devices attached
+
+
+attempt=27
+List of devices attached
+
+
+attempt=28
+List of devices attached
+
+
+attempt=29
+List of devices attached
+
+
+attempt=30
+List of devices attached
+
+
+attempt=31
+List of devices attached
+
+
+attempt=32
+List of devices attached
+
+
+attempt=33
+List of devices attached
+
+
+attempt=34
+List of devices attached
+
+
+attempt=35
+List of devices attached
+
+
+attempt=36
+List of devices attached
+
+
+TIMEOUT_NO_DEVICE
