@@ -10,7 +10,10 @@
 //!   deadline miss, clipping, non-finite sample, or filter weight divergence.
 //! - Zero heap allocations on the per-sample processing path.
 
+use core::cell::UnsafeCell;
 use core::f32::consts::TAU;
+use core::slice;
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
 pub const MAX_ANC_TAPS: usize = 64;
 pub const MAX_SECONDARY_TAPS: usize = 32;
@@ -784,5 +787,397 @@ mod tests {
         assert_eq!(mon.ref_missing_frames, 0);
         assert_eq!(mon.err_missing_frames, 48);
         assert!(mon.estimated_drift_ppm.abs() > 10.0);
+    }
+}
+
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskingNoiseKind {
+    Off = 0,
+    Brown = 1,
+    Pink = 2,
+}
+
+impl MaskingNoiseKind {
+    pub fn from_u8(raw: u8) -> Self {
+        match raw {
+            1 => Self::Brown,
+            2 => Self::Pink,
+            _ => Self::Off,
+        }
+    }
+}
+
+/// Zero-allocation Brown / Pink acoustic masking generator bounded well below -1.0 dBTP.
+#[derive(Debug, Clone)]
+pub struct MaskingNoiseGenerator {
+    rng_state: u32,
+    brown_acc: f32,
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    b3: f32,
+    b4: f32,
+    b5: f32,
+    b6: f32,
+}
+
+impl Default for MaskingNoiseGenerator {
+    fn default() -> Self {
+        Self::new(0x6D2B_79F5)
+    }
+}
+
+impl MaskingNoiseGenerator {
+    pub fn new(seed: u32) -> Self {
+        Self {
+            rng_state: seed.max(1),
+            brown_acc: 0.0,
+            b0: 0.0,
+            b1: 0.0,
+            b2: 0.0,
+            b3: 0.0,
+            b4: 0.0,
+            b5: 0.0,
+            b6: 0.0,
+        }
+    }
+
+    #[inline]
+    fn next_white(&mut self) -> f32 {
+        let mut x = self.rng_state;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.rng_state = x.max(1);
+        ((x as i32) as f32) / (i32::MAX as f32)
+    }
+
+    #[inline]
+    pub fn next_sample(&mut self, kind: MaskingNoiseKind, level: f32) -> f32 {
+        let clamped_level = if level.is_finite() {
+            level.clamp(0.0, 0.35)
+        } else {
+            0.0
+        };
+        if kind == MaskingNoiseKind::Off || clamped_level <= 1e-5 {
+            return 0.0;
+        }
+        let white = self.next_white();
+        let shaped = match kind {
+            MaskingNoiseKind::Off => 0.0,
+            MaskingNoiseKind::Brown => {
+                self.brown_acc = (self.brown_acc + 0.028 * white) * 0.985;
+                (self.brown_acc * 3.2).clamp(-1.0, 1.0)
+            }
+            MaskingNoiseKind::Pink => {
+                self.b0 = 0.99886 * self.b0 + white * 0.0555179;
+                self.b1 = 0.99332 * self.b1 + white * 0.0750759;
+                self.b2 = 0.96900 * self.b2 + white * 0.1538520;
+                self.b3 = 0.86650 * self.b3 + white * 0.3104856;
+                self.b4 = 0.55000 * self.b4 + white * 0.5329522;
+                self.b5 = -0.7616 * self.b5 - white * 0.0168980;
+                let pink = self.b0 + self.b1 + self.b2 + self.b3 + self.b4 + self.b5 + self.b6 + white * 0.5362;
+                self.b6 = white * 0.115926;
+                (pink * 0.14).clamp(-1.0, 1.0)
+            }
+        };
+        (shaped * clamped_level).clamp(-ANC_OUTPUT_LIMIT_LINEAR, ANC_OUTPUT_LIMIT_LINEAR)
+    }
+}
+
+struct AudioThreadAncState {
+    controller: FxLmsAncController,
+    masking: MaskingNoiseGenerator,
+    last_bypass_reason: AncBypassReason,
+}
+
+/// Lock-free adaptive FxLMS + Brown/Pink acoustic masking bridge for real-time audio callbacks.
+pub struct LockFreeAdaptiveAncBridge {
+    enabled: AtomicBool,
+    masking_kind: AtomicU8,
+    masking_level_bits: AtomicU32,
+    latency_ms_bits: AtomicU32,
+    dual_mic_verified: AtomicBool,
+    sec_path_dirty: AtomicBool,
+    sec_path_len: AtomicU32,
+    sec_path_bits: [AtomicU32; MAX_SECONDARY_TAPS],
+    audio_active: AtomicBool,
+    state: UnsafeCell<AudioThreadAncState>,
+}
+
+unsafe impl Send for LockFreeAdaptiveAncBridge {}
+unsafe impl Sync for LockFreeAdaptiveAncBridge {}
+
+struct ActiveGuard<'a>(&'a AtomicBool);
+
+impl Drop for ActiveGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+impl LockFreeAdaptiveAncBridge {
+    pub fn new(taps: usize, step_size_mu: f32, max_causal_latency_ms: f32) -> Self {
+        let sec_path_bits = core::array::from_fn(|_| AtomicU32::new(0.0_f32.to_bits()));
+        Self {
+            enabled: AtomicBool::new(false),
+            masking_kind: AtomicU8::new(MaskingNoiseKind::Off as u8),
+            masking_level_bits: AtomicU32::new(0.0_f32.to_bits()),
+            latency_ms_bits: AtomicU32::new(f32::NAN.to_bits()),
+            dual_mic_verified: AtomicBool::new(false),
+            sec_path_dirty: AtomicBool::new(false),
+            sec_path_len: AtomicU32::new(0),
+            sec_path_bits,
+            audio_active: AtomicBool::new(false),
+            state: UnsafeCell::new(AudioThreadAncState {
+                controller: FxLmsAncController::new(
+                    taps.clamp(4, MAX_ANC_TAPS),
+                    step_size_mu,
+                    max_causal_latency_ms,
+                ),
+                masking: MaskingNoiseGenerator::default(),
+                last_bypass_reason: AncBypassReason::LatencyUnmeasured,
+            }),
+        }
+    }
+
+    /// Publishes a calibrated secondary-path impulse response S_hat(z) lock-free for the audio thread.
+    pub fn set_secondary_path(&self, ir: &[f32]) {
+        let n = ir.len().min(MAX_SECONDARY_TAPS);
+        for (i, slot) in self.sec_path_bits.iter().enumerate() {
+            let v = if i < n && ir[i].is_finite() { ir[i] } else { 0.0 };
+            slot.store(v.to_bits(), Ordering::Release);
+        }
+        self.sec_path_len.store(n as u32, Ordering::Release);
+        self.sec_path_dirty.store(true, Ordering::Release);
+    }
+
+    pub fn set_params(
+        &self,
+        enabled: bool,
+        masking_kind: MaskingNoiseKind,
+        masking_level: f32,
+        measured_latency_ms: Option<f32>,
+        dual_mic_verified: bool,
+    ) {
+        self.enabled.store(enabled, Ordering::Release);
+        self.masking_kind.store(masking_kind as u8, Ordering::Release);
+        let safe_level = if masking_level.is_finite() {
+            masking_level.clamp(0.0, 0.35)
+        } else {
+            0.0
+        };
+        self.masking_level_bits
+            .store(safe_level.to_bits(), Ordering::Release);
+        self.latency_ms_bits.store(
+            measured_latency_ms.unwrap_or(f32::NAN).to_bits(),
+            Ordering::Release,
+        );
+        self.dual_mic_verified
+            .store(dual_mic_verified, Ordering::Release);
+    }
+
+    pub fn process_block(
+        &self,
+        ref_mic: &[f32],
+        err_mic: &[f32],
+        out_anti_noise_plus_mask: &mut [f32],
+    ) -> AncBypassReason {
+        let len = ref_mic
+            .len()
+            .min(err_mic.len())
+            .min(out_anti_noise_plus_mask.len());
+        if len == 0 {
+            return AncBypassReason::None;
+        }
+        if self
+            .audio_active
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            out_anti_noise_plus_mask[..len].fill(0.0);
+            return AncBypassReason::DeadlineMissed;
+        }
+        let _guard = ActiveGuard(&self.audio_active);
+        let inner = unsafe { &mut *self.state.get() };
+
+        if self.sec_path_dirty.swap(false, Ordering::AcqRel) {
+            let n = (self.sec_path_len.load(Ordering::Acquire) as usize).min(MAX_SECONDARY_TAPS);
+            if n > 0 {
+                let mut stack_ir = [0.0_f32; MAX_SECONDARY_TAPS];
+                for (i, dst) in stack_ir.iter_mut().enumerate().take(n) {
+                    *dst = f32::from_bits(self.sec_path_bits[i].load(Ordering::Acquire));
+                }
+                inner.controller.set_secondary_path(&stack_ir[..n]);
+            }
+        }
+
+        let lat_bits = self.latency_ms_bits.load(Ordering::Acquire);
+        let latency_opt = {
+            let v = f32::from_bits(lat_bits);
+            if v.is_finite() && v > 0.0 {
+                Some(v)
+            } else {
+                None
+            }
+        };
+        let dual_ok = self.dual_mic_verified.load(Ordering::Acquire);
+        inner
+            .controller
+            .update_measured_telemetry(latency_opt, dual_ok);
+
+        let enabled = self.enabled.load(Ordering::Acquire);
+        let kind = MaskingNoiseKind::from_u8(self.masking_kind.load(Ordering::Acquire));
+        let mask_level = f32::from_bits(self.masking_level_bits.load(Ordering::Acquire));
+
+        let mut last_reason = AncBypassReason::None;
+        for i in 0..len {
+            let mut out = 0.0_f32;
+            if enabled {
+                let step = inner.controller.process_sample(ref_mic[i], err_mic[i]);
+                if step.bypassed {
+                    last_reason = step.bypass_reason;
+                } else {
+                    out += step.anti_noise_sample;
+                }
+            }
+            if kind != MaskingNoiseKind::Off && mask_level > 1e-5 {
+                out += inner.masking.next_sample(kind, mask_level);
+            }
+            out_anti_noise_plus_mask[i] =
+                out.clamp(-ANC_OUTPUT_LIMIT_LINEAR, ANC_OUTPUT_LIMIT_LINEAR);
+        }
+        inner.last_bypass_reason = last_reason;
+        last_reason
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn horus_virtual_anc_new(
+    taps: u32,
+    step_size_mu: f32,
+    max_causal_latency_ms: f32,
+) -> *mut LockFreeAdaptiveAncBridge {
+    Box::into_raw(Box::new(LockFreeAdaptiveAncBridge::new(
+        taps as usize,
+        step_size_mu,
+        max_causal_latency_ms,
+    )))
+}
+
+/// # Safety
+/// Pointer must have been returned by `horus_virtual_anc_new` and not yet freed.
+#[no_mangle]
+pub unsafe extern "C" fn horus_virtual_anc_free(ptr: *mut LockFreeAdaptiveAncBridge) {
+    if !ptr.is_null() {
+        drop(Box::from_raw(ptr));
+    }
+}
+
+/// # Safety
+/// `ptr` must be a valid `LockFreeAdaptiveAncBridge` pointer.
+#[no_mangle]
+pub unsafe extern "C" fn horus_virtual_anc_set_params(
+    ptr: *const LockFreeAdaptiveAncBridge,
+    enabled: bool,
+    masking_kind: u8,
+    masking_level: f32,
+    measured_latency_ms: f32,
+    dual_mic_verified: bool,
+) {
+    if let Some(bridge) = ptr.as_ref() {
+        let lat_opt = if measured_latency_ms.is_finite() && measured_latency_ms > 0.0 {
+            Some(measured_latency_ms)
+        } else {
+            None
+        };
+        bridge.set_params(
+            enabled,
+            MaskingNoiseKind::from_u8(masking_kind),
+            masking_level,
+            lat_opt,
+            dual_mic_verified,
+        );
+    }
+}
+
+/// # Safety
+/// Pointers `ref_mic`, `err_mic`, and `out_buf` must each point to at least `frames` readable/writable `f32` elements.
+#[no_mangle]
+pub unsafe extern "C" fn horus_virtual_anc_process_f32(
+    ptr: *const LockFreeAdaptiveAncBridge,
+    ref_mic: *const f32,
+    err_mic: *const f32,
+    out_buf: *mut f32,
+    frames: usize,
+) -> u8 {
+    let Some(bridge) = ptr.as_ref() else {
+        return AncBypassReason::RouteChanged as u8;
+    };
+    if ref_mic.is_null() || err_mic.is_null() || out_buf.is_null() || frames == 0 {
+        return AncBypassReason::MicStreamLost as u8;
+    }
+    let r = slice::from_raw_parts(ref_mic, frames);
+    let e = slice::from_raw_parts(err_mic, frames);
+    let o = slice::from_raw_parts_mut(out_buf, frames);
+    bridge.process_block(r, e, o) as u8
+}
+
+#[cfg(test)]
+mod bridge_tests {
+    use super::*;
+
+    #[test]
+    fn bridge_bypasses_anti_noise_when_latency_unmeasured_and_masks_safely() {
+        let bridge = LockFreeAdaptiveAncBridge::new(32, 0.05, 1.5);
+        bridge.set_params(true, MaskingNoiseKind::Brown, 0.25, None, false);
+        let ref_mic = [0.2_f32; 64];
+        let err_mic = [0.2_f32; 64];
+        let mut out = [0.0_f32; 64];
+
+        let reason = bridge.process_block(&ref_mic, &err_mic, &mut out);
+        assert_eq!(reason, AncBypassReason::LatencyUnmeasured);
+        for &s in &out {
+            assert!(s.abs() <= ANC_OUTPUT_LIMIT_LINEAR + 1e-6);
+        }
+    }
+
+    #[test]
+    fn bridge_bypasses_when_secondary_path_uncalibrated() {
+        let bridge = LockFreeAdaptiveAncBridge::new(16, 0.1, 1.5);
+        bridge.set_params(true, MaskingNoiseKind::Off, 0.0, Some(0.9), true);
+        let mut out = [0.0_f32; 64];
+        let ref_mic = [0.2_f32; 64];
+        let err_mic = [0.2_f32; 64];
+
+        let reason = bridge.process_block(&ref_mic, &err_mic, &mut out);
+        assert_eq!(reason, AncBypassReason::SecondaryPathUncalibrated);
+        assert!(out.iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn bridge_engages_fxlms_on_causal_wired_usb_route_with_dual_mic() {
+        let bridge = LockFreeAdaptiveAncBridge::new(16, 0.02, 1.5);
+        bridge.set_secondary_path(&[0.85, 0.15]);
+        bridge.set_params(true, MaskingNoiseKind::Off, 0.0, Some(0.9), true);
+        let mut out = [0.0_f32; 64];
+        let ref_mic: Vec<f32> = (0..64).map(|i| 0.3 * ((i as f32) * 0.15).sin()).collect();
+        let err_mic = ref_mic.clone();
+
+        let reason = bridge.process_block(&ref_mic, &err_mic, &mut out);
+        assert_eq!(reason, AncBypassReason::None);
+        assert!(out.iter().any(|&s| s.abs() > 1e-4));
+        assert!(out.iter().all(|&s| s.abs() <= ANC_OUTPUT_LIMIT_LINEAR + 1e-6));
+    }
+
+    #[test]
+    fn pink_masking_stays_strictly_bounded() {
+        let mut gen = MaskingNoiseGenerator::default();
+        for _ in 0..2048 {
+            let s = gen.next_sample(MaskingNoiseKind::Pink, 0.35);
+            assert!(s.is_finite());
+            assert!(s.abs() <= ANC_OUTPUT_LIMIT_LINEAR + 1e-6);
+        }
     }
 }
