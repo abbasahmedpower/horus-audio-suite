@@ -308,21 +308,26 @@ class HorusDspEngine(private var audioSessionId: Int = 0) {
                 )
                 dp.setLimiterAllChannelsTo(limiter)
                 dp.enabled = true
-
-                return DspAppliedConfig(
-                    presetName = preset.displayName,
-                    adaptiveRulesEnabled = adaptiveRules,
-                    digitalGainDb = gain,
-                    summedEqPeakDb = summedPeakDb,
-                    effectivePreampDb = eqPreampDb,
-                    appliedInputGainDb = appliedInputGainDb,
-                    headroomMarginDb = headroomMarginDb,
-                    limiterThresholdDb = HorusDspMath.PLATFORM_LIMITER_THRESHOLD_DB,
-                    limiterActive = true,
-                    eqActive = true,
-                    backendType = DspBackendType.PLATFORM_DYNAMICS,
-                    engineBackendLabel = "Platform DynamicsProcessing Stereo (Session $audioSessionId)",
-                )
+                val dpVerified = dp.hasControl() && dp.enabled
+                if (!dpVerified) {
+                    lastError = "DynamicsProcessing created without active control (hasControl=${dp.hasControl()}, enabled=${dp.enabled})"
+                    release()
+                } else {
+                    return DspAppliedConfig(
+                        presetName = preset.displayName,
+                        adaptiveRulesEnabled = adaptiveRules,
+                        digitalGainDb = gain,
+                        summedEqPeakDb = summedPeakDb,
+                        effectivePreampDb = eqPreampDb,
+                        appliedInputGainDb = appliedInputGainDb,
+                        headroomMarginDb = headroomMarginDb,
+                        limiterThresholdDb = HorusDspMath.PLATFORM_LIMITER_THRESHOLD_DB,
+                        limiterActive = true,
+                        eqActive = true,
+                        backendType = DspBackendType.PLATFORM_DYNAMICS,
+                        engineBackendLabel = "Platform DynamicsProcessing Stereo (Session $audioSessionId)",
+                    )
+                }
             } catch (e: Exception) {
                 lastError = "DynamicsProcessing failed: ${e.javaClass.simpleName}: ${e.message}"
                 release()
@@ -341,22 +346,32 @@ class HorusDspEngine(private var audioSessionId: Int = 0) {
                     }
                 }
                 le.setTargetGain((gain * 100f).toInt())
-                le.enabled = gain > 0f
-                return DspAppliedConfig(
-                    presetName = preset.displayName,
-                    adaptiveRulesEnabled = adaptiveRules,
-                    digitalGainDb = gain,
-                    summedEqPeakDb = summedPeakDb,
-                    effectivePreampDb = 0.0f,
-                    appliedInputGainDb = gain,
-                    headroomMarginDb = 0.0f,
-                    limiterThresholdDb = null,
-                    limiterActive = false,
-                    eqActive = false,
-                    backendType = DspBackendType.LOUDNESS_ONLY,
-                    engineBackendLabel = "LoudnessEnhancer Only (No EQ / No Limiter)",
-                    lastError = lastError,
-                )
+                val wantEnabled = gain > 0f
+                le.enabled = wantEnabled
+                val leVerified = le.hasControl() && (!wantEnabled || le.enabled)
+                if (!leVerified) {
+                    lastError = listOfNotNull(
+                        lastError,
+                        "LoudnessEnhancer control not granted (hasControl=${le.hasControl()}, enabled=${le.enabled})",
+                    ).joinToString(" | ")
+                    release()
+                } else {
+                    return DspAppliedConfig(
+                        presetName = preset.displayName,
+                        adaptiveRulesEnabled = adaptiveRules,
+                        digitalGainDb = gain,
+                        summedEqPeakDb = summedPeakDb,
+                        effectivePreampDb = 0.0f,
+                        appliedInputGainDb = if (wantEnabled) gain else 0.0f,
+                        headroomMarginDb = 0.0f,
+                        limiterThresholdDb = null,
+                        limiterActive = false,
+                        eqActive = false,
+                        backendType = DspBackendType.LOUDNESS_ONLY,
+                        engineBackendLabel = "LoudnessEnhancer Only (No EQ / No Limiter)",
+                        lastError = lastError,
+                    )
+                }
             } catch (e: Exception) {
                 lastError = listOfNotNull(lastError, "LoudnessEnhancer failed: ${e.javaClass.simpleName}: ${e.message}")
                     .joinToString(" | ")

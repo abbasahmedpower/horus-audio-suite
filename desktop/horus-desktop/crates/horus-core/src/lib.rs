@@ -5,9 +5,11 @@
 //! Strictly Host-Side Virtual Firmware & Passive 0xFE2C Telemetry.
 //! Never writes to earbud NVRAM or sends undocumented GATT commands.
 
+pub mod adaptive_anc;
 pub mod gt911_diagnostics;
 pub use horus_dsp::iptv as horus_iptv;
-pub mod rust_dsp_bridge;
+pub mod lan_multipoint;
+pub use horus_dsp::rust_dsp_bridge;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BatterySlot {
@@ -64,74 +66,56 @@ pub fn decode_battery_byte(byte_val: u8) -> BatterySlot {
     }
 }
 
-/// Decode Google Fast Pair 0xFE2C Service Data LTV payload with strict bounds checking.
+/// Decode Google Fast Pair 0xFE2C Service Data LTV payload by delegating to `horus-dsp`
+/// (single source of truth in `horus_dsp::policy_truth_catalog::decode_fast_pair_bytes`).
 pub fn decode_fast_pair_fe2c(data: &[u8]) -> FastPairTelemetry {
-    let empty_tel = |status| FastPairTelemetry {
+    use horus_dsp::policy_truth_catalog::{decode_fast_pair_bytes, FastPairStatus, LidEvent};
+
+    let decoded = decode_fast_pair_bytes(data);
+    let status = match decoded.status {
+        FastPairStatus::Success => FastPairParseStatus::Success,
+        FastPairStatus::TruncatedPacket => FastPairParseStatus::TruncatedPacket,
+        FastPairStatus::NoBatteryTlv => FastPairParseStatus::NoBatteryTlv,
+        FastPairStatus::UnknownValue => FastPairParseStatus::UnknownValue,
+        FastPairStatus::InvalidLength => FastPairParseStatus::InvalidLength,
+    };
+    let has_battery = matches!(
         status,
-        show_ui: None,
-        left: None,
-        right: None,
-        case_slot: None,
+        FastPairParseStatus::Success | FastPairParseStatus::UnknownValue
+    );
+    let to_slot = |pct: i32, charging: bool| -> Option<BatterySlot> {
+        if !has_battery {
+            return None;
+        }
+        let raw_level = if (0..=100).contains(&pct) {
+            pct as u8
+        } else {
+            0x7F
+        };
+        let raw_byte = raw_level | if charging { 0x80 } else { 0x00 };
+        Some(BatterySlot {
+            raw_byte,
+            level_percent: if raw_level <= 100 {
+                Some(raw_level)
+            } else {
+                None
+            },
+            charging,
+        })
+    };
+    let show_ui = match decoded.lid_event {
+        LidEvent::OpenVerified => Some(true),
+        LidEvent::ClosedOrSilent => Some(false),
+        LidEvent::Unknown => None,
     };
 
-    if data.len() < 3 {
-        return empty_tel(FastPairParseStatus::InvalidLength);
+    FastPairTelemetry {
+        status,
+        show_ui,
+        left: to_slot(decoded.left_percent, decoded.left_charging),
+        right: to_slot(decoded.right_percent, decoded.right_charging),
+        case_slot: to_slot(decoded.case_percent, decoded.case_charging),
     }
-    // 3-byte discoverable Model ID advertisement (no battery TLV)
-    if data.len() == 3 {
-        return empty_tel(FastPairParseStatus::NoBatteryTlv);
-    }
-
-    let mut tel = empty_tel(FastPairParseStatus::NoBatteryTlv);
-    let mut found_battery = false;
-
-    let mut idx = 1usize; // Skip byte 0 (version/flags)
-    while idx < data.len() {
-        let header = data[idx];
-        let len = ((header >> 4) & 0x0F) as usize;
-        let ftype = header & 0x0F;
-        idx += 1;
-
-        if len == 0 {
-            continue;
-        }
-        if idx + len > data.len() {
-            return empty_tel(FastPairParseStatus::TruncatedPacket);
-        }
-
-        let slice = &data[idx..idx + len];
-        idx += len;
-
-        if ftype == 0x3 || ftype == 0x4 {
-            if slice.len() > 3 {
-                return empty_tel(FastPairParseStatus::InvalidLength);
-            }
-            found_battery = true;
-            tel.show_ui = Some(ftype == 0x3);
-            if !slice.is_empty() {
-                tel.left = Some(decode_battery_byte(slice[0]));
-            }
-            if slice.len() >= 2 {
-                tel.right = Some(decode_battery_byte(slice[1]));
-            }
-            if slice.len() >= 3 {
-                tel.case_slot = Some(decode_battery_byte(slice[2]));
-            }
-        }
-    }
-
-    if found_battery {
-        let any_known = [tel.left, tel.right, tel.case_slot]
-            .into_iter()
-            .flatten()
-            .any(|s| s.level_percent.is_some());
-        tel.status = if any_known {
-            FastPairParseStatus::Success
-        } else {
-            FastPairParseStatus::UnknownValue
-        };
-    }
-    tel
 }
 
 /// Detect whether Bluetooth Hands-Free Profile (HFP) has hijacked media playback.

@@ -15,6 +15,7 @@ pub mod gain;
 pub mod iptv;
 pub mod limiter;
 pub mod policy_truth_catalog;
+pub mod rust_dsp_bridge;
 pub mod state;
 
 use core::cell::UnsafeCell;

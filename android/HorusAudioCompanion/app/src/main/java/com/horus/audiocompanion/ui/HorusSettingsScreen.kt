@@ -113,7 +113,7 @@ fun HorusSettingsScreen(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("About HORUS", fontWeight = FontWeight.Bold) },
+                    title = { Text(stringResource(R.string.settings_about_title), fontWeight = FontWeight.Bold) },
                     navigationIcon = {
                         IconButton(onClick = { showAboutScreen = false }) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_close))
@@ -132,12 +132,12 @@ fun HorusSettingsScreen(
     if (showImportDialog) {
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
-            title = { Text("Restore Settings JSON") },
+            title = { Text(stringResource(R.string.settings_restore_title)) },
             text = {
                 OutlinedTextField(
                     value = importJsonText,
                     onValueChange = { importJsonText = it },
-                    label = { Text("Paste HORUS settings backup JSON") },
+                    label = { Text(stringResource(R.string.settings_restore_label)) },
                     minLines = 4,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
@@ -149,14 +149,14 @@ fun HorusSettingsScreen(
                         HorusSettingsBackupCodec.importFromJson(importJsonText)
                             .onSuccess { restored ->
                                 onRestoreBackupSettings(restored)
-                                backupStatus = "Settings restored successfully."
+                                backupStatus = context.getString(R.string.settings_restore_ok)
                                 showImportDialog = false
                             }
                             .onFailure { err ->
-                                backupStatus = "Restore failed: ${err.message}"
+                                backupStatus = context.getString(R.string.settings_restore_failed_fmt, err.message ?: err.javaClass.simpleName)
                             }
                     },
-                ) { Text("Restore") }
+                ) { Text(stringResource(R.string.settings_restore_btn)) }
             },
             dismissButton = {
                 TextButton(onClick = { showImportDialog = false }) { Text(stringResource(R.string.action_close)) }
@@ -199,7 +199,7 @@ fun HorusSettingsScreen(
             // Section 1: Theme & Language (AR/EN with RTL)
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("1. Theme & Language / المظهر واللغة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.settings_sec1_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(ThemeMode.entries) { mode ->
                             FilterChip(
@@ -224,10 +224,10 @@ fun HorusSettingsScreen(
             // Section 2: Boost Limits & Safety
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("2. Boost Limits & Audio Safety", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Limiter ceiling: -1.0 dBTP (always active in HORUS PCM chain)", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.settings_sec2_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.settings_limiter_note), style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "Max Boost Cap: +${"%.0f".format(Locale.US, settingsSnapshot.maxBoostLimitDb)} dB",
+                        stringResource(R.string.settings_max_boost_cap_fmt, settingsSnapshot.maxBoostLimitDb),
                         style = MaterialTheme.typography.labelLarge,
                     )
                     Slider(
@@ -236,7 +236,7 @@ fun HorusSettingsScreen(
                         valueRange = 6f..64f,
                     )
                     Text(
-                        "High-Gain Warning Threshold: +${"%.0f".format(Locale.US, settingsSnapshot.boostWarningThresholdDb)} dB",
+                        stringResource(R.string.settings_warn_threshold_fmt, settingsSnapshot.boostWarningThresholdDb),
                         style = MaterialTheme.typography.labelLarge,
                     )
                     Slider(
@@ -245,7 +245,7 @@ fun HorusSettingsScreen(
                         valueRange = 6f..48f,
                     )
                     OutlinedButton(onClick = onResetHighGainConfirmation) {
-                        Text("Reset High-Gain Warning Confirmation")
+                        Text(stringResource(R.string.settings_reset_warn_btn))
                     }
                 }
             }
@@ -253,7 +253,7 @@ fun HorusSettingsScreen(
             // Section 3: HORUS Safety Guards (8 Toggles using HorusSwitch D7)
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("3. HORUS Safety Guards (${settingsSnapshot.enabledGuards.size}/8)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.settings_sec3_title_fmt, settingsSnapshot.enabledGuards.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     GuardId.entries.forEach { guardId ->
                         val isOn = guardId in settingsSnapshot.enabledGuards
                         Row(
@@ -275,7 +275,7 @@ fun HorusSettingsScreen(
             // Section 4: Permissions Status
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("4. Permissions Status", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.settings_sec4_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("Audio Library: ${if (audioPermGranted) "GRANTED" else "NOT GRANTED"}", style = MaterialTheme.typography.bodySmall)
                     Text("Video Library: ${videoPermState.name}", style = MaterialTheme.typography.bodySmall)
                     Text("Floating Overlay: ${if (overlayGranted) "GRANTED" else "NOT GRANTED"}", style = MaterialTheme.typography.bodySmall)
@@ -288,7 +288,7 @@ fun HorusSettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Open Android App Permissions")
+                        Text(stringResource(R.string.settings_open_app_perms_btn))
                     }
                 }
             }
@@ -296,7 +296,7 @@ fun HorusSettingsScreen(
             // Section 5: Backup & Restore Settings (JSON)
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("5. Backup & Restore (JSON)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.settings_sec5_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = {
@@ -306,11 +306,11 @@ fun HorusSettingsScreen(
                                 backupStatus = "Exported JSON (${json.length} bytes) copied to clipboard."
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Export JSON") }
+                        ) { Text(stringResource(R.string.settings_export_json_btn)) }
                         OutlinedButton(
                             onClick = { showImportDialog = true },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Import JSON") }
+                        ) { Text(stringResource(R.string.settings_import_json_btn)) }
                     }
                     backupStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                 }
@@ -364,8 +364,8 @@ fun HorusSettingsScreen(
             if (settingsSnapshot.shouldShowRatingPrompt) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Enjoying HORUS Audio Suite?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("You have completed ${settingsSnapshot.sessionLaunchCount} sessions. Share feedback or star on GitHub!", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.settings_rating_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.settings_rating_desc_fmt, settingsSnapshot.sessionLaunchCount), style = MaterialTheme.typography.bodySmall)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
@@ -375,11 +375,11 @@ fun HorusSettingsScreen(
                                     }
                                 },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("Rate / Star") }
+                            ) { Text(stringResource(R.string.settings_rating_star_btn)) }
                             OutlinedButton(
                                 onClick = onDismissRatingPrompt,
                                 modifier = Modifier.weight(1f),
-                            ) { Text("Dismiss") }
+                            ) { Text(stringResource(R.string.settings_rating_dismiss_btn)) }
                         }
                     }
                 }

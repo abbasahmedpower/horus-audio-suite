@@ -57,13 +57,24 @@ fun DashboardScreen(
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    CircularMetricGauge("L", leftPct?.let { it / 100f } ?: 0f, leftPct?.let { "$it%" } ?: "N/A", "Left battery")
-                    CircularMetricGauge("R", rightPct?.let { it / 100f } ?: 0f, rightPct?.let { "$it%" } ?: "N/A", "Right battery")
+                    CircularMetricGauge("L", leftPct?.let { it / 100f } ?: 0f, leftPct?.let { "$it%" } ?: "N/A", stringResource(R.string.dash_left_battery_cd))
+                    CircularMetricGauge("R", rightPct?.let { it / 100f } ?: 0f, rightPct?.let { "$it%" } ?: "N/A", stringResource(R.string.dash_right_battery_cd))
                     val rssiFrac = rssiVal?.let { ((it + 100).coerceIn(0, 60)) / 60f } ?: 0f
-                    CircularMetricGauge("RSSI", rssiFrac, rssiVal?.let { "$it dBm" } ?: "N/A", "BLE advertising RSSI")
+                    CircularMetricGauge("RSSI", rssiFrac, rssiVal?.let { "$it dBm" } ?: "N/A", stringResource(R.string.dash_ble_rssi_cd))
                 }
-                Text("L ETA: ${state.leftEta.text} (${state.leftEta.confidence}) | R ETA: ${state.rightEta.text}", style = MaterialTheme.typography.bodySmall)
-                Text("Freshness: ${dev?.batteryStatus?.name ?: "UNAVAILABLE"} | RSSI Fresh: ${dev?.rssiFresh ?: false} | Firmware: UPDATE_METHOD_NOT_AVAILABLE", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    stringResource(R.string.dash_eta_fmt, state.leftEta.text, state.leftEta.confidence.toString(), state.rightEta.text),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    stringResource(
+                        R.string.dash_freshness_fmt,
+                        dev?.batteryStatus?.name ?: "UNAVAILABLE",
+                        (dev?.rssiFresh ?: false).toString(),
+                        "UPDATE_METHOD_NOT_AVAILABLE",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
 

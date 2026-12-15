@@ -76,7 +76,8 @@ enum class SystemVolumeCapability {
 data class MaxBoostUiState(
     val volumeBoostEnabled: Boolean = false,
     val volumeBoostPercent: Int = 0,
-    val policyTier: BoostPolicyTier = BoostPolicyTier.DEFAULT_SAFE,
+    val policyTier: BoostPolicyTier = BoostPolicyTier.EXTENDED,
+    val userMaxBoostLimitDb: Float = 20.0f,
     val requestedGainDb: Float = 0.0f,
     val appliedGainDb: Float = 0.0f,
     val limiterCeilingDb: Float = MaxBoostMath.LIMITER_CEILING_DB,
@@ -135,19 +136,41 @@ class MaxBoostController(
             val savedEnabled = prefs.maxBoostEnabled.first()
             val savedPercent = prefs.maxBoostPercent.first()
             val savedOverlay = prefs.overlayEnabled.first()
-            // SafeGain rule: never automatically restore experimental high gain (> +6 dB) after restart.
-            val safeTier = BoostPolicyTier.DEFAULT_SAFE
-            val reqDb = MaxBoostMath.sliderPercentToGainDb(savedPercent, safeTier)
-            musicPlayer.setMaxBoost(savedEnabled, savedPercent)
+            val initialSettings = prefs.settingsSnapshot.first()
+            val maxLimitDb = initialSettings.maxBoostLimitDb.coerceIn(6.0f, 64.0f)
+            val userTier = HorusBoostPolicy.tierForMaxLimitDb(maxLimitDb)
+            val reqDb = MaxBoostMath.sliderPercentToGainDb(savedPercent, userTier)
+                .coerceAtMost(maxLimitDb)
+            musicPlayer.setMaxBoost(savedEnabled, savedPercent, userTier)
             _state.value = _state.value.copy(
                 volumeBoostEnabled = savedEnabled,
                 volumeBoostPercent = savedPercent,
-                policyTier = safeTier,
+                policyTier = userTier,
+                userMaxBoostLimitDb = maxLimitDb,
                 requestedGainDb = reqDb,
-                appliedGainDb = if (savedEnabled) reqDb else 0.0f,
+                appliedGainDb = 0.0f,
                 overlayEnabled = savedOverlay,
             )
             recomputeDspState(musicPlayer.state.value)
+        }
+
+        scope.launch {
+            prefs.settingsSnapshot.collect { settings ->
+                val maxLimitDb = settings.maxBoostLimitDb.coerceIn(6.0f, 64.0f)
+                val userTier = HorusBoostPolicy.tierForMaxLimitDb(maxLimitDb)
+                val cur = _state.value
+                if (cur.userMaxBoostLimitDb != maxLimitDb || cur.policyTier != userTier) {
+                    val reqDb = MaxBoostMath.sliderPercentToGainDb(cur.volumeBoostPercent, userTier)
+                        .coerceAtMost(maxLimitDb)
+                    musicPlayer.setMaxBoost(cur.volumeBoostEnabled, cur.volumeBoostPercent, userTier)
+                    _state.value = cur.copy(
+                        policyTier = userTier,
+                        userMaxBoostLimitDb = maxLimitDb,
+                        requestedGainDb = reqDb,
+                    )
+                    recomputeDspState(musicPlayer.state.value)
+                }
+            }
         }
 
         scope.launch {
@@ -207,24 +230,24 @@ class MaxBoostController(
     fun setPolicyTier(tier: BoostPolicyTier) {
         val cur = _state.value
         val reqDb = MaxBoostMath.sliderPercentToGainDb(cur.volumeBoostPercent, tier)
+            .coerceAtMost(cur.userMaxBoostLimitDb.coerceAtLeast(tier.maxGainDb))
+        musicPlayer.setMaxBoost(cur.volumeBoostEnabled, cur.volumeBoostPercent, tier)
         _state.value = cur.copy(
             policyTier = tier,
             requestedGainDb = reqDb,
-            appliedGainDb = if (cur.volumeBoostEnabled) reqDb else 0.0f,
         )
         recomputeDspState(musicPlayer.state.value)
     }
 
     /**
      * Task 9 Safety: Instantly disable boost and drop to 0 dB on headset disconnect / route change.
-     * Never auto-escalates policy tier.
+     * Preserves user policy tier preference while halting output boost immediately.
      */
     fun onSafeRouteDisconnect(reason: String = "Output route changed / headset disconnected") {
         val cur = _state.value
-        musicPlayer.setMaxBoost(enabled = false, percent = 0)
+        musicPlayer.setMaxBoost(enabled = false, percent = 0, tier = cur.policyTier)
         _state.value = cur.copy(
             volumeBoostEnabled = false,
-            policyTier = BoostPolicyTier.DEFAULT_SAFE,
             requestedGainDb = 0.0f,
             appliedGainDb = 0.0f,
             dspState = MaxBoostDspState.HORUS_DSP_DISABLED,
@@ -240,11 +263,11 @@ class MaxBoostController(
         val cur = _state.value
         val pct = cur.volumeBoostPercent
         val reqDb = MaxBoostMath.sliderPercentToGainDb(pct, cur.policyTier)
-        musicPlayer.setMaxBoost(enabled, pct)
+            .coerceAtMost(cur.userMaxBoostLimitDb)
+        musicPlayer.setMaxBoost(enabled, pct, cur.policyTier)
         _state.value = cur.copy(
             volumeBoostEnabled = enabled,
             requestedGainDb = reqDb,
-            appliedGainDb = if (enabled) reqDb else 0.0f,
         )
         recomputeDspState(musicPlayer.state.value)
         scope.launch { prefs.setMaxBoostEnabled(enabled) }
@@ -255,11 +278,11 @@ class MaxBoostController(
         val cur = _state.value
         val enabled = cur.volumeBoostEnabled
         val reqDb = MaxBoostMath.sliderPercentToGainDb(clamped, cur.policyTier)
-        musicPlayer.setMaxBoost(enabled, clamped)
+            .coerceAtMost(cur.userMaxBoostLimitDb)
+        musicPlayer.setMaxBoost(enabled, clamped, cur.policyTier)
         _state.value = cur.copy(
             volumeBoostPercent = clamped,
             requestedGainDb = reqDb,
-            appliedGainDb = if (enabled) reqDb else 0.0f,
         )
         recomputeDspState(musicPlayer.state.value)
         scope.launch { prefs.setMaxBoostPercent(clamped) }
@@ -294,9 +317,20 @@ class MaxBoostController(
             playingHorus -> MaxBoostDspState.HORUS_DSP_ACTIVE
             else -> MaxBoostDspState.HORUS_DSP_READY_IDLE
         }
+        val limiterGrDb = if (playingHorus && playerState.limiterGainReductionDb.isFinite()) {
+            playerState.limiterGainReductionDb.coerceAtLeast(0.0f)
+        } else {
+            0.0f
+        }
+        val netAppliedGainDb = if (enabled && playingHorus) {
+            (cur.requestedGainDb - limiterGrDb).coerceAtLeast(0.0f)
+        } else {
+            0.0f
+        }
         _state.value = cur.copy(
             horusPlayerActive = playingHorus,
             dspState = dspState,
+            appliedGainDb = netAppliedGainDb,
         )
         val huabeState = when {
             !enabled -> HuabeBoostState.DISABLED
@@ -315,8 +349,8 @@ class MaxBoostController(
             requestedEnabled = enabled,
             requestedGainDb = cur.requestedGainDb,
             configuredTargetGainMb = if (enabled) HorusBoostPolicy.dbToMillibels(cur.requestedGainDb).millibels else 0,
-            appliedDigitalGainDb = if (enabled && playingHorus) cur.appliedGainDb else 0.0f,
-            limiterGainReductionDb = if (playingHorus) playerState.limiterGainReductionDb else 0.0f,
+            appliedDigitalGainDb = netAppliedGainDb,
+            limiterGainReductionDb = limiterGrDb,
             acousticMeasurementStatus = AcousticMeasurementStatus.NOT_MEASURED,
             measuredAcousticDeltaDbSpl = null,
             activeEngine = if (playingHorus) "HORUS_MEDIA3_SOFTWARE_PCM_4X_TP" else "STANDBY",
@@ -329,33 +363,8 @@ class MaxBoostController(
         )
     }
 
-    private fun detectActiveOutputRoute(): String {
-        val devices = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
-            ?: return "Phone Speaker"
-        val priority = listOf(
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-        )
-        for (type in priority) {
-            val match = devices.firstOrNull { it.type == type }
-            if (match != null) {
-                val product = match.productName?.toString()?.trim()
-                val kind = when (type) {
-                    AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> "LE Audio"
-                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth A2DP"
-                    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired Headset"
-                    AudioDeviceInfo.TYPE_USB_HEADSET -> "USB Audio"
-                    else -> "External Output"
-                }
-                return if (!product.isNullOrBlank()) "$product ($kind)" else kind
-            }
-        }
-        return "Phone Speaker"
-    }
+    private fun detectActiveOutputRoute(): String =
+        AudioRouteResolver.detectActiveOutputRouteLabel(audioManager)
 
     fun release() {
         if (receiverRegistered) {

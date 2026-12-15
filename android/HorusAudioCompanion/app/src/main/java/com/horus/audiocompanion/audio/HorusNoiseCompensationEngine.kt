@@ -3,13 +3,17 @@ package com.horus.audiocompanion.audio
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.NoiseSuppressor
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Random
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.math.PI
@@ -30,6 +34,12 @@ enum class NoiseCompensationBypassReason {
     NON_FINITE_SIGNAL,
 }
 
+enum class MaskingSoundKind {
+    OFF,
+    BROWN,
+    PINK,
+}
+
 data class NoiseCompensationUiState(
     val isEnabled: Boolean = false,
     val isMicActive: Boolean = false,
@@ -37,7 +47,11 @@ data class NoiseCompensationUiState(
     val ambientAWeightedDbfs: Float = -80.0f,
     val smoothedLiftDb: Float = 0.0f,
     val speechBandBoostDb: Float = 0.0f,
+    val bassCompensationDb: Float = 0.0f,
     val safetyCeilingDbtp: Float = -1.0f,
+    val maskingKind: MaskingSoundKind = MaskingSoundKind.OFF,
+    val maskingLevel: Float = 0.0f,
+    val voiceClarityCallMode: Boolean = false,
     val bypassReason: NoiseCompensationBypassReason = NoiseCompensationBypassReason.USER_DISABLED,
     val privacyNotice: String = "No recording, no disk write, no upload. Mic level only.",
 )
@@ -198,11 +212,26 @@ class HorusNoiseCompensationEngine(private val context: Context) {
     private val running = AtomicBoolean(false)
     @Volatile private var worker: Thread? = null
     @Volatile private var activeRecord: AudioRecord? = null
+    @Volatile private var noiseSuppressor: NoiseSuppressor? = null
+
+    // Masking audio playback state
+    private val maskingRunning = AtomicBoolean(false)
+    @Volatile private var maskingWorker: Thread? = null
+    @Volatile private var maskingTrack: AudioTrack? = null
 
     fun hasMicPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    fun refreshPermission() {
+        val granted = hasMicPermission()
+        _state.value = _state.value.copy(hasMicPermission = granted)
+        if (!granted && running.get()) {
+            stop(NoiseCompensationBypassReason.PERMISSION_MISSING)
+        }
+    }
+
     fun onRouteChanged() {
+        stopMasking()
         if (running.get()) {
             stop(NoiseCompensationBypassReason.ROUTE_CHANGED)
         } else {
@@ -212,6 +241,140 @@ class HorusNoiseCompensationEngine(private val context: Context) {
 
     fun onMicLost() {
         stop(NoiseCompensationBypassReason.MIC_LOST)
+    }
+
+    fun setMaskingSettings(kind: MaskingSoundKind, level: Float) {
+        val clampedLevel = level.coerceIn(0.0f, 0.35f)
+        _state.value = _state.value.copy(
+            maskingKind = kind,
+            maskingLevel = clampedLevel,
+        )
+        if (kind != MaskingSoundKind.OFF && clampedLevel > 0.001f) {
+            startMasking(kind, clampedLevel)
+        } else {
+            stopMasking()
+        }
+    }
+
+    fun setVoiceClarityCallMode(enabled: Boolean) {
+        _state.value = _state.value.copy(voiceClarityCallMode = enabled)
+        val rec = activeRecord
+        if (rec != null && NoiseSuppressor.isAvailable()) {
+            if (enabled && noiseSuppressor == null) {
+                noiseSuppressor = runCatching {
+                    NoiseSuppressor.create(rec.audioSessionId)?.apply { setEnabled(true) }
+                }.getOrNull()
+            } else if (!enabled && noiseSuppressor != null) {
+                runCatching {
+                    noiseSuppressor?.setEnabled(false)
+                    noiseSuppressor?.release()
+                }
+                noiseSuppressor = null
+            }
+        }
+    }
+
+    private fun startMasking(kind: MaskingSoundKind, level: Float) {
+        if (maskingRunning.get()) {
+            return
+        }
+        val sr = 48_000
+        val minBuf = AudioTrack.getMinBufferSize(
+            sr,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_FLOAT,
+        )
+        if (minBuf <= 0) return
+
+        val track = runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                        .setSampleRate(sr)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setBufferSizeInBytes(max(minBuf, 2048 * 4))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        }.getOrNull() ?: return
+
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            runCatching { track.release() }
+            return
+        }
+
+        maskingTrack = track
+        maskingRunning.set(true)
+        runCatching { track.play() }
+
+        maskingWorker = thread(name = "HorusAcousticMasking", isDaemon = true) {
+            val random = Random()
+            val buf = FloatArray(1024)
+            var brownAccum = 0.0f
+            // Pink noise filtering state (Paul Kellet's method)
+            var b0 = 0.0f
+            var b1 = 0.0f
+            var b2 = 0.0f
+            var b3 = 0.0f
+            var b4 = 0.0f
+            var b5 = 0.0f
+            var b6 = 0.0f
+
+            val ceiling = NoiseCompensationProcessor.LIMITER_CEILING_LINEAR
+
+            while (maskingRunning.get()) {
+                val currentKind = _state.value.maskingKind
+                val currentLevel = _state.value.maskingLevel.coerceIn(0.0f, 0.35f)
+                if (currentKind == MaskingSoundKind.OFF || currentLevel <= 0.001f) {
+                    break
+                }
+                for (i in buf.indices) {
+                    val white = (random.nextFloat() * 2.0f - 1.0f)
+                    val rawSample = when (currentKind) {
+                        MaskingSoundKind.BROWN -> {
+                            brownAccum = (brownAccum + 0.02f * white) / 1.02f
+                            brownAccum * 3.5f
+                        }
+                        MaskingSoundKind.PINK -> {
+                            b0 = 0.99886f * b0 + white * 0.0555179f
+                            b1 = 0.99332f * b1 + white * 0.0750759f
+                            b2 = 0.96900f * b2 + white * 0.1538520f
+                            b3 = 0.86650f * b3 + white * 0.3104856f
+                            b4 = 0.55000f * b4 + white * 0.5329522f
+                            b5 = -0.7616f * b5 - white * 0.0168980f
+                            val pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362f) * 0.11f
+                            b6 = white * 0.115926f
+                            pink
+                        }
+                        MaskingSoundKind.OFF -> 0.0f
+                    }
+                    val scaled = rawSample * currentLevel
+                    buf[i] = scaled.coerceIn(-ceiling, ceiling)
+                }
+                val written = track.write(buf, 0, buf.size, AudioTrack.WRITE_BLOCKING)
+                if (written <= 0) break
+            }
+            stopMasking()
+        }
+    }
+
+    private fun stopMasking() {
+        maskingRunning.set(false)
+        val tr = maskingTrack
+        maskingTrack = null
+        runCatching { tr?.stop() }
+        runCatching { tr?.release() }
+        val mw = maskingWorker
+        maskingWorker = null
+        runCatching { mw?.join(150) }
     }
 
     fun start(userConsented: Boolean) {
@@ -251,19 +414,39 @@ class HorusNoiseCompensationEngine(private val context: Context) {
         }
 
         activeRecord = rec
+        if (_state.value.voiceClarityCallMode && NoiseSuppressor.isAvailable()) {
+            noiseSuppressor = runCatching {
+                NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
+            }.getOrNull()
+        }
+
         running.set(true)
+        val initialMaskKind = if (_state.value.maskingKind == MaskingSoundKind.OFF) {
+            MaskingSoundKind.BROWN
+        } else {
+            _state.value.maskingKind
+        }
+        val initialMaskLevel = if (_state.value.maskingKind == MaskingSoundKind.OFF || _state.value.maskingLevel <= 0.001f) {
+            0.10f
+        } else {
+            _state.value.maskingLevel
+        }
         _state.value = _state.value.copy(
             isEnabled = true,
             isMicActive = true,
             hasMicPermission = true,
+            maskingKind = initialMaskKind,
+            maskingLevel = initialMaskLevel,
             bypassReason = NoiseCompensationBypassReason.NONE,
         )
+        startMasking(initialMaskKind, initialMaskLevel)
         worker = thread(name = "HorusNoiseCompMic", isDaemon = true) {
             val buf = FloatArray(1024)
             runCatching { rec.startRecording() }.onFailure {
                 stop(NoiseCompensationBypassReason.MIC_LOST)
                 return@thread
             }
+            var lastUiPublishNs = 0L
             while (running.get()) {
                 val read = rec.read(buf, 0, buf.size, AudioRecord.READ_BLOCKING)
                 if (read <= 0) {
@@ -271,29 +454,49 @@ class HorusNoiseCompensationEngine(private val context: Context) {
                     break
                 }
                 val lift = processor.observeAmbientBlock(buf, read)
-                _state.value = _state.value.copy(
-                    ambientAWeightedDbfs = processor.lastAmbientDbfs,
-                    smoothedLiftDb = lift,
-                    speechBandBoostDb = (lift * 0.65f).coerceIn(0.0f, 4.0f),
-                )
+                val nowNs = System.nanoTime()
+                if (lastUiPublishNs == 0L || nowNs - lastUiPublishNs >= 200_000_000L) {
+                    lastUiPublishNs = nowNs
+                    _state.value = _state.value.copy(
+                        ambientAWeightedDbfs = processor.lastAmbientDbfs,
+                        smoothedLiftDb = lift,
+                        speechBandBoostDb = (lift * 0.65f).coerceIn(0.0f, 4.0f),
+                        bassCompensationDb = (lift * 0.40f).coerceIn(0.0f, 2.4f),
+                    )
+                }
             }
         }
     }
 
+    private val lifecycleLock = Any()
+
     fun stop(reason: NoiseCompensationBypassReason = NoiseCompensationBypassReason.USER_DISABLED) {
-        running.set(false)
-        processor.instantBypass(reason)
-        val rec = activeRecord
-        activeRecord = null
-        runCatching { rec?.stop() }
-        runCatching { rec?.release() }
-        worker = null
-        _state.value = _state.value.copy(
-            isEnabled = false,
-            isMicActive = false,
-            smoothedLiftDb = 0.0f,
-            speechBandBoostDb = 0.0f,
-            bypassReason = reason,
-        )
+        synchronized(lifecycleLock) {
+            running.set(false)
+            stopMasking()
+            processor.instantBypass(reason)
+            runCatching {
+                noiseSuppressor?.enabled = false
+                noiseSuppressor?.release()
+            }
+            noiseSuppressor = null
+            val rec = activeRecord
+            activeRecord = null
+            runCatching { rec?.stop() }
+            val prevWorker = worker
+            worker = null
+            // Join long enough that AudioRecord is fully released before Transparency can open the mic.
+            runCatching { prevWorker?.join(600) }
+            runCatching { rec?.release() }
+            _state.value = _state.value.copy(
+                isEnabled = false,
+                isMicActive = false,
+                hasMicPermission = hasMicPermission(),
+                smoothedLiftDb = 0.0f,
+                speechBandBoostDb = 0.0f,
+                bassCompensationDb = 0.0f,
+                bypassReason = reason,
+            )
+        }
     }
 }

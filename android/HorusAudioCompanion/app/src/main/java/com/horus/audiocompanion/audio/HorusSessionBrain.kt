@@ -1,9 +1,11 @@
 package com.horus.audiocompanion.audio
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -13,10 +15,12 @@ import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.horus.audiocompanion.audio.boost.AndroidPlaybackActivitySource
 import com.horus.audiocompanion.audio.boost.AndroidReflectiveShizukuBridge
 import com.horus.audiocompanion.audio.boost.AudioEffectBackend
 import com.horus.audiocompanion.audio.boost.AudioEffectStatus
+import com.horus.audiocompanion.audio.boost.BoostActivationState
 import com.horus.audiocompanion.audio.boost.BoostPolicyTier
 import com.horus.audiocompanion.audio.boost.BroadcastRateLimiter
 import com.horus.audiocompanion.audio.boost.DeviceRouteKey
@@ -103,6 +107,20 @@ data class SessionBrainUiState(
     val isCalibrating: Boolean = false,
     val calibrationFailureReason: TruthProbeFailureReason = TruthProbeFailureReason.NONE,
     val stackingProbeResult: SessionZeroStackingProbeResult? = null,
+    val engineActivationState: BoostActivationState = BoostActivationState.OFF,
+    val engineActiveStatus: AudioEffectStatus = AudioEffectStatus.DISABLED,
+    val engineActiveBackend: AudioEffectBackend = AudioEffectBackend.NONE,
+    val engineConfiguredGainDb: Float = 0.0f,
+    val lastSuccessfulInitAtMs: Long? = null,
+    val engineFailureReason: String? = null,
+    val bassStrength: Int = 0,
+    val nightModeEnabled: Boolean = false,
+    val systemMuted: Boolean = false,
+    val preampDb: Float = 0.0f,
+    val eqBandsDb: List<Float> = List(10) { 0.0f },
+    val eqBypass: Boolean = true,
+    val virtualSpeechLiftDb: Float = 0.0f,
+    val virtualBassLiftDb: Float = 0.0f,
 )
 
 /**
@@ -493,9 +511,12 @@ class HorusSessionBrain(
     private var receiverRegistered = false
     private var noisyReceiverRegistered = false
     private var audioDeviceCallbackRegistered = false
+    private var playbackCallbackRegistered = false
     private var lastKnownRouteLabel: String = detectActiveOutputRouteLabel()
     private var lastObservedSampleRateHz: Int = 0
     @Volatile private var calibrationConsentCache: String = "UNSET"
+    @Volatile private var horusOwnPlaybackActive: Boolean = false
+    @Volatile private var savedMusicVolumeBeforeMute: Int? = null
     private var calibrationJob: Job? = null
 
     private val effectReceiver = object : BroadcastReceiver() {
@@ -537,12 +558,18 @@ class HorusSessionBrain(
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
             val list = configs.orEmpty()
-            val mediaLabels = list
-                .filter { cfg ->
-                    val usage = cfg.audioAttributes.usage
-                    usage == android.media.AudioAttributes.USAGE_MEDIA ||
-                        usage == android.media.AudioAttributes.USAGE_GAME
-                }
+            val mediaConfigs = list.filter { cfg ->
+                val usage = cfg.audioAttributes.usage
+                usage == android.media.AudioAttributes.USAGE_MEDIA ||
+                    usage == android.media.AudioAttributes.USAGE_GAME
+            }
+            val externalCount = if (horusOwnPlaybackActive || _state.value.isCalibrating) {
+                (mediaConfigs.size - 1).coerceAtLeast(0)
+            } else {
+                mediaConfigs.size
+            }
+            val mediaLabels = mediaConfigs
+                .take(externalCount)
                 .mapIndexed { idx, cfg ->
                     val usageName = when (cfg.audioAttributes.usage) {
                         android.media.AudioAttributes.USAGE_GAME -> "Game Audio"
@@ -599,6 +626,12 @@ class HorusSessionBrain(
                             externalSessions = synced,
                             tier3GlobalMixEnabled = engineUiState.globalMixEnabled,
                             tier3ProbeStatus = "Tier 3 (Session-0): ${engineUiState.globalMixReason}",
+                            engineActivationState = engineUiState.activationState,
+                            engineActiveStatus = engineUiState.activeStatus,
+                            engineActiveBackend = engineUiState.activeBackend,
+                            engineConfiguredGainDb = if (engineUiState.masterEnabled) engineUiState.targetGainDb.db else 0.0f,
+                            lastSuccessfulInitAtMs = engineUiState.lastInitSuccessAtMs,
+                            engineFailureReason = engineUiState.lastFailureReason,
                         )
                         next.copy(perAppResults = buildPerAppSnapshot(next))
                     }
@@ -667,7 +700,12 @@ class HorusSessionBrain(
                 audioDeviceCallbackRegistered = true
             }
         }
-        runCatching { audioManager.registerAudioPlaybackCallback(playbackCallback, null) }
+        if (!playbackCallbackRegistered) {
+            runCatching {
+                audioManager.registerAudioPlaybackCallback(playbackCallback, null)
+                playbackCallbackRegistered = true
+            }
+        }
         _state.update {
             it.copy(
                 activePlaybackCount = runCatching { audioManager.activePlaybackConfigurations.size }.getOrDefault(0),
@@ -675,18 +713,28 @@ class HorusSessionBrain(
         }
     }
 
+    fun setHorusOwnPlaybackActive(active: Boolean) {
+        if (horusOwnPlaybackActive == active) return
+        horusOwnPlaybackActive = active
+        val list = runCatching { audioManager.activePlaybackConfigurations }.getOrDefault(emptyList())
+        playbackCallback.onPlaybackConfigChanged(list.toMutableList())
+    }
+
     private fun buildPerAppSnapshot(cur: SessionBrainUiState): List<PerAppExternalBoostUiModel> {
         val engineState = boostEngine?.state?.value
-        val s0Active = cur.tier3GlobalMixEnabled && (engineState?.masterEnabled == true)
-        val s0Configured = if (s0Active) {
+        val s0Configured = if (cur.tier3GlobalMixEnabled && engineState?.masterEnabled == true) {
             HorusBoostPolicy.clampGainDbFor(
-                requestedDb = engineState?.targetGainDb?.db ?: 0f,
-                tier = engineState?.policyTier ?: BoostPolicyTier.DEFAULT_SAFE,
+                requestedDb = engineState.targetGainDb.db,
+                tier = engineState.policyTier,
                 backend = AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO,
             ).db
         } else {
             0.0f
         }
+        val s0Active = cur.tier3GlobalMixEnabled &&
+            (engineState?.masterEnabled == true) &&
+            s0Configured > 0.0f &&
+            engineState.activeStatus == AudioEffectStatus.ENABLED
         return tracker.perAppSnapshot(
             sessionZeroActive = s0Active,
             sessionZeroConfiguredDb = s0Configured,
@@ -761,8 +809,19 @@ class HorusSessionBrain(
 
             val routeLabel = detectActiveOutputRouteLabel()
             val routeKey = DeviceRouteKey.current(routeLabel)
+            val hasRecordPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            val forceExplicit = reason == "consent_accepted" ||
+                reason == "mic_permission_granted" ||
+                reason == "manual_recalibrate"
             val existing = synchronized(probeRecordsByKey) { probeRecordsByKey[routeKey.storageKey] }
-            if (TruthProbeEvaluator.isRecordFresh(existing, routeKey)) {
+            if (!TruthProbeEvaluator.shouldReprobe(
+                    record = existing,
+                    currentKey = routeKey,
+                    hasRecordAudioPermission = hasRecordPerm,
+                    forceOnExplicitRequest = forceExplicit,
+                )
+            ) {
                 val rec = existing!!
                 HorusLog.log("HorusSessionBrain", "AUTO_CALIBRATION_CACHE_HIT route=$routeLabel verified=${rec.sessionZeroVerified} reason=$reason")
                 val ok = setTier3GlobalMixOptIn(rec.sessionZeroVerified)
@@ -822,7 +881,9 @@ class HorusSessionBrain(
         ensureReceiversRegistered()
         val currentRec = getCurrentRouteProbe()
         val routeKey = DeviceRouteKey.current(detectActiveOutputRouteLabel())
-        if (TruthProbeEvaluator.isRecordFresh(currentRec, routeKey) && currentRec!!.sessionZeroVerified) {
+        val hasRecordPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!TruthProbeEvaluator.shouldReprobe(currentRec, routeKey, hasRecordPerm) && currentRec!!.sessionZeroVerified) {
             setTier3GlobalMixOptIn(true)
             boostEngine?.reattachGlobalMix()
             HorusLog.log("HorusSessionBrain", "RESTORED_VERIFIED_SESSION_ZERO trigger=$trigger route=${routeKey.outputRoute}")
@@ -886,11 +947,9 @@ class HorusSessionBrain(
             HorusLog.log("HorusSessionBrain", "REJECTED_OPEN pkg=$cleanPkg sid=$sessionId reason=${validation.reason}")
             if (cleanPkg.isNotEmpty()) {
                 val updated = tracker.recordRefusedBroadcast(cleanPkg, sessionId, validation.reason)
-                _state.update {
-                    it.copy(
-                        externalSessions = updated,
-                        perAppResults = tracker.perAppSnapshot(),
-                    )
+                _state.update { cur ->
+                    val next = cur.copy(externalSessions = updated)
+                    next.copy(perAppResults = buildPerAppSnapshot(next))
                 }
             }
             return
@@ -912,11 +971,9 @@ class HorusSessionBrain(
                 discoverySource = SessionDiscoverySource.BROADCAST_OPEN_EFFECT_SESSION,
                 measuredDeltaDb = measuredHint,
                 onStateUpdated = { updated ->
-                    _state.update {
-                        it.copy(
-                            externalSessions = updated,
-                            perAppResults = tracker.perAppSnapshot(),
-                        )
+                    _state.update { cur ->
+                        val next = cur.copy(externalSessions = updated)
+                        next.copy(perAppResults = buildPerAppSnapshot(next))
                     }
                     val latest = updated.firstOrNull { it.packageName == cleanPkg && it.audioSessionId == sessionId }
                     if (latest != null) {
@@ -932,11 +989,9 @@ class HorusSessionBrain(
             return
         }
         val (result, reason) = attachToSession(sessionId, targetGainDb = 0.0f)
-        _state.update {
-            it.copy(
-                externalSessions = tracker.onSessionOpened(cleanPkg, sessionId, result, reason),
-                perAppResults = tracker.perAppSnapshot(),
-            )
+        _state.update { cur ->
+            val next = cur.copy(externalSessions = tracker.onSessionOpened(cleanPkg, sessionId, result, reason))
+            next.copy(perAppResults = buildPerAppSnapshot(next))
         }
     }
 
@@ -952,21 +1007,17 @@ class HorusSessionBrain(
                 packageName = cleanPkg,
                 sessionId = sessionId,
                 onStateUpdated = { updated ->
-                    _state.update {
-                        it.copy(
-                            externalSessions = updated,
-                            perAppResults = tracker.perAppSnapshot(),
-                        )
+                    _state.update { cur ->
+                        val next = cur.copy(externalSessions = updated)
+                        next.copy(perAppResults = buildPerAppSnapshot(next))
                     }
                 },
             )
         } else {
             releaseSessionEffects(sessionId)
-            _state.update {
-                it.copy(
-                    externalSessions = tracker.onSessionClosed(cleanPkg, sessionId),
-                    perAppResults = tracker.perAppSnapshot(),
-                )
+            _state.update { cur ->
+                val next = cur.copy(externalSessions = tracker.onSessionClosed(cleanPkg, sessionId))
+                next.copy(perAppResults = buildPerAppSnapshot(next))
             }
         }
     }
@@ -1023,16 +1074,204 @@ class HorusSessionBrain(
      * Synchronizes MaxBoost toggle and slider percentage to all external sessions
      * through [HorusVolumeBoostEngine] without recreating existing effect handles.
      */
-    fun syncBoostParameters(enabled: Boolean, percent: Int) {
+    fun syncBoostParameters(
+        enabled: Boolean,
+        percent: Int,
+        tier: BoostPolicyTier = BoostPolicyTier.DEFAULT_SAFE,
+    ) {
+        ensureReceiversRegistered()
+        val safePct = percent.coerceIn(0, 100)
+        val gainDb = if (enabled) MaxBoostMath.sliderPercentToGainDb(safePct, tier) else 0.0f
         val engine = boostEngine
         if (engine != null) {
-            HorusSessionAttachCoordinator.syncBoostParameters(engine, enabled, percent)
-            val cur = engine.state.value
-            playbackCaptureController.updateGain(if (enabled) cur.targetGainDb.db else 0.0f, cur.policyTier)
+            if (engine.state.value.policyTier != tier) {
+                engine.setPolicyTier(tier)
+            }
+            HorusSessionAttachCoordinator.syncBoostParameters(engine, enabled, safePct)
+            engine.updateDspParams { cur ->
+                cur.copy(
+                    boostEnabled = enabled,
+                    targetGainDb = gainDb,
+                )
+            }
+            syncUserGlobalStack(engine, reason = if (enabled) "User boost enabled ($safePct%)" else "Boost disabled")
+            playbackCaptureController.updateGain(gainDb, tier)
         } else {
-            val gainDb = if (enabled) MaxBoostMath.sliderPercentToGainDb(percent, BoostPolicyTier.DEFAULT_SAFE) else 0.0f
-            applyGainToTier2Sessions(gainDb)
+            applyGainToTier2Sessions(gainDb, tier)
         }
+    }
+
+    /**
+     * Live EQ / Bass Boost / Preamp / Night Mode / Mute control wired from DspViewModel,
+     * PlayerViewModel, SoundStudioScreen, and HorusBoosterForegroundService.
+     */
+    fun updateStudioDsp(
+        bandsDb: FloatArray,
+        preampDb: Float,
+        bassStrength: Int,
+        nightModeEnabled: Boolean,
+        muted: Boolean,
+        eqBypass: Boolean,
+    ) {
+        ensureReceiversRegistered()
+        val copyBands = FloatArray(10) { idx ->
+            bandsDb.getOrNull(idx)?.coerceIn(-12.0f, 12.0f) ?: 0.0f
+        }
+        val safePreamp = preampDb.coerceIn(-12.0f, 12.0f)
+        val safeBass = bassStrength.coerceIn(0, 1000)
+        val prevMuted = _state.value.systemMuted
+        _state.update { cur ->
+            cur.copy(
+                bassStrength = safeBass,
+                nightModeEnabled = nightModeEnabled,
+                systemMuted = muted,
+                preampDb = safePreamp,
+                eqBandsDb = copyBands.toList(),
+                eqBypass = eqBypass,
+            )
+        }
+        if (prevMuted != muted) {
+            applySystemStreamMute(muted)
+        }
+        val engine = boostEngine ?: return
+        engine.updateDspParams { cur ->
+            cur.copy(
+                eqBandsDb = copyBands,
+                preampDb = safePreamp,
+                bassStrength = safeBass,
+                nightModeEnabled = nightModeEnabled,
+                muted = muted,
+                eqBypass = eqBypass,
+            )
+        }
+        syncUserGlobalStack(engine, reason = "Sound Studio DSP updated")
+    }
+
+    fun setNightModeEnabled(enabled: Boolean) {
+        val s = _state.value
+        updateStudioDsp(
+            bandsDb = s.eqBandsDb.toFloatArray(),
+            preampDb = s.preampDb,
+            bassStrength = s.bassStrength,
+            nightModeEnabled = enabled,
+            muted = s.systemMuted,
+            eqBypass = s.eqBypass,
+        )
+    }
+
+    fun setSystemMuted(muted: Boolean) {
+        val s = _state.value
+        updateStudioDsp(
+            bandsDb = s.eqBandsDb.toFloatArray(),
+            preampDb = s.preampDb,
+            bassStrength = s.bassStrength,
+            nightModeEnabled = s.nightModeEnabled,
+            muted = muted,
+            eqBypass = s.eqBypass,
+        )
+    }
+
+    fun setBassStrength(strength: Int) {
+        val s = _state.value
+        updateStudioDsp(
+            bandsDb = s.eqBandsDb.toFloatArray(),
+            preampDb = s.preampDb,
+            bassStrength = strength,
+            nightModeEnabled = s.nightModeEnabled,
+            muted = s.systemMuted,
+            eqBypass = s.eqBypass,
+        )
+    }
+
+    fun setPreampDb(preampDb: Float) {
+        val s = _state.value
+        updateStudioDsp(
+            bandsDb = s.eqBandsDb.toFloatArray(),
+            preampDb = preampDb,
+            bassStrength = s.bassStrength,
+            nightModeEnabled = s.nightModeEnabled,
+            muted = s.systemMuted,
+            eqBypass = s.eqBypass,
+        )
+    }
+
+    fun setVirtualNoiseCompensation(speechBoostDb: Float, bassLiftDb: Float) {
+        val safeSpeech = speechBoostDb.coerceIn(0.0f, 4.0f)
+        val safeBass = bassLiftDb.coerceIn(0.0f, 2.4f)
+        val cur = _state.value
+        if (kotlin.math.abs(cur.virtualSpeechLiftDb - safeSpeech) < 0.1f &&
+            kotlin.math.abs(cur.virtualBassLiftDb - safeBass) < 0.1f
+        ) {
+            return
+        }
+        _state.update {
+            it.copy(
+                virtualSpeechLiftDb = safeSpeech,
+                virtualBassLiftDb = safeBass,
+            )
+        }
+        val engine = boostEngine ?: return
+        val baseBands = cur.eqBandsDb
+        val combinedBands = FloatArray(10) { idx ->
+            val base = baseBands.getOrNull(idx) ?: 0.0f
+            val offset = when (idx) {
+                0, 1 -> safeBass
+                6, 7, 8 -> safeSpeech
+                else -> 0.0f
+            }
+            (base + offset).coerceIn(-12.0f, 12.0f)
+        }
+        val activeVirtual = safeSpeech > 0.05f || safeBass > 0.05f
+        engine.updateDspParams { params ->
+            params.copy(
+                eqBandsDb = combinedBands,
+                eqBypass = cur.eqBypass && !activeVirtual,
+            )
+        }
+        syncUserGlobalStack(engine, reason = "Virtual Noise Shield adaptive EQ")
+    }
+
+    private fun applySystemStreamMute(muted: Boolean) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val direction = if (muted) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE
+                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+            } else {
+                @Suppress("DEPRECATION")
+                if (muted) {
+                    savedMusicVolumeBeforeMute = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+                } else {
+                    val restore = savedMusicVolumeBeforeMute
+                    if (restore != null) {
+                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, restore, 0)
+                        savedMusicVolumeBeforeMute = null
+                    }
+                }
+            }
+        }
+    }
+
+    private fun syncUserGlobalStack(engine: HorusVolumeBoostEngine, reason: String) {
+        val engState = engine.state.value
+        val brainState = _state.value
+        val shouldEnable = engState.masterEnabled ||
+            engState.dspParams.hasActiveProcessing ||
+            brainState.nightModeEnabled ||
+            brainState.systemMuted ||
+            brainState.bassStrength > 0 ||
+            brainState.virtualSpeechLiftDb > 0.05f ||
+            brainState.virtualBassLiftDb > 0.05f ||
+            (!brainState.eqBypass && (kotlin.math.abs(brainState.preampDb) > 0.05f || brainState.eqBandsDb.any { kotlin.math.abs(it) > 0.05f }))
+        val routeKey = DeviceRouteKey.current(detectActiveOutputRouteLabel())
+        val probe = synchronized(probeRecordsByKey) { probeRecordsByKey[routeKey.storageKey] }
+        val verifiedDelta = if (probe?.sessionZeroVerified == true) probe.globalSessionZeroLoudness.measuredDeltaDb else null
+        engine.setUserGlobalStackEnabled(
+            enabled = shouldEnable,
+            currentRouteKey = routeKey,
+            reason = reason,
+            verifiedDeltaDb = verifiedDelta,
+        )
     }
 
     fun applyGainToTier2Sessions(gainDb: Float, tier: BoostPolicyTier = BoostPolicyTier.DEFAULT_SAFE) {
@@ -1084,11 +1323,9 @@ class HorusSessionBrain(
                     discoverySource = SessionDiscoverySource.SHIZUKU_DUMPSYS_AUDIO,
                     measuredDeltaDb = measuredHint,
                     onStateUpdated = { updated ->
-                        _state.update {
-                            it.copy(
-                                externalSessions = updated,
-                                perAppResults = tracker.perAppSnapshot(),
-                            )
+                        _state.update { cur ->
+                            val next = cur.copy(externalSessions = updated)
+                            next.copy(perAppResults = buildPerAppSnapshot(next))
                         }
                     },
                 )
@@ -1199,45 +1436,11 @@ class HorusSessionBrain(
         ensureRouteCalibrated(debounceMs = 1500L, reason = "route_change:$trigger")
     }
 
-    private fun isExternalOutputType(type: Int): Boolean = when (type) {
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-        AudioDeviceInfo.TYPE_BLE_HEADSET,
-        AudioDeviceInfo.TYPE_BLE_SPEAKER,
-        AudioDeviceInfo.TYPE_WIRED_HEADSET,
-        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-        AudioDeviceInfo.TYPE_USB_HEADSET,
-        AudioDeviceInfo.TYPE_USB_DEVICE,
-        -> true
-        else -> false
-    }
+    private fun isExternalOutputType(type: Int): Boolean =
+        AudioRouteResolver.isExternalOutputType(type)
 
-    private fun detectActiveOutputRouteLabel(): String {
-        val devices = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
-            ?: return "Phone Speaker"
-        val priority = listOf(
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-        )
-        for (type in priority) {
-            val match = devices.firstOrNull { it.type == type }
-            if (match != null) {
-                val product = match.productName?.toString()?.trim()
-                val kind = when (type) {
-                    AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> "LE Audio"
-                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth A2DP"
-                    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired Headset"
-                    AudioDeviceInfo.TYPE_USB_HEADSET -> "USB Audio"
-                    else -> "External Output"
-                }
-                return if (!product.isNullOrBlank()) "$product ($kind)" else kind
-            }
-        }
-        return "Phone Speaker"
-    }
+    private fun detectActiveOutputRouteLabel(): String =
+        AudioRouteResolver.detectActiveOutputRouteLabel(audioManager)
 
     private fun releaseSessionEffects(sessionId: Int) {
         runCatching { attachedEnhancers.remove(sessionId)?.release() }
@@ -1258,7 +1461,10 @@ class HorusSessionBrain(
             runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
             audioDeviceCallbackRegistered = false
         }
-        runCatching { audioManager.unregisterAudioPlaybackCallback(playbackCallback) }
+        if (playbackCallbackRegistered) {
+            runCatching { audioManager.unregisterAudioPlaybackCallback(playbackCallback) }
+            playbackCallbackRegistered = false
+        }
         playbackCaptureController.stop("SessionBrain released")
         attachedEnhancers.keys.toList().forEach { releaseSessionEffects(it) }
     }

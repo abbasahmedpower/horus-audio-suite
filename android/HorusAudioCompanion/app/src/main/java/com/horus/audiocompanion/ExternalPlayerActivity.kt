@@ -213,14 +213,14 @@ class ExternalPlayerActivity : ComponentActivity() {
                                     if (art != null) {
                                         Image(
                                             bitmap = art,
-                                            contentDescription = "Track Artwork",
+                                            contentDescription = stringResource(R.string.ext_player_art_cd),
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     } else {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_music_album_default),
-                                            contentDescription = "Default Artwork",
+                                            contentDescription = stringResource(R.string.ext_player_default_art_cd),
                                             tint = Color(0xFFE0B94A),
                                             modifier = Modifier.size(30.dp),
                                         )
@@ -229,7 +229,7 @@ class ExternalPlayerActivity : ComponentActivity() {
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = currentTrack?.title ?: "HORUS External Player",
+                                        text = currentTrack?.title ?: stringResource(R.string.ext_player_title),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -293,7 +293,11 @@ class ExternalPlayerActivity : ComponentActivity() {
                                     onClick = {
                                         val nextEnabled = !boostState.volumeBoostEnabled
                                         maxBoostController.setVolumeBoostEnabled(nextEnabled)
-                                        sessionBrain.syncBoostParameters(nextEnabled, boostState.volumeBoostPercent)
+                                        sessionBrain.syncBoostParameters(
+                                            nextEnabled,
+                                            boostState.volumeBoostPercent,
+                                            boostState.policyTier,
+                                        )
                                         showBoostSlider = true
                                     },
                                 ) {
@@ -301,9 +305,9 @@ class ExternalPlayerActivity : ComponentActivity() {
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         if (boostState.volumeBoostEnabled) {
-                                            "Boost ON (+${"%.1f".format(Locale.US, boostState.appliedGainDb)} dB)"
+                                            stringResource(R.string.ext_player_boost_on_fmt, boostState.appliedGainDb)
                                         } else {
-                                            "Boost Shortcut"
+                                            stringResource(R.string.ext_player_boost_shortcut)
                                         },
                                     )
                                 }
@@ -318,7 +322,7 @@ class ExternalPlayerActivity : ComponentActivity() {
                                             maxBoostController.setVolumeBoostEnabled(true)
                                         }
                                         maxBoostController.setVolumeBoostPercent(pct)
-                                        sessionBrain.syncBoostParameters(true, pct)
+                                        sessionBrain.syncBoostParameters(true, pct, boostState.policyTier)
                                     },
                                     valueRange = 0f..100f,
                                     colors = SliderDefaults.colors(

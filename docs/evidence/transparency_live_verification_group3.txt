@@ -1,0 +1,208 @@
+﻿=== GROUP 3 LIVE TRANSPARENCY VERIFICATION (qwwkus4tca9xvwj7) ===
+Timestamp: 2026-12-15T15:44:59.6796972+02:00
+--- Install APK ---
+adb.exe : * daemon not running; starting now at tcp:5037
+At line:10 char:15
++ $installRes = & $adb -s qwwkus4tca9xvwj7 install -r -t $apk 2>&1
++               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (* daemon not ru...now at tcp:5037:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+* daemon started successfully
+Performing Streamed Install
+Success
+--- Launch MainActivity with debug horus_start_transparency=true ---
+Starting: Intent { cmp=com.horus.audiocompanion/.MainActivity (has extras) }
+--- Foreground Service (Active) ---
+
+  * ServiceRecord{e3bd615 u0 com.horus.audiocompanion/.service.HorusBoosterForegroundService 
+c:com.horus.audiocompanion}
+    intent={act=com.horus.audiocompanion.ACTION_START_TRANSPARENCY 
+cmp=com.horus.audiocompanion/.service.HorusBoosterForegroundService}
+    infoAllowStartForeground=[callingPackage: com.horus.audiocompanion; callingUid: 10711; uidState: TOP ; uidBFSL: 
+[BFSL]; intent: Intent { act=com.horus.audiocompanion.ACTION_START_TRANSPARENCY xflg=0x4 
+cmp=com.horus.audiocompanion/.service.HorusBoosterForegroundService }; code:PROC_STATE_TOP; 
+tempAllowListReason:<null>; allowWiu:12; targetSdkVersion:35; callerTargetSdkVersion:35; startForegroundCount:0; 
+bindFromPackage:null: isBindService:false]
+    isForeground=true foregroundId=4077 types=0x00000082 foregroundNoti=Notification(channel=horus_booster_playback 
+shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|NO_CLEAR|FOREGROUND_SERVICE 
+color=0x00000000 actions=4 vis=PRIVATE focusType=null)
+
+
+
+--- AudioFlinger Tracks (Foreground) ---
+
+>  29516  10711  com.horus.audiocompanion
+   31888   1000  android.uid.system
+   31903  99080  com.google.android.googlequicksearchbox
+   32457   1002  android.uid.bluetooth
+>     45609    1   29516  10711  com.horus.audiocompanion
+>     45617    1   29516  10711  com.horus.audiocompanion
+      45617    1    1241   1041  audioserver
+  Hardware status: 0
+  Vibrator infos(size=1):
+>   Normal mixer raw underrun counters: partial=0 empty=0
+    2 Tracks of which 0 are active
+>     Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB 
+ VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+              109     no    2656/   1001     617     133 I  0x004 00000001 00000001  48000  8   3  0  -inf   -10   -10 
+    0            0      false 00000000   2052       0 I         0        0      false        false       new
+             5679     no    1241/   1041       0       0 I  0x000 00000005 00000003  44100 13   f  0  -inf     0     0 
+    0            0      false 00000000  11200       0 I         0        0      false        false       new
+    0 Effect Chains
+>                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags 
+  Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns 
+ Flushed BitPerfect InternalMute   Latency
+     12-15 11:54:29.967 AT::add       (0xb40000708261ef58)        5592     no   16516/   1000   44209    7646 A  0x000 
+00000001 00000003  44100  5   5  4  -inf     0     0     0            0      false 00000000  22560       0 f         0 
+       0      false        false       new
+     12-15 11:54:30.710 AT::remove    (0xb40000708261ef58)        5592     no   16516/   1000   44209    7646 T  0x600 
+00000001 00000003  44100  5   5  4     0     0     0     0            0      false 0000675C  22560       0 f         0 
+       0      false        false   62.87 k
+     12-15 11:54:30.710 removeTrack_l (0xb40000708261ef58)        5592     no   16516/   1000   44209    7646 T  0x600 
+00000001 00000003  44100  5   5  4     0     0     0     0            0      false 0000675C  22560       0 f         0 
+       0      false        false   62.87 k
+>   Normal mixer raw underrun counters: partial=0 empty=0
+    0 Tracks
+    0 Effect Chains
+    Local log:
+>                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags 
+  Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns 
+ Flushed BitPerfect InternalMute   Latency
+     12-15 11:56:36.562 AT::remove    (0xb400007082619a08)        5591     no   14804/  10695   44161    7645 S  0x600 
+00000001 00000003  48000  3   1  2     0     0     0     0            0      false 00831A80  24000       0 f         0 
+       0      false        false  117.87 k
+     12-15 11:56:36.868 removeTrack_l (0xb400007082619a08)        5591     no   14804/  10695   44161    7645 T  0x600 
+00000001 00000003  48000  3   1  2     0     0     0     0            0      false 00831A80  24000       0 f         0 
+       0      false        false  117.87 k
+     12-15 11:56:37.173 AT::add       (0xb40000708261ef58)        5594     no   14804/  10695   44161    7648 A  0x000 
+00000001 00000003  48000  3   1  2  -inf     0     0     0            0      false 00000000  24000   24000 f         0 
+       0      false        false       new
+>             numTracks=1 writeErrors=0 underruns=181 overruns=1653
+              sampleRate=48000 frameCount=256 measuredWarmup=24 ms, warmupCycles=5
+              mixPeriod=5.33 ms latency=10.38 ms
+    FastMixer Timestamp stats: n=25266 disc=47 cold=0 nRdy=0 err=0 rate=0.964626 jitterMs(ave=-112696 std=3.0195e+07 
+min=-4.63303e+08 max=4.63303e+08) localSR(0.129524, 0.968395) correctedJitterMs(ave=-112696 std=3.0195e+07 
+min=-4.63303e+08 max=4.63303e+08)
+>   Normal mixer raw underrun counters: partial=0 empty=84
+    0 Tracks
+    0 Effect Chains
+    Local log:
+>                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags 
+  Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns 
+ Flushed BitPerfect InternalMute   Latency
+     12-14 16:26:32.551 CFG_EVENT_CREATE_AUDIO_PATCH: old device 0x1 (AUDIO_DEVICE_OUT_EARPIECE) new device 0x20 
+(AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET)
+     12-14 16:26:32.564 AT::add       (0xb400007082619a08) F1     4940     no    1449/   1000   38153    6599 A  0x000 
+00000001 00000001  48000  8   3  0  -inf   -10   -10     0          -27       true 00000000    960       0 f         
+0*       0      false        false       new
+     12-14 16:26:32.819 CFG_EVENT_CREATE_AUDIO_PATCH: old device 0x20 (AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET) new 
+device 0x1 (AUDIO_DEVICE_OUT_EARPIECE)
+>   Normal mixer raw underrun counters: partial=0 empty=0
+    0 Tracks
+    0 Effect Chains
+    Local log:
+>                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags 
+  Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns 
+ Flushed BitPerfect InternalMute   Latency
+     12-09 01:43:16.580 CFG_EVENT_CREATE_AUDIO_PATCH: old device  (Empty device types) new device 0x2 
+(AUDIO_DEVICE_OUT_SPEAKER)
+     12-09 14:04:02.301 removeTrack_l (0xb400007082616948)         115     no   23373/  10351     665     141 T  0x200 
+00000001 00000001  48000  0   2  1  -inf     0     0     0          nan      false 00000000   4104       0 I         0 
+       0      false        false       new
+     12-14 00:03:37.431 AT::add       (0xb400007082619a08)        4515     no   31043/  10479   34401    5928 A  0x000 
+00000001 00000001  16000  0   2  0  -inf     0     0     0           -9      false 00000000    690       0 f         0 
+       0      false        false       new
+>   Normal mixer raw underrun counters: partial=0 empty=0
+    0 Tracks
+    0 Effect Chains
+    Local log:
+>                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags 
+  Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns 
+ Flushed BitPerfect InternalMute   Latency
+     12-09 01:43:16.613 CFG_EVENT_CREATE_AUDIO_PATCH: old device  (Empty device types) new device 0x10000 
+(AUDIO_DEVICE_OUT_TELEPHONY_TX)
+  
+  Output thread 0xb400007205c24520, name AudioOut_595, tid 23150, type 0 (MIXER):
+>   Normal mixer raw underrun counters: partial=0 empty=0
+    9 Tracks of which 1 are active
+>     Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB 
+ VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+             5840     no   11398/  10544   45529    7933 P  0x600 00000001 00000003  44100  3   1  0  -inf     0     0 
+    0           -7      false 00EB3548   9900    5440 A     38592        0      false        false  123.95 k
+             5838     no   11398/  10544   45505    7931 S  0x600 00000001 00000003  44100  3   1  0    -7     0     0 
+    0           -7      false 00699ACC   9900       0 f    102208        0      false        false    0.65 k
+             5852    yes   29516/  10711   45617    7946 A  0x000 00000005 00000001  48000  3   1  2    -7     0     0 
+    0           -7      false 0000336D  10802    9395 A         0        0      false        false  208.77 k
+> 	In buffer         Out buffer                                 Active tracks:
+  	0xb4000071126362e0   0xb4000071126312a0 -> 0xb400007112638300   1
+  	Effect ID 53859:
+  		Session State Registered Internal Enabled Suspended:
+> 	In buffer                               Out buffer                                 Active tracks:
+  	0xb400007112638300 -> 0xb400007112649420   0xb400007112649420 -> 0xb400007112638300   0
+  	Effect ID 11:
+  		Session State Registered Internal Enabled Suspended:
+>                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags 
+  Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns 
+ Flushed BitPerfect InternalMute   Latency
+     12-15 15:33:34.995 AT::remove    (0xb400007082616948)        5838     no   11398/  10544   45505    7931 S  0x601 
+00000001 00000003  44100  3   1  0    -7     0     0     0           -7      false 000908C0   9900       0 f      4032 
+       0      false        false    0.73 k
+     12-15 15:33:55.211 AT::add       (0xb4000070826207b8)        5821     no   11398/  10544   45353    7908 A  0x200 
+00000001 00000003  44100  3   1  0    -7     0     0     0           -7      false 0359F60A   9900       0 f     67072 
+   12758      false        false    2.86 k
+     12-15 15:33:55.493 AT::remove    (0xb400007082612c58)        5840     no   11398/  10544   45529    7933 S  0x601 
+00000001 00000003  44100  3   1  0    -7     0     0     0           -7      false 000F22D8   9900       0 f      5824 
+       0      false        false    0.87 k
+>   Normal mixer raw underrun counters: partial=0 empty=0
+    0 Tracks
+    0 Effect Chains
+    Local log:
+>                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags 
+  Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns 
+ Flushed BitPerfect InternalMute   Latency
+  
+> Input thread 0xb40000720556b978, name AudioIn_616, tid 29736, type 3 (RECORD):
+    I/O handle: 1558
+    Standby: no
+    RT thread: yes
+>     Active     Id Client(pid/uid) Session Port Id  S  Flags   Format Chn mask  SRate Source   Server FrmCnt FrmRdy 
+Sil   Latency
+         yes   5850   29516/  10711   45609    7944  A  0x000 00000005 00000010  48000      1 00006540   9600   1920   
+n   62.89 t
+    0 Effect Chains
+    Local log:
+>                                                          Active     Id Client(pid/uid) Session Port Id  S  Flags   
+Format Chn mask  SRate Source   Server FrmCnt FrmRdy Sil   Latency
+     12-15 15:45:18.907 removeTrack_l (0xb400007122612698)     no   5849   29516/  10711   45609    7943  T  0x000 
+00000005 00000010  48000      1 00000000   9600      0   n       new
+     12-15 15:45:19.139 AT::add       (0xb400007122612d08)     no   5850   29516/  10711   45609    7944  r1 0x000 
+00000005 00000010  48000      1 00000000   9600      0   n       new
+     12-15 15:45:19.170 CFG_EVENT_CREATE_AUDIO_PATCH: old device 0x0 (AUDIO_DEVICE_NONE) new device 0x80000004 
+(AUDIO_DEVICE_IN_BUILTIN_MIC)
+
+
+
+--- Send KEYCODE_HOME (Background Persistence Check 4s) ---
+--- Foreground Service (Background after 4s) ---
+
+  * ServiceRecord{e3bd615 u0 com.horus.audiocompanion/.service.HorusBoosterForegroundService 
+c:com.horus.audiocompanion}
+    intent={act=com.horus.audiocompanion.ACTION_START_TRANSPARENCY 
+cmp=com.horus.audiocompanion/.service.HorusBoosterForegroundService}
+    infoAllowStartForeground=[callingPackage: com.horus.audiocompanion; callingUid: 10711; uidState: TOP ; uidBFSL: 
+[BFSL]; intent: Intent { act=com.horus.audiocompanion.ACTION_START_TRANSPARENCY xflg=0x4 
+cmp=com.horus.audiocompanion/.service.HorusBoosterForegroundService }; code:PROC_STATE_TOP; 
+tempAllowListReason:<null>; allowWiu:12; targetSdkVersion:35; callerTargetSdkVersion:35; startForegroundCount:0; 
+bindFromPackage:null: isBindService:false]
+    isForeground=true foregroundId=4077 types=0x00000082 foregroundNoti=Notification(channel=horus_booster_playback 
+shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|FOREGROUND_SERVICE 
+color=0x00000000 actions=3 vis=PRIVATE focusType=null)
+
+
+
+--- Logcat (HorusTransparency / HorusBoosterFGS) ---
+--------- beginning of main
+12-15 15:45:19.040 I/HorusTransparency(29516): Pipeline initialized: source=MIC sr=48000 lowLatency=false minIn=3840 minOut=21604 trkBufBytes=21604 inMic=23117RA68G outHeadset=Redmi Buds 4 Lite
+12-15 15:45:19.504 I/HorusTransparency(29516): Transparency active: headset=Redmi Buds 4 Lite source=MIC gainDb=8.0
+

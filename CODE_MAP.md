@@ -1,6 +1,6 @@
 # HORUS Audio Suite — Feature & Architecture Code Map
 
-> **Single Version Source of Truth:** [VERSION](VERSION) (`9.0.0`) — enforced across `pyproject.toml`, `desktop/horus-desktop/crates/*/Cargo.toml`, `android/HorusAudioCompanion/app/build.gradle.kts`, and `README.md` by [tests/test_version_consistency.py](tests/test_version_consistency.py).
+> **Single Version Source of Truth:** [VERSION](VERSION) (`10.1.0`) — enforced across `pyproject.toml`, `desktop/horus-desktop/crates/*/Cargo.toml`, `android/HorusAudioCompanion/app/build.gradle.kts`, `packaging/nfpm.yaml`, `packaging/windows/HorusAudioSuite.wxs`, and `README.md` by [tests/test_version_consistency.py](tests/test_version_consistency.py).
 
 ---
 

@@ -38,6 +38,14 @@ class TestVersionConsistency(unittest.TestCase):
         readme_text = (root / "README.md").read_text(encoding="utf-8")
         self.assertIn(f"v{expected}", readme_text, f"README.md does not reference v{expected}")
 
+        # Packaging manifests must match VERSION
+        nfpm_text = (root / "packaging/nfpm.yaml").read_text(encoding="utf-8")
+        self.assertRegex(nfpm_text, rf"(?m)^version:\s*{re.escape(expected)}\s*$", "Version drift in packaging/nfpm.yaml")
+        self.assertNotIn("9.0.0", nfpm_text, "Stale 9.0.0 reference in packaging/nfpm.yaml")
+
+        wxs_text = (root / "packaging/windows/HorusAudioSuite.wxs").read_text(encoding="utf-8")
+        self.assertIn(f'Version="{expected}.0"', wxs_text, "Version drift in packaging/windows/HorusAudioSuite.wxs")
+
 
 if __name__ == "__main__":
     unittest.main()

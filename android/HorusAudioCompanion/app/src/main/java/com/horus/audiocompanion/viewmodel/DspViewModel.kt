@@ -1,12 +1,18 @@
 package com.horus.audiocompanion.viewmodel
 
+import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.horus.audiocompanion.audio.*
+import com.horus.audiocompanion.audio.dsp.AutoEqCatalogResolver
+import com.horus.audiocompanion.audio.dsp.AutoEqConnectionController
+import com.horus.audiocompanion.audio.dsp.AutoEqUiState
+import com.horus.audiocompanion.audio.dsp.ParametricEqImporter
 import com.horus.audiocompanion.bluetooth.BleDeviceTelemetry
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -41,23 +47,121 @@ data class DspUiState(
 
 @HiltViewModel
 class DspViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val savedStateHandle: SavedStateHandle,
     private val pcmPlayer: HorusPcmPlayer,
     private val dspEngine: HorusDspEngine,
     private val transparencyMonitor: TransparencyMonitorEngine,
+    private val noiseCompensation: HorusNoiseCompensationEngine,
+    private val activeMicCoordinator: ActiveMicCoordinator,
+    private val sessionBrain: HorusSessionBrain,
 ) : ViewModel() {
     val transparencyState: StateFlow<TransparencyUiState> = transparencyMonitor.state
+    val noiseCompensationState: StateFlow<NoiseCompensationUiState> = noiseCompensation.state
+
+    private val autoEqController = AutoEqConnectionController(
+        catalogProfiles = AutoEqCatalogResolver.loadFromAssets(appContext),
+        onApplyEq = { preampDb, bands10Db ->
+            savedStateHandle[KEY_BANDS] = bands10Db.copyOf()
+            val cur = sessionBrain.state.value
+            sessionBrain.updateStudioDsp(
+                bandsDb = bands10Db,
+                preampDb = preampDb,
+                bassStrength = cur.bassStrength,
+                nightModeEnabled = cur.nightModeEnabled,
+                muted = cur.systemMuted,
+                eqBypass = false,
+            )
+            pushToAudioEngine()
+        },
+        onResetFlat = {
+            val flat = FloatArray(HorusDspMath.BAND_FREQUENCIES_HZ.size) { 0.0f }
+            savedStateHandle[KEY_BANDS] = flat
+            val cur = sessionBrain.state.value
+            sessionBrain.updateStudioDsp(
+                bandsDb = flat,
+                preampDb = 0.0f,
+                bassStrength = cur.bassStrength,
+                nightModeEnabled = cur.nightModeEnabled,
+                muted = cur.systemMuted,
+                eqBypass = false,
+            )
+            pushToAudioEngine()
+        },
+    )
+    val autoEqState: StateFlow<AutoEqUiState> = autoEqController.state
+
+    fun onBluetoothDeviceConnectionChanged(connected: Boolean, deviceName: String?) {
+        autoEqController.onHeadsetConnectionChanged(connected, deviceName)
+    }
+
+    fun importParametricEqText(rawText: String, displayName: String, devicePattern: String = displayName): Boolean {
+        val profile = ParametricEqImporter.parse(rawText, profileName = displayName, matchDeviceName = devicePattern)
+            ?: return false
+        autoEqController.registerImportedProfile(profile, applyImmediately = true)
+        return true
+    }
+
+    fun startVirtualAnc() {
+        activeMicCoordinator.switchToAsync(ActiveMicMode.VIRTUAL_NOISE_SHIELD)
+    }
+
+    fun stopVirtualAnc() {
+        activeMicCoordinator.switchToAsync(ActiveMicMode.OFF, "Virtual Noise Shield stopped")
+    }
+
+    fun setMaskingSettings(kind: MaskingSoundKind, level: Float) {
+        noiseCompensation.setMaskingSettings(kind, level)
+    }
+
+    fun setVoiceClarityCallMode(enabled: Boolean) {
+        noiseCompensation.setVoiceClarityCallMode(enabled)
+    }
 
     fun startTransparency() {
-        transparencyMonitor.start(userConsented = true)
+        activeMicCoordinator.switchToAsync(ActiveMicMode.TRANSPARENCY)
     }
 
     fun stopTransparency(reason: String = "Normal mode selected — Transparency Monitor stopped") {
-        transparencyMonitor.stop(reason)
+        activeMicCoordinator.switchToAsync(ActiveMicMode.OFF, reason)
+    }
+
+    fun setTransparencyGainDb(gainDb: Float) {
+        transparencyMonitor.setGainDb(gainDb)
+    }
+
+    fun setTransparencyWindFilter(enabled: Boolean) {
+        transparencyMonitor.setWindFilterEnabled(enabled)
+    }
+
+    fun setTransparencyMuted(muted: Boolean) {
+        transparencyMonitor.setMuted(muted)
     }
 
     fun refreshTransparencyPermission() {
         transparencyMonitor.refreshPermission()
+        noiseCompensation.refreshPermission()
+    }
+
+    private var pendingMicMode: ActiveMicMode = ActiveMicMode.OFF
+
+    fun setPendingMicMode(mode: ActiveMicMode) {
+        pendingMicMode = mode
+    }
+
+    fun consumePendingMicMode(): ActiveMicMode {
+        val next = pendingMicMode
+        pendingMicMode = ActiveMicMode.OFF
+        return next
+    }
+
+    fun onMicPermissionDenied() {
+        pendingMicMode = ActiveMicMode.OFF
+        transparencyMonitor.reportMicPermissionDenied()
+    }
+
+    fun reportTransparencyStartRefused(reason: String) {
+        transparencyMonitor.reportStartRefused(reason)
     }
     companion object {
         private const val KEY_PRESET = "dsp_preset"
@@ -164,6 +268,19 @@ class DspViewModel @Inject constructor(
         }
     }
 
+    fun syncLabEqToSessionBrain() {
+        val snap = uiState.value
+        val cur = sessionBrain.state.value
+        sessionBrain.updateStudioDsp(
+            bandsDb = snap.bandsDb,
+            preampDb = cur.preampDb,
+            bassStrength = cur.bassStrength,
+            nightModeEnabled = cur.nightModeEnabled,
+            muted = cur.systemMuted,
+            eqBypass = false,
+        )
+    }
+
     /** Instant flat reset of all 10 EQ bands to 0.0 dB. */
     fun resetEqToZero() {
         savedStateHandle[KEY_BANDS] = FloatArray(HorusDspMath.BAND_FREQUENCIES_HZ.size) { 0.0f }
@@ -224,8 +341,7 @@ class DspViewModel @Inject constructor(
 
     override fun onCleared() {
         pcmPlayer.stop()
-        dspEngine.release()
-        transparencyMonitor.stop("DspViewModel cleared")
+        // Ownership of dspEngine & transparencyMonitor belongs to Singleton/ForegroundService, NOT ViewModel lifecycle.
         super.onCleared()
     }
 }

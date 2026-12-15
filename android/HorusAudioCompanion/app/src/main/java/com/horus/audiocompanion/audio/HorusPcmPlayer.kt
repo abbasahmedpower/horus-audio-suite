@@ -88,6 +88,20 @@ class SoftwarePcmProcessor(
     private var wetMix = 1.0f
     private var wetScratch = FloatArray(4096)
 
+    // Reusable primitive metering fields updated with zero allocations on the audio thread (A3)
+    @Volatile var lastInputPeakDbfs: Float = -120f; private set
+    @Volatile var lastOutputPeakDbfs: Float = -120f; private set
+    @Volatile var lastOutputTruePeakDbfs: Float = -120f; private set
+    @Volatile var lastIntersampleOvershootDb: Float = 0f; private set
+    @Volatile var lastInputRmsDbfs: Float = -120f; private set
+    @Volatile var lastOutputRmsDbfs: Float = -120f; private set
+    @Volatile var lastMeasuredDeltaDb: Float = 0f; private set
+    @Volatile var lastGainReductionDb: Float = 0f; private set
+    @Volatile var lastClippingDetected: Boolean = false; private set
+    @Volatile var lastTruePeakLimiterActive: Boolean = true; private set
+    @Volatile var lastDspBlockProcessingMs: Double = 0.0; private set
+    @Volatile var lastBypassed: Boolean = false; private set
+
     init {
         updateFilters(HorusDspPreset.OPEN_FIT_BALANCED.bandsDb, -2.5f, 0.0f)
     }
@@ -163,6 +177,43 @@ class SoftwarePcmProcessor(
         eqBypass: Boolean = false,
         safetyLimiterEnabled: Boolean = true,
     ): PcmMeteringSnapshot {
+        processStereoInterleavedInPlace(buffer, length, bypass, eqBypass, safetyLimiterEnabled)
+        return buildMeteringSnapshot(
+            audioSessionId = 0,
+            dspMode = if (bypass) DspSelectionMode.BYPASS else DspSelectionMode.SOFTWARE_PCM,
+        )
+    }
+
+    fun buildMeteringSnapshot(
+        audioSessionId: Int,
+        dspMode: DspSelectionMode,
+    ): PcmMeteringSnapshot = PcmMeteringSnapshot(
+        isPlaying = true,
+        audioSessionId = audioSessionId,
+        dspMode = dspMode,
+        inputPeakDbfs = lastInputPeakDbfs,
+        outputPeakDbfs = lastOutputPeakDbfs,
+        outputTruePeakDbfs = lastOutputTruePeakDbfs,
+        intersampleOvershootDb = lastIntersampleOvershootDb,
+        inputRmsDbfs = lastInputRmsDbfs,
+        outputRmsDbfs = lastOutputRmsDbfs,
+        measuredDeltaDb = lastMeasuredDeltaDb,
+        gainReductionDb = lastGainReductionDb,
+        clippingDetected = lastClippingDetected,
+        truePeakLimiterActive = lastTruePeakLimiterActive,
+        dspBlockProcessingMs = lastDspBlockProcessingMs,
+    )
+
+    /**
+     * Strictly zero-allocation hot-path PCM block processor (writes telemetry to reusable fields).
+     */
+    fun processStereoInterleavedInPlace(
+        buffer: FloatArray,
+        length: Int = buffer.size,
+        bypass: Boolean = false,
+        eqBypass: Boolean = false,
+        safetyLimiterEnabled: Boolean = true,
+    ) {
         val t0 = System.nanoTime()
         var inPeak = 0f
         var outPeak = 0f
@@ -276,22 +327,18 @@ class SoftwarePcmProcessor(
         val outRmsDb = if (outRms > 1e-6f) 20f * log10(outRms) else -120f
         val outPeakDb = if (outPeak > 1e-6f) 20f * log10(outPeak) else -120f
         val outTruePeakDb = if (outTruePeak > 1e-6f) 20f * log10(outTruePeak) else -120f
-        return PcmMeteringSnapshot(
-            isPlaying = true,
-            audioSessionId = 0,
-            dspMode = if (bypass) DspSelectionMode.BYPASS else DspSelectionMode.SOFTWARE_PCM,
-            inputPeakDbfs = if (inPeak > 1e-6f) 20f * log10(inPeak) else -120f,
-            outputPeakDbfs = outPeakDb,
-            outputTruePeakDbfs = outTruePeakDb,
-            intersampleOvershootDb = max(0f, outTruePeakDb - outPeakDb),
-            inputRmsDbfs = inRmsDb,
-            outputRmsDbfs = outRmsDb,
-            measuredDeltaDb = if (inRms > 1e-6f && outRms > 1e-6f) outRmsDb - inRmsDb else 0f,
-            gainReductionDb = maxGrDb,
-            clippingDetected = clipped,
-            truePeakLimiterActive = safetyLimiterEnabled && !bypass,
-            dspBlockProcessingMs = elapsedMs,
-        )
+        lastInputPeakDbfs = if (inPeak > 1e-6f) 20f * log10(inPeak) else -120f
+        lastOutputPeakDbfs = outPeakDb
+        lastOutputTruePeakDbfs = outTruePeakDb
+        lastIntersampleOvershootDb = max(0f, outTruePeakDb - outPeakDb)
+        lastInputRmsDbfs = inRmsDb
+        lastOutputRmsDbfs = outRmsDb
+        lastMeasuredDeltaDb = if (inRms > 1e-6f && outRms > 1e-6f) outRmsDb - inRmsDb else 0f
+        lastGainReductionDb = maxGrDb
+        lastClippingDetected = clipped
+        lastTruePeakLimiterActive = safetyLimiterEnabled && !bypass
+        lastDspBlockProcessingMs = elapsedMs
+        lastBypassed = bypass
     }
 }
 
@@ -356,6 +403,7 @@ class HorusPcmPlayer(private val sampleRate: Int = 48000) {
             val phaseInc = 2.0 * PI * freqHz / sampleRate
             var fadeGain = 0.30 // Smooth fade-in from 30% to 100%
             val fadeStep = 0.70 / (sampleRate * 0.15)
+            var lastMeterPublishNs = 0L
 
             try {
                 while (running) {
@@ -367,9 +415,14 @@ class HorusPcmPlayer(private val sampleRate: Int = 48000) {
                         phase += phaseInc
                         if (phase >= 2.0 * PI) phase -= 2.0 * PI
                     }
-                    val bypassSoftware = selectionMode != DspSelectionMode.SOFTWARE_PCM
-                    val snap = processor.processStereoInterleaved(pcm, bypass = bypassSoftware)
-                    _metering.value = snap.copy(audioSessionId = sessionId, dspMode = selectionMode)
+                    val mode = selectionMode
+                    val bypassSoftware = mode != DspSelectionMode.SOFTWARE_PCM
+                    processor.processStereoInterleavedInPlace(pcm, pcm.size, bypass = bypassSoftware)
+                    val nowNs = System.nanoTime()
+                    if (lastMeterPublishNs == 0L || nowNs - lastMeterPublishNs >= 200_000_000L) {
+                        lastMeterPublishNs = nowNs
+                        _metering.value = processor.buildMeteringSnapshot(sessionId, mode)
+                    }
                     track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
                 }
             } finally {

@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * HORUS 9.0.0 IPTV Live / VOD / Series Screen (split cleanly <= 260 lines):
+ * HORUS 10.1.0 IPTV Live / VOD / Series Screen (split cleanly <= 325 lines):
  * - Zero default/pirate channel lists.
  * - Encrypted credentials via [EncryptedIptvCredentialStore]; Room catalog persistence.
  * - Full Loading / Offline / Error / Empty states via [HorusScreenStateCard].
@@ -103,7 +103,7 @@ fun HorusIptvScreen(
             runCatching {
                 val text = IptvNetworkHelper.fetchM3uText(ui.playlistUrl, ua)
                 withContext(Dispatchers.Default) {
-                    HorusIptvParser.parseM3uCancellable(text) { cnt -> ui = ui.copy(parsedCount = cnt) }
+                    HorusIptvParser.parseM3uCancellable(text) { cnt -> scope.launch(Dispatchers.Main) { ui = ui.copy(parsedCount = cnt) } }
                 }
             }.onSuccess { list ->
                 HorusIptvRepository.setChannels(list)
