@@ -19,7 +19,7 @@
 
     <ComponentGroup Id="HorusCoreFiles" Directory="INSTALLFOLDER">
       <Component Id="MainLauncher" Guid="B8C11D42-4F8A-4D7E-A2E1-102938475601">
-        <File Id="LaunchHorusCmd" Source="packaging\windows\launch_horus.cmd" KeyPath="yes" />
+        <File Id="LaunchHorusCmd" Source="$(var.StageDir)\launch_horus.cmd" KeyPath="yes" />
         <Shortcut Id="StartMenuShortcut"
                   Directory="HorusMenuFolder"
                   Name="HORUS Audio Suite 10.1.0"
@@ -28,13 +28,17 @@
                   Advertise="no" />
         <RemoveFolder Id="CleanStartMenuFolder" Directory="HorusMenuFolder" On="uninstall" />
       </Component>
-      <Component Id="RootMetaFiles" Guid="B8C11D42-4F8A-4D7E-A2E1-102938475602">
-        <File Source="VERSION" KeyPath="yes" />
-        <File Source="pyproject.toml" />
-        <File Source="README.md" />
+      <Component Id="NativeRustBinaries" Guid="B8C11D42-4F8A-4D7E-A2E1-102938475603">
+        <File Id="HorusUiExe" Source="$(var.StageDir)\horus-ui.exe" KeyPath="yes" />
+        <File Id="HorusDspDll" Source="$(var.StageDir)\horus_dsp.dll" />
       </Component>
-      <Files Include="src\**" />
-      <Files Include="devices\**" />
+      <Component Id="RootMetaFiles" Guid="B8C11D42-4F8A-4D7E-A2E1-102938475602">
+        <File Source="$(var.StageDir)\VERSION" KeyPath="yes" />
+        <File Source="$(var.StageDir)\pyproject.toml" />
+        <File Source="$(var.StageDir)\README.md" />
+      </Component>
+      <Files Include="$(var.StageDir)\src\**" />
+      <Files Include="$(var.StageDir)\devices\**" />
     </ComponentGroup>
 
     <Feature Id="MainFeature" Title="HORUS Audio Suite 10.1.0" Level="1">

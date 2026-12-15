@@ -117,9 +117,106 @@ jobs:
             release-out/*
             android/HorusAudioCompanion/app/build/outputs/mapping/release/mapping.txt
 
+  linux-packages:
+    needs: [ rust-core, python-tests-and-sbom ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build native Linux x86_64 ELF binaries (horus-ui + libhorus_dsp.so)
+        working-directory: desktop/horus-desktop
+        run: |
+          cargo build --release --workspace
+          file target/release/horus-ui
+          file target/release/libhorus_dsp.so
+      - name: Install nFPM and package native .deb, .rpm, and Arch .pkg.tar.zst
+        run: |
+          VER=$(tr -d ' \r\n' < VERSION)
+          mkdir -p build/nfpm_stage dist-linux
+          cp -r src build/nfpm_stage/src
+          cp -r devices build/nfpm_stage/devices
+          find build/nfpm_stage -type d -name "__pycache__" -exec rm -rf {} +
+          cp desktop/horus-desktop/target/release/horus-ui build/nfpm_stage/horus-ui
+          cp desktop/horus-desktop/target/release/libhorus_dsp.so build/nfpm_stage/libhorus_dsp.so
+          curl -sSL https://github.com/goreleaser/nfpm/releases/download/v2.41.1/nfpm_2.41.1_Linux_x86_64.tar.gz | tar -xz nfpm
+          cat << 'EOF' > build/nfpm_ci.yaml
+          name: horus-audio-suite
+          arch: amd64
+          platform: linux
+          version: "${VER}"
+          release: "1"
+          section: sound
+          priority: optional
+          maintainer: "Eng. Abbas AboAlatta <abbasahmedower@gmail.com>"
+          description: "HORUS Audio Suite — Cross-platform Audio Studio, Acoustic Intelligence DSP, and Bluetooth Earbuds Lab."
+          vendor: CyberHorus Tech
+          homepage: https://github.com/abbasahmedpower/horus-audio-suite
+          license: MIT
+          depends:
+            - python3
+          contents:
+            - src: packaging/linux/horus-audio-suite
+              dst: /usr/bin/horus-audio-suite
+              file_info: { mode: 0755 }
+            - src: build/nfpm_stage/horus-ui
+              dst: /usr/bin/horus-ui
+              file_info: { mode: 0755 }
+            - src: build/nfpm_stage/libhorus_dsp.so
+              dst: /usr/lib/horus-audio-suite/libhorus_dsp.so
+              file_info: { mode: 0755 }
+            - src: packaging/linux/horus-audio-suite.desktop
+              dst: /usr/share/applications/horus-audio-suite.desktop
+              file_info: { mode: 0644 }
+            - src: VERSION
+              dst: /usr/lib/horus-audio-suite/VERSION
+              file_info: { mode: 0644 }
+            - src: build/nfpm_stage/src
+              dst: /usr/lib/horus-audio-suite/src
+              type: tree
+            - src: build/nfpm_stage/devices
+              dst: /usr/lib/horus-audio-suite/devices
+              type: tree
+          EOF
+          sed -i "s/\${VER}/${VER}/g" build/nfpm_ci.yaml
+          ./nfpm pkg --config build/nfpm_ci.yaml --packager deb --target "dist-linux/horus-audio-suite_${VER}-1_amd64.deb"
+          ./nfpm pkg --config build/nfpm_ci.yaml --packager rpm --target "dist-linux/horus-audio-suite-${VER}-1.x86_64.rpm"
+          ./nfpm pkg --config build/nfpm_ci.yaml --packager archlinux --target "dist-linux/horus-audio-suite-${VER}-1-x86_64.pkg.tar.zst"
+          dpkg -c "dist-linux/horus-audio-suite_${VER}-1_amd64.deb"
+          tar --zstd -tf "dist-linux/horus-audio-suite-${VER}-1-x86_64.pkg.tar.zst"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release-packages
+          path: dist-linux/*
+          if-no-files-found: error
+
+  windows-packages:
+    needs: [ rust-core, python-tests-and-sbom ]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build native Windows x64 binaries and portable zip
+        shell: pwsh
+        run: |
+          $ver = (Get-Content VERSION -Raw).Trim()
+          Push-Location desktop/horus-desktop
+          cargo build --release --workspace
+          Pop-Location
+          New-Item -ItemType Directory -Force -Path dist-windows, build/win_stage | Out-Null
+          Copy-Item desktop/horus-desktop/target/release/horus-ui.exe build/win_stage/
+          Copy-Item desktop/horus-desktop/target/release/horus_dsp.dll build/win_stage/
+          Copy-Item VERSION, pyproject.toml, README.md build/win_stage/
+          Copy-Item -Recurse src, devices build/win_stage/
+          Compress-Archive -Path build/win_stage/* -DestinationPath "dist-windows/horus-audio-suite-${ver}-windows-x64.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-packages
+          path: dist-windows/*
+          if-no-files-found: error
+
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ secret-and-dependency-review, python-tests-and-sbom, rust-core, android-companion ]
+    needs: [ secret-and-dependency-review, python-tests-and-sbom, rust-core, android-companion, linux-packages, windows-packages ]
     runs-on: ubuntu-latest
     permissions:
       contents: write

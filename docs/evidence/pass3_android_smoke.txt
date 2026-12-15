@@ -1,0 +1,22 @@
+﻿=== PASS 3 ANDROID DEBUG INSTALL & LAUNCH SMOKE (qwwkus4tca9xvwj7) ===
+Timestamp: 2026-12-15T16:02:13.9042526+02:00
+adb.exe : * daemon not running; starting now at tcp:5037
+At line:7 char:10
++ $out += (& $adb -s qwwkus4tca9xvwj7 install -r -t $apk 2>&1)
++          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (* daemon not ru...now at tcp:5037:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+* daemon started successfully
+Performing Streamed Install
+Success
+Starting: Intent { cmp=com.horus.audiocompanion/.MainActivity }
+Status: ok
+LaunchState: UNKNOWN (0)
+Activity: com.horus.audiocompanion/.MainActivity
+WaitTime: 3461
+Complete
+--- Process PID ---
+12727
+--- Fatal Crash Check ---
+NO_FATAL_CRASHES

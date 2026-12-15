@@ -46,6 +46,12 @@ class TestVersionConsistency(unittest.TestCase):
         wxs_text = (root / "packaging/windows/HorusAudioSuite.wxs").read_text(encoding="utf-8")
         self.assertIn(f'Version="{expected}.0"', wxs_text, "Version drift in packaging/windows/HorusAudioSuite.wxs")
 
+        pkgbuild_text = (root / "packaging/arch/PKGBUILD").read_text(encoding="utf-8")
+        self.assertRegex(pkgbuild_text, rf"(?m)^pkgver={re.escape(expected)}\s*$", "Version drift in packaging/arch/PKGBUILD")
+
+        srcinfo_text = (root / "packaging/arch/.SRCINFO").read_text(encoding="utf-8")
+        self.assertRegex(srcinfo_text, rf"(?m)^\s*pkgver\s*=\s*{re.escape(expected)}\s*$", "Version drift in packaging/arch/.SRCINFO")
+
 
 if __name__ == "__main__":
     unittest.main()

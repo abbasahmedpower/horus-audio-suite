@@ -1,0 +1,37 @@
+# Maintainer: Eng. Abbas AboAlatta <abbasahmedower@gmail.com>
+pkgname=horus-audio-suite
+pkgver=10.1.0
+pkgrel=1
+pkgdesc="HORUS Audio Suite — Evidence-first Audio Studio, Acoustic Intelligence DSP, and Bluetooth Earbuds Lab"
+arch=('x86_64')
+url="https://github.com/abbasahmedpower/horus-audio-suite"
+license=('MIT')
+depends=('python' 'tk' 'gcc-libs')
+makedepends=('cargo' 'rust')
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "${srcdir}/${pkgname}-${pkgver}/desktop/horus-desktop"
+  export CARGO_TARGET_DIR="${srcdir}/cargo-target"
+  cargo build --release --workspace --locked
+}
+
+package() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+
+  install -Dm755 "packaging/linux/horus-audio-suite" "${pkgdir}/usr/bin/horus-audio-suite"
+  install -Dm644 "packaging/linux/horus-audio-suite.desktop" "${pkgdir}/usr/share/applications/horus-audio-suite.desktop"
+
+  # Native Linux x86_64 ELF binary & shared DSP library
+  install -Dm755 "${srcdir}/cargo-target/release/horus-ui" "${pkgdir}/usr/bin/horus-ui"
+  install -Dm755 "${srcdir}/cargo-target/release/libhorus_dsp.so" "${pkgdir}/usr/lib/horus-audio-suite/libhorus_dsp.so"
+
+  # Python lab modules, device packs, and metadata
+  install -Dm644 VERSION "${pkgdir}/usr/lib/horus-audio-suite/VERSION"
+  install -Dm644 pyproject.toml "${pkgdir}/usr/lib/horus-audio-suite/pyproject.toml"
+  install -Dm644 README.md "${pkgdir}/usr/lib/horus-audio-suite/README.md"
+  cp -a src "${pkgdir}/usr/lib/horus-audio-suite/src"
+  cp -a devices "${pkgdir}/usr/lib/horus-audio-suite/devices"
+  find "${pkgdir}/usr/lib/horus-audio-suite" -type d -name "__pycache__" -exec rm -rf {} +
+}
