@@ -416,11 +416,21 @@ pub unsafe extern "C" fn horus_dsp_bridge_process_f32(
     len: usize,
     out_telemetry: *mut ProcessTelemetry,
 ) -> i32 {
+    if handle.is_null() || !handle.is_aligned() {
+        return -1;
+    }
     let Some(bridge) = handle.as_ref() else {
         return -1;
     };
     if data.is_null() || len == 0 {
         return 0;
+    }
+    let max_elems = (isize::MAX as usize) / core::mem::size_of::<f32>();
+    if !data.is_aligned() || len > max_elems {
+        return -1;
+    }
+    if !out_telemetry.is_null() && !out_telemetry.is_aligned() {
+        return -1;
     }
     let buf = slice::from_raw_parts_mut(data, len);
     match bridge.process_audio_callback(buf) {

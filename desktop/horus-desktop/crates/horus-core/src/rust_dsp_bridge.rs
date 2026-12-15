@@ -315,14 +315,18 @@ pub unsafe extern "C" fn horus_dsp_process_f32(
     frame_count: usize,
     out_telemetry: *mut DspTelemetrySnapshot,
 ) -> i32 {
-    if handle.is_null() || pcm_ptr.is_null() {
+    if handle.is_null() || !handle.is_aligned() || pcm_ptr.is_null() || !pcm_ptr.is_aligned() {
+        return -1;
+    }
+    if !out_telemetry.is_null() && !out_telemetry.is_aligned() {
         return -1;
     }
     let dsp = &*handle;
     // Read immutable channel count safely.
     let channels = (*dsp.audio_state.get()).channels;
+    let max_elems = (isize::MAX as usize) / core::mem::size_of::<f32>();
     let total_samples = match frame_count.checked_mul(channels) {
-        Some(n) if n > 0 => n,
+        Some(n) if n > 0 && n <= max_elems => n,
         _ => return -2,
     };
 

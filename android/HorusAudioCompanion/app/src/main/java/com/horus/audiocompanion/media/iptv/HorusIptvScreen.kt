@@ -5,13 +5,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -24,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.horus.audiocompanion.R
+import com.horus.audiocompanion.engine.HorusLog
 import com.horus.audiocompanion.ui.components.HorusScreenStateCard
 import com.horus.audiocompanion.ui.components.HorusScreenStateKind
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
@@ -68,8 +71,13 @@ fun HorusIptvScreen(
     val channels = repoState.channels
     val categories = remember(channels) { repoState.categories }
     val enriched = remember(channels, repoState.favoriteIds) { repoState.enrichedChannels }
-    val visibleM3u = remember(enriched, ui.selectedCategory, ui.searchQuery, ui.favoritesOnly) {
+    val visibleM3u = remember(enriched, ui.selectedCategory, ui.searchQuery, ui.favoritesOnly, ui.parentalControlEnabled) {
         HorusIptvParser.filterChannels(enriched, ui.selectedCategory, ui.searchQuery, ui.favoritesOnly)
+            .filter { ch ->
+                !ui.parentalControlEnabled ||
+                    (!ch.groupTitle.contains("adult", ignoreCase = true) && !ch.name.contains("18+", ignoreCase = true))
+            }
+            .sortedWith(compareBy { it.name.lowercase() })
     }
     val visibleXtream = remember(ui.xtreamItems, ui.selectedXtreamCatId, ui.searchQuery, ui.favoritesOnly, ui.showRecentsOnly) {
         val normQuery = HorusIptvParser.normalizeSearchText(ui.searchQuery)
@@ -78,7 +86,7 @@ fun HorusIptvScreen(
                 (!ui.favoritesOnly || item.isFavorite) &&
                 (!ui.showRecentsOnly || item.lastWatchedEpochMs > 0L) &&
                 (normQuery.isEmpty() || HorusIptvParser.normalizeSearchText(item.title).contains(normQuery))
-        }
+        }.sortedWith(compareBy { it.title.lowercase() })
     }
 
     fun triggerM3uLoad() {
@@ -101,7 +109,7 @@ fun HorusIptvScreen(
                 HorusIptvRepository.setChannels(list)
                 ui = ui.copy(isLoading = false, selectedCategory = "All", statusDetail = "${list.size}")
             }.onFailure { err ->
-                ui = ui.copy(isLoading = false, errorMessage = err.message ?: err.javaClass.simpleName)
+                ui = ui.copy(isLoading = false, errorMessage = HorusLog.redactSecrets(err.message ?: err.javaClass.simpleName))
             }
         }
     }
@@ -144,11 +152,35 @@ fun HorusIptvScreen(
                     statusDetail = "${streams.size} / ${cats.size}",
                 )
             }.onFailure { err ->
-                ui = ui.copy(isLoading = false, errorMessage = err.message ?: err.javaClass.simpleName)
+                ui = ui.copy(isLoading = false, errorMessage = HorusLog.redactSecrets(err.message ?: err.javaClass.simpleName))
             }
         }
     }
 
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            IptvDrawerSheetContent(
+                ui = ui,
+                onSelectMode = { ui = ui.copy(sourceMode = it) },
+                onPlaylistUrlChange = { ui = ui.copy(playlistUrl = it) },
+                onXtreamServerChange = { ui = ui.copy(xtreamServer = it) },
+                onXtreamUserChange = { ui = ui.copy(xtreamUser = it) },
+                onXtreamPassChange = { ui = ui.copy(xtreamPass = it) },
+                onUserAgentChange = {
+                    ui = ui.copy(customUserAgent = it)
+                    HorusIptvRepository.setCustomUserAgent(it)
+                },
+                onLoadM3u = { triggerM3uLoad(); scope.launch { drawerState.close() } },
+                onSyncXtream = { triggerXtreamSync(); scope.launch { drawerState.close() } },
+                onCancelLoad = { loadJob?.cancel(); ui = ui.copy(isLoading = false) },
+                onToggleParental = { ui = ui.copy(parentalControlEnabled = it) },
+                onToggleRecents = { ui = ui.copy(showRecentsOnly = it) },
+            )
+        },
+    ) {
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
@@ -161,24 +193,34 @@ fun HorusIptvScreen(
             )
         }
 
-        IptvSourceConfigCard(
-            ui = ui,
-            onSelectMode = { ui = ui.copy(sourceMode = it) },
-            onPlaylistUrlChange = { ui = ui.copy(playlistUrl = it) },
-            onXtreamServerChange = { ui = ui.copy(xtreamServer = it) },
-            onXtreamUserChange = { ui = ui.copy(xtreamUser = it) },
-            onXtreamPassChange = { ui = ui.copy(xtreamPass = it) },
-            onUserAgentChange = {
-                ui = ui.copy(customUserAgent = it)
-                HorusIptvRepository.setCustomUserAgent(it)
-            },
-            onLoadM3u = ::triggerM3uLoad,
-            onSyncXtream = ::triggerXtreamSync,
-            onCancelLoad = {
-                loadJob?.cancel()
-                ui = ui.copy(isLoading = false)
-            },
+        IptvTopTabsBar(
+            favoritesOnly = ui.favoritesOnly,
+            gridMode = ui.gridMode,
+            onOpenDrawer = { scope.launch { drawerState.open() } },
+            onSelectFavorites = { ui = ui.copy(favoritesOnly = it) },
+            onToggleGrid = { ui = ui.copy(gridMode = !ui.gridMode) },
         )
+
+        if (channels.isEmpty() && ui.xtreamItems.isEmpty()) {
+            IptvSourceConfigCard(
+                ui = ui,
+                onSelectMode = { ui = ui.copy(sourceMode = it) },
+                onPlaylistUrlChange = { ui = ui.copy(playlistUrl = it) },
+                onXtreamServerChange = { ui = ui.copy(xtreamServer = it) },
+                onXtreamUserChange = { ui = ui.copy(xtreamUser = it) },
+                onXtreamPassChange = { ui = ui.copy(xtreamPass = it) },
+                onUserAgentChange = {
+                    ui = ui.copy(customUserAgent = it)
+                    HorusIptvRepository.setCustomUserAgent(it)
+                },
+                onLoadM3u = ::triggerM3uLoad,
+                onSyncXtream = ::triggerXtreamSync,
+                onCancelLoad = {
+                    loadJob?.cancel()
+                    ui = ui.copy(isLoading = false)
+                },
+            )
+        }
 
         ui.errorMessage?.let { err ->
             HorusScreenStateCard(
@@ -217,23 +259,12 @@ fun HorusIptvScreen(
                     )
                 }
             }
-            LazyColumn(
+            IptvM3uChannelListOrGrid(
+                channels = visibleM3u,
+                gridMode = ui.gridMode,
+                onPlayStreamUri = onPlayStreamUri,
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
-            ) {
-                items(visibleM3u, key = { it.id }) { ch ->
-                    IptvStreamRowCard(
-                        title = ch.name,
-                        subtitle = ch.groupTitle,
-                        isFavorite = ch.isFavorite,
-                        onPlay = {
-                            HorusIptvRepository.selectActiveChannel(ch)
-                            onPlayStreamUri(Uri.parse(ch.streamUrl))
-                        },
-                        onToggleFavorite = { HorusIptvRepository.toggleFavorite(ch.id) },
-                    )
-                }
-            }
+            )
         } else if (ui.sourceMode == IptvSourceMode.XTREAM && ui.xtreamItems.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs)) {
                 items(XtreamMediaType.entries) { mType ->
@@ -258,41 +289,25 @@ fun HorusIptvScreen(
                     )
                 }
             }
-            LazyColumn(
+            IptvXtreamChannelList(
+                items = visibleXtream,
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
-            ) {
-                items(visibleXtream, key = { it.id }) { item ->
-                    IptvStreamRowCard(
-                        title = item.title,
-                        subtitle = item.mediaType.name,
-                        isFavorite = item.isFavorite,
-                        onPlay = {
-                            val now = System.currentTimeMillis()
-                            scope.launch(Dispatchers.IO) { catalogStore.markWatched(item.id, now) }
-                            ui = ui.copy(xtreamItems = ui.xtreamItems.map { if (it.id == item.id) it.copy(lastWatchedEpochMs = now) else it })
-                            HorusIptvRepository.selectActiveChannel(
-                                channel = HorusIptvChannel(
-                                    id = item.id,
-                                    name = item.title,
-                                    streamUrl = item.streamUrl,
-                                    groupTitle = item.mediaType.name,
-                                    tvgLogo = item.logoUrl,
-                                    tvgId = item.tvgId,
-                                    isFavorite = item.isFavorite,
-                                ),
-                                backupUrl = item.backupStreamUrl,
-                            )
-                            onPlayStreamUri(Uri.parse(item.streamUrl))
-                        },
-                        onToggleFavorite = {
-                            val nextFav = !item.isFavorite
-                            scope.launch(Dispatchers.IO) { catalogStore.setFavorite(item.id, nextFav) }
-                            ui = ui.copy(xtreamItems = ui.xtreamItems.map { if (it.id == item.id) it.copy(isFavorite = nextFav) else it })
-                        },
+                onPlayItem = { item ->
+                    val now = System.currentTimeMillis()
+                    scope.launch(Dispatchers.IO) { catalogStore.markWatched(item.id, now) }
+                    ui = ui.copy(xtreamItems = ui.xtreamItems.map { if (it.id == item.id) it.copy(lastWatchedEpochMs = now) else it })
+                    HorusIptvRepository.selectActiveChannel(
+                        HorusIptvChannel(item.id, item.title, item.streamUrl, item.mediaType.name, item.logoUrl, item.tvgId, isFavorite = item.isFavorite),
+                        backupUrl = item.backupStreamUrl,
                     )
-                }
-            }
+                    onPlayStreamUri(Uri.parse(item.streamUrl))
+                },
+                onToggleFavorite = { item ->
+                    val nextFav = !item.isFavorite
+                    scope.launch(Dispatchers.IO) { catalogStore.setFavorite(item.id, nextFav) }
+                    ui = ui.copy(xtreamItems = ui.xtreamItems.map { if (it.id == item.id) it.copy(isFavorite = nextFav) else it })
+                },
+            )
         } else if (!ui.isLoading && ui.errorMessage == null) {
             HorusScreenStateCard(
                 kind = HorusScreenStateKind.EMPTY,
@@ -300,5 +315,6 @@ fun HorusIptvScreen(
                 description = stringResource(R.string.iptv_empty_desc),
             )
         }
+    }
     }
 }

@@ -1,6 +1,9 @@
 package com.horus.audiocompanion
 
 import com.horus.audiocompanion.engine.HorusLog
+import com.horus.audiocompanion.media.iptv.HorusXtreamConfig
+import com.horus.audiocompanion.multipoint.HorusLanProtocol
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -73,10 +76,42 @@ class HorusSecurityAuditTest {
 
     @Test
     fun horusLog_automaticallyRedactsPasswordsAndTokens() {
-        val sanitized = HorusLog.redactSecrets("GET /player_api.php?username=demo&password=SuperSecret123 token=abc.def Bearer eyJhbGciOi")
+        val sanitized = HorusLog.redactSecrets(
+            "GET https://iptv.local/live/alice/s3cr3t/101.m3u8?username=demo&password=SuperSecret123 token=abc.def Bearer eyJhbGciOi mac=AA:BB:CC:DD:EE:FF",
+        )
         assertFalse(sanitized.contains("SuperSecret123"))
+        assertFalse(sanitized.contains("demo"))
+        assertFalse(sanitized.contains("alice"))
+        assertFalse(sanitized.contains("s3cr3t"))
         assertFalse(sanitized.contains("abc.def"))
         assertFalse(sanitized.contains("eyJhbGciOi"))
+        assertFalse(sanitized.contains("AA:BB:CC:DD"))
+        assertTrue(sanitized.contains("XX:XX:XX:XX:EE:FF"))
         assertTrue(sanitized.contains("[REDACTED]"))
+    }
+
+    @Test
+    fun lanMultipointProtocol_enforcesHmacAuthTimestampAndPrivateLanIp() {
+        val token = "horus-shared-token-1234"
+        val now = 1_765_000_000L
+        val mac = HorusLanProtocol.computeHandoffMac(token, "peer-a", "Phone", "Redmi Buds 4 Lite", now)
+        assertTrue(HorusLanProtocol.verifyHandoffMac(token, "peer-a", "Phone", "Redmi Buds 4 Lite", now, mac, now + 5))
+        assertFalse(HorusLanProtocol.verifyHandoffMac(token, "peer-a", "Phone", "Redmi Buds 4 Lite", now, "deadbeef", now + 5))
+        assertFalse(HorusLanProtocol.verifyHandoffMac(token, "peer-a", "Phone", "Redmi Buds 4 Lite", now - 120, mac, now))
+
+        assertTrue(HorusLanProtocol.isAllowedLanIp("192.168.1.25"))
+        assertTrue(HorusLanProtocol.isAllowedLanIp("10.0.0.8"))
+        assertTrue(HorusLanProtocol.isAllowedLanIp("127.0.0.1"))
+        assertFalse(HorusLanProtocol.isAllowedLanIp("8.8.8.8"))
+    }
+
+    @Test
+    fun xtreamToM3uUrl_encodesCredentialsAndRejectsUnsafeScheme() {
+        val encoded = HorusXtreamConfig("https://iptv.local:8443", "user&x=1", "p@ss#2").toM3uUrl()
+        assertEquals(
+            "https://iptv.local:8443/get.php?username=user%26x%3D1&password=p%40ss%232&type=m3u_plus&output=ts",
+            encoded,
+        )
+        assertTrue(HorusXtreamConfig("javascript:alert(1)", "u", "p").toM3uUrl() == null)
     }
 }

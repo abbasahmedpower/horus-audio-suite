@@ -1112,10 +1112,22 @@ pub unsafe extern "C" fn horus_virtual_anc_process_f32(
     out_buf: *mut f32,
     frames: usize,
 ) -> u8 {
+    if ptr.is_null() || !ptr.is_aligned() {
+        return AncBypassReason::RouteChanged as u8;
+    }
     let Some(bridge) = ptr.as_ref() else {
         return AncBypassReason::RouteChanged as u8;
     };
-    if ref_mic.is_null() || err_mic.is_null() || out_buf.is_null() || frames == 0 {
+    let max_elems = (isize::MAX as usize) / core::mem::size_of::<f32>();
+    if ref_mic.is_null()
+        || err_mic.is_null()
+        || out_buf.is_null()
+        || frames == 0
+        || frames > max_elems
+        || !ref_mic.is_aligned()
+        || !err_mic.is_aligned()
+        || !out_buf.is_aligned()
+    {
         return AncBypassReason::MicStreamLost as u8;
     }
     let r = slice::from_raw_parts(ref_mic, frames);

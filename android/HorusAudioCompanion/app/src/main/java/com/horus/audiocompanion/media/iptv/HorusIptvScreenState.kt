@@ -25,6 +25,9 @@ internal data class IptvScreenUiState(
     val searchQuery: String = "",
     val selectedCategory: String = "All",
     val favoritesOnly: Boolean = false,
+    val gridMode: Boolean = false,
+    val parentalControlEnabled: Boolean = false,
+    val showSourceDrawer: Boolean = false,
     val isLoading: Boolean = false,
     val parsedCount: Int = 0,
     val errorMessage: String? = null,
@@ -39,14 +42,37 @@ internal object IptvNetworkHelper {
         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }.getOrDefault(true)
 
+    private const val MAX_M3U_RESPONSE_BYTES = HorusIptvParser.MAX_PLAYLIST_BYTES
+
     suspend fun fetchM3uText(url: String, userAgent: String): String = withContext(Dispatchers.IO) {
-        val conn = (URL(url.trim()).openConnection() as HttpURLConnection).apply {
+        val trimmed = url.trim()
+        require(HorusIptvParser.isSafeStreamUrl(trimmed)) { "Unsafe M3U URL scheme or host rejected" }
+        val conn = (URL(trimmed).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 15_000
+            instanceFollowRedirects = true
             setRequestProperty("User-Agent", userAgent)
         }
         try {
-            conn.inputStream.bufferedReader().use { it.readText() }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("Playlist server returned HTTP $code")
+            }
+            conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val buf = CharArray(8192)
+                val out = StringBuilder()
+                var total = 0
+                while (true) {
+                    val n = reader.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > MAX_M3U_RESPONSE_BYTES) {
+                        throw IllegalStateException("Playlist exceeded 16 MB safety cap")
+                    }
+                    out.append(buf, 0, n)
+                }
+                out.toString()
+            }
         } finally {
             conn.disconnect()
         }

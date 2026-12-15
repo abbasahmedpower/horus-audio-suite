@@ -1,6 +1,8 @@
 package com.horus.audiocompanion.media.iptv
 
 import kotlinx.coroutines.ensureActive
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.util.Calendar
 import java.util.TimeZone
 import kotlin.coroutines.coroutineContext
@@ -83,8 +85,10 @@ data class HorusXtreamConfig(
         val user = username.trim()
         val pass = password.trim()
         if (base.isEmpty() || user.isEmpty() || pass.isEmpty()) return null
-        if (!base.startsWith("http://") && !base.startsWith("https://")) return null
-        return "$base/get.php?username=$user&password=$pass&type=m3u_plus&output=ts"
+        if (!HorusIptvParser.isSafeStreamUrl(base)) return null
+        val encUser = URLEncoder.encode(user, StandardCharsets.UTF_8.name())
+        val encPass = URLEncoder.encode(pass, StandardCharsets.UTF_8.name())
+        return "$base/get.php?username=$encUser&password=$encPass&type=m3u_plus&output=ts"
     }
 }
 

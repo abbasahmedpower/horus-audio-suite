@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +24,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.horus.audiocompanion.audio.ActiveMicMode
 import com.horus.audiocompanion.data.LocalAudioLibraryFilter
 import com.horus.audiocompanion.media.video.HorusVideoPlayerScreen
 import com.horus.audiocompanion.media.video.SrtVttSubtitleParser
@@ -136,8 +138,22 @@ class MainActivity : ComponentActivity() {
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) {
+    ) { granted ->
         dspVm.refreshTransparencyPermission()
+        if (granted) {
+            maxBoostVm.ensureRouteCalibrated("mic_permission_granted")
+            when (dspVm.consumePendingMicMode()) {
+                ActiveMicMode.TRANSPARENCY -> {
+                    sendBoosterServiceAction(HorusBoosterForegroundService.ACTION_START_TRANSPARENCY)
+                }
+                ActiveMicMode.VIRTUAL_NOISE_SHIELD -> {
+                    sendBoosterServiceAction(HorusBoosterForegroundService.ACTION_START_VIRTUAL_ANC)
+                }
+                ActiveMicMode.OFF -> Unit
+            }
+        } else {
+            dspVm.onMicPermissionDenied()
+        }
     }
 
     private val overlayPermissionLauncher = registerForActivityResult(
@@ -189,12 +205,39 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun setBoosterServiceRunning(enabled: Boolean) {
-        val svc = Intent(this, HorusBoosterForegroundService::class.java)
-        if (enabled) {
+    private fun sendBoosterServiceAction(action: String) {
+        val svc = Intent(this, HorusBoosterForegroundService::class.java).apply {
+            this.action = action
+        }
+        runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+        }.onFailure { err ->
+            android.util.Log.e("HorusMain", "Failed to start booster FGS action=$action: ${err.message}", err)
+            if (action == HorusBoosterForegroundService.ACTION_START_TRANSPARENCY ||
+                action == HorusBoosterForegroundService.ACTION_TOGGLE_TRANSPARENCY
+            ) {
+                dspVm.reportTransparencyStartRefused(
+                    err.message?.takeIf { it.isNotBlank() }
+                        ?: "Failed to start Transparency foreground service",
+                )
+            }
+        }
+    }
+
+    private fun setBoosterServiceRunning(enabled: Boolean) {
+        val svc = Intent(this, HorusBoosterForegroundService::class.java).apply {
+            action = if (enabled) {
+                HorusBoosterForegroundService.ACTION_START_BOOSTER
+            } else {
+                HorusBoosterForegroundService.ACTION_STOP_SERVICE
+            }
+        }
+        if (enabled) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+            }
         } else {
-            stopService(svc)
+            runCatching { stopService(svc) }
         }
     }
 
@@ -214,12 +257,22 @@ class MainActivity : ComponentActivity() {
             section.toLibrarySegmentOrNull()?.let { seg -> requestedLibrarySegment = seg }
             horusVm.selectTab(section.toNavTab().ordinal)
         }
+        // Security (S2): Exported MainActivity MUST NOT let third-party apps trigger live mic capture
+        // in release builds. Allow intent-triggered start strictly in DEBUG builds for ADB verification.
+        if (BuildConfig.DEBUG && incoming.getBooleanExtra(EXTRA_START_TRANSPARENCY, false)) {
+            dspVm.refreshTransparencyPermission()
+            sendBoosterServiceAction(HorusBoosterForegroundService.ACTION_START_TRANSPARENCY)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleNavigationIntent(intent)
+    }
+
+    companion object {
+        const val EXTRA_START_TRANSPARENCY = "horus_start_transparency"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -243,6 +296,7 @@ class MainActivity : ComponentActivity() {
                     Lifecycle.Event.ON_RESUME -> {
                         playerVm.onAppResumed()
                         maxBoostVm.refreshSystemState()
+                        dspVm.refreshTransparencyPermission()
                     }
                     Lifecycle.Event.ON_STOP -> horusVm.onLifecycleStop()
                     else -> Unit
@@ -258,6 +312,18 @@ class MainActivity : ComponentActivity() {
             ) {
                 val quickBoostState by maxBoostVm.state.collectAsStateWithLifecycle()
                 val sessionBrainState by maxBoostVm.sessionBrainState.collectAsStateWithLifecycle()
+                LaunchedEffect(quickBoostState.volumeBoostEnabled) {
+                    if (quickBoostState.volumeBoostEnabled) {
+                        setBoosterServiceRunning(true)
+                    }
+                }
+                LaunchedEffect(showVideoPlayer) {
+                    if (showVideoPlayer) {
+                        maxBoostVm.setHorusOwnPlaybackActive(true)
+                    } else if (!quickBoostState.horusPlayerActive) {
+                        maxBoostVm.setHorusOwnPlaybackActive(false)
+                    }
+                }
                 if (showVideoPlayer) {
                     HorusVideoPlayerScreen(
                         videoUri = selectedVideoUri,
@@ -320,7 +386,26 @@ class MainActivity : ComponentActivity() {
                         sessionBrainState = sessionBrainState,
                         onToggleBoost = { enabled ->
                             maxBoostVm.setVolumeBoostEnabled(enabled)
-                            setBoosterServiceRunning(enabled)
+                            val keepAlive = enabled ||
+                                sessionBrainState.nightModeEnabled ||
+                                sessionBrainState.systemMuted ||
+                                sessionBrainState.bassStrength > 0 ||
+                                dspVm.transparencyState.value.isEnabled ||
+                                dspVm.transparencyState.value.isSuspendedForInterruption
+                            setBoosterServiceRunning(keepAlive)
+                        },
+                        onEnsureBoosterServiceRunning = { setBoosterServiceRunning(true) },
+                        onStartTransparencyService = {
+                            sendBoosterServiceAction(HorusBoosterForegroundService.ACTION_START_TRANSPARENCY)
+                        },
+                        onStopTransparencyService = {
+                            sendBoosterServiceAction(HorusBoosterForegroundService.ACTION_STOP_TRANSPARENCY)
+                        },
+                        onStartVirtualAncService = {
+                            sendBoosterServiceAction(HorusBoosterForegroundService.ACTION_START_VIRTUAL_ANC)
+                        },
+                        onStopVirtualAncService = {
+                            sendBoosterServiceAction(HorusBoosterForegroundService.ACTION_STOP_VIRTUAL_ANC)
                         },
                         onBoostPercentChange = maxBoostVm::setVolumeBoostPercent,
                         onSystemVolumePercentChange = maxBoostVm::setSystemSoundPercent,

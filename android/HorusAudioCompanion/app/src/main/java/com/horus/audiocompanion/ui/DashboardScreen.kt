@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.R
+import com.horus.audiocompanion.bluetooth.BluetoothMacMasker
 import com.horus.audiocompanion.ui.components.LiveWaveformChart
 import com.horus.audiocompanion.ui.theme.SemanticColors
 import com.horus.audiocompanion.ui.components.HorusSwitch
@@ -44,7 +45,7 @@ fun DashboardScreen(
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = dev?.let { "${it.name} (${it.address})" } ?: stringResource(R.string.selected_device_none),
+                    text = dev?.let { "${it.name} (${BluetoothMacMasker.mask(it.address)})" } ?: stringResource(R.string.selected_device_none),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
