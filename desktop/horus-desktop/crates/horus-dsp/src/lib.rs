@@ -8,6 +8,7 @@
 //! - Mandatory hard peak ceiling at `-0.3 dBFS` (configurable down to `-12.0 dBFS`, never above `-0.3 dBFS`).
 //! - Lock-free control-to-audio parameter snapshot updates via `AtomicU32` / `AtomicBool` in `HorusAtomicDspBridge`.
 
+pub mod acoustic_intelligence;
 pub mod anc;
 pub mod biquad;
 pub mod error;

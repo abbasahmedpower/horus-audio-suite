@@ -47,6 +47,12 @@ data class LatencyLabRecord(
     val measuredAtEpochMs: Long,
     val verdict: AncFeasibilityVerdict,
     val honestySummary: String,
+    val roundTripUs: Long? = measuredRoundTripMs?.let { (it * 1000.0f).toLong() },
+    val xrunCount: Int = 0,
+    val grantedSampleRateHz: Int = sampleRateHz,
+    val grantedLowLatency: Boolean = false,
+    val actualRoutedDeviceName: String? = null,
+    val trialCount: Int = 1,
 ) {
     val storageKey: String
         get() = "${deviceManufacturer}_${deviceModel}_API${androidSdk}_${routeKind.name}".replace(' ', '_').uppercase(Locale.US)
@@ -77,6 +83,14 @@ data class ImpulseDelayEstimate(
     val roundTripMs: Float?,
     val correlationPeak: Float,
     val valid: Boolean,
+)
+
+data class MultiPulseAggregate(
+    val validTrials: Int,
+    val medianRoundTripMs: Float?,
+    val medianRoundTripUs: Long?,
+    val jitterMs: Float?,
+    val medianCorrelationPeak: Float,
 )
 
 /**
@@ -159,6 +173,47 @@ object CrossCorrelationDelayEstimator {
             valid = valid,
         )
     }
+
+    /**
+     * Aggregates multiple sequential loopback pulse estimates into median RTT (ms & us)
+     * and real inter-pulse latency jitter (standard deviation in ms).
+     */
+    fun aggregateMultiPulseTrials(estimates: List<ImpulseDelayEstimate>): MultiPulseAggregate {
+        val validRts = estimates.mapNotNull { if (it.valid) it.roundTripMs else null }.sorted()
+        val corrs = estimates.map { it.correlationPeak }.sorted()
+        val medCorr = if (corrs.isEmpty()) 0.0f else corrs[corrs.size / 2]
+        if (validRts.isEmpty()) {
+            return MultiPulseAggregate(
+                validTrials = 0,
+                medianRoundTripMs = null,
+                medianRoundTripUs = null,
+                jitterMs = null,
+                medianCorrelationPeak = medCorr,
+            )
+        }
+        val medianMs = if (validRts.size % 2 == 1) {
+            validRts[validRts.size / 2]
+        } else {
+            (validRts[validRts.size / 2 - 1] + validRts[validRts.size / 2]) * 0.5f
+        }
+        val jitterMs = if (validRts.size >= 2) {
+            val mean = validRts.sum() / validRts.size.toFloat()
+            val variance = validRts.fold(0.0) { acc, v ->
+                val d = (v - mean).toDouble()
+                acc + d * d
+            } / validRts.size.toDouble()
+            sqrt(variance).toFloat()
+        } else {
+            0.0f
+        }
+        return MultiPulseAggregate(
+            validTrials = validRts.size,
+            medianRoundTripMs = medianMs,
+            medianRoundTripUs = (medianMs * 1000.0f).toLong(),
+            jitterMs = jitterMs,
+            medianCorrelationPeak = medCorr,
+        )
+    }
 }
 
 /** Pure JVM JSON serializer for persisting Latency Lab results per device+route. */
@@ -168,11 +223,13 @@ object LatencyLabStoreCodec {
     fun encodeMap(records: Map<String, LatencyLabRecord>): String {
         val items = records.values.sortedBy { it.storageKey }.joinToString(",") { r ->
             val rtJson = r.measuredRoundTripMs?.let { "%.3f".format(Locale.US, it) } ?: "null"
+            val rtUsJson = r.roundTripUs?.toString() ?: "null"
             val inJson = r.measuredInputBufferMs?.let { "%.3f".format(Locale.US, it) } ?: "null"
             val outJson = r.measuredOutputBufferMs?.let { "%.3f".format(Locale.US, it) } ?: "null"
             val dspJson = r.measuredDspBlockMs?.let { "%.3f".format(Locale.US, it) } ?: "null"
             val jitJson = r.jitterMs?.let { "%.3f".format(Locale.US, it) } ?: "null"
-            """{"mfg":"${esc(r.deviceManufacturer)}","model":"${esc(r.deviceModel)}","sdk":${r.androidSdk},"route_kind":"${r.routeKind.name}","route_name":"${esc(r.routeDisplayName)}","rt_ms":$rtJson,"in_ms":$inJson,"out_ms":$outJson,"dsp_ms":$dspJson,"jitter_ms":$jitJson,"corr":${"%.3f".format(Locale.US, r.correlationPeak)},"hfp_drop":${r.hfpDroppedA2dp},"sr":${r.sampleRateHz},"ts":${r.measuredAtEpochMs},"verdict":"${r.verdict.name}","summary":"${esc(r.honestySummary)}"}"""
+            val routedJson = r.actualRoutedDeviceName?.let { "\"${esc(it)}\"" } ?: "null"
+            """{"mfg":"${esc(r.deviceManufacturer)}","model":"${esc(r.deviceModel)}","sdk":${r.androidSdk},"route_kind":"${r.routeKind.name}","route_name":"${esc(r.routeDisplayName)}","rt_ms":$rtJson,"rt_us":$rtUsJson,"in_ms":$inJson,"out_ms":$outJson,"dsp_ms":$dspJson,"jitter_ms":$jitJson,"corr":${"%.3f".format(Locale.US, r.correlationPeak)},"hfp_drop":${r.hfpDroppedA2dp},"sr":${r.sampleRateHz},"granted_sr":${r.grantedSampleRateHz},"granted_ll":${r.grantedLowLatency},"xruns":${r.xrunCount},"trials":${r.trialCount},"routed_dev":$routedJson,"ts":${r.measuredAtEpochMs},"verdict":"${r.verdict.name}","summary":"${esc(r.honestySummary)}"}"""
         }
         return """{"schema_version":$SCHEMA_VERSION,"records":[$items]}"""
     }
@@ -187,23 +244,31 @@ object LatencyLabStoreCodec {
             val rk = o["route_kind"]?.toString()?.let { runCatching { AudioRouteKind.valueOf(it) }.getOrNull() } ?: continue
             val verdict = o["verdict"]?.toString()?.let { runCatching { AncFeasibilityVerdict.valueOf(it) }.getOrNull() }
                 ?: AncFeasibilityVerdict.UNMEASURED
+            val rtMs = (o["rt_ms"] as? Number)?.toFloat()
+            val srVal = (o["sr"] as? Number)?.toInt() ?: 48_000
             val rec = LatencyLabRecord(
                 deviceManufacturer = o["mfg"]?.toString().orEmpty(),
                 deviceModel = o["model"]?.toString().orEmpty(),
                 androidSdk = (o["sdk"] as? Number)?.toInt() ?: 0,
                 routeKind = rk,
                 routeDisplayName = o["route_name"]?.toString().orEmpty().ifEmpty { rk.displayName },
-                measuredRoundTripMs = (o["rt_ms"] as? Number)?.toFloat(),
+                measuredRoundTripMs = rtMs,
                 measuredInputBufferMs = (o["in_ms"] as? Number)?.toFloat(),
                 measuredOutputBufferMs = (o["out_ms"] as? Number)?.toFloat(),
                 measuredDspBlockMs = (o["dsp_ms"] as? Number)?.toFloat(),
                 jitterMs = (o["jitter_ms"] as? Number)?.toFloat(),
                 correlationPeak = (o["corr"] as? Number)?.toFloat() ?: 0.0f,
                 hfpDroppedA2dp = (o["hfp_drop"] as? Boolean) ?: false,
-                sampleRateHz = (o["sr"] as? Number)?.toInt() ?: 48_000,
+                sampleRateHz = srVal,
                 measuredAtEpochMs = (o["ts"] as? Number)?.toLong() ?: 0L,
                 verdict = verdict,
                 honestySummary = o["summary"]?.toString().orEmpty(),
+                roundTripUs = (o["rt_us"] as? Number)?.toLong() ?: rtMs?.let { (it * 1000.0f).toLong() },
+                xrunCount = (o["xruns"] as? Number)?.toInt() ?: 0,
+                grantedSampleRateHz = (o["granted_sr"] as? Number)?.toInt() ?: srVal,
+                grantedLowLatency = (o["granted_ll"] as? Boolean) ?: false,
+                actualRoutedDeviceName = o["routed_dev"]?.toString()?.takeIf { it.isNotBlank() && it != "null" },
+                trialCount = (o["trials"] as? Number)?.toInt() ?: 1,
             )
             out[rec.storageKey] = rec
         }
@@ -248,10 +313,17 @@ class HorusLatencyLabMeasurer(private val context: Context) {
         }
 
         val pulse = CrossCorrelationDelayEstimator.generateProbePulse(sampleRateHz, 2048, peakLinear = 0.35f)
-        val totalSamples = sampleRateHz // 1.0 second capture window
-        val emitOffset = sampleRateHz / 5 // Emit at 200 ms so capture is steady
+        // P0 Multi-Pulse Loopback (3 spaced chirp trials across a 1.8 s capture window) for real RTT + jitter + XRun telemetry
+        val pulseOffsets = intArrayOf(
+            (sampleRateHz * 0.18).toInt(),
+            (sampleRateHz * 0.72).toInt(),
+            (sampleRateHz * 1.26).toInt(),
+        )
+        val totalSamples = (sampleRateHz * 1.85).toInt()
         val txBuf = FloatArray(totalSamples)
-        pulse.copyInto(txBuf, destinationOffset = emitOffset)
+        for (off in pulseOffsets) {
+            pulse.copyInto(txBuf, destinationOffset = off)
+        }
         val rxBuf = FloatArray(totalSamples)
 
         val minIn = AudioRecord.getMinBufferSize(sampleRateHz, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
@@ -259,9 +331,6 @@ class HorusLatencyLabMeasurer(private val context: Context) {
         if (minIn <= 0 || minOut <= 0) {
             return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Audio hardware rejected float 48kHz buffer query.")
         }
-
-        val inBufMs = (minIn / 4.0f) * 1000.0f / sampleRateHz.toFloat()
-        val outBufMs = (minOut / 4.0f) * 1000.0f / sampleRateHz.toFloat()
 
         var rec: AudioRecord? = null
         var trk: AudioTrack? = null
@@ -293,7 +362,32 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                 return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Failed to initialize loopback AudioRecord/AudioTrack.")
             }
 
+            // P0: Verify actual granted hardware parameters after opening (never assume request succeeded)
+            val grantedSr = trk.sampleRate.takeIf { it > 0 } ?: sampleRateHz
+            val grantedLowLatency = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { trk.performanceMode == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY }.getOrDefault(false)
+            } else {
+                false
+            }
+            val inBufFrames = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                runCatching { rec.bufferSizeInFrames }.getOrDefault(minIn / 4)
+            } else {
+                minIn / 4
+            }
+            val outBufFrames = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                runCatching { trk.bufferSizeInFrames }.getOrDefault(minOut / 4)
+            } else {
+                minOut / 4
+            }
+            val inBufMs = inBufFrames * 1000.0f / grantedSr.toFloat()
+            val outBufMs = outBufFrames * 1000.0f / grantedSr.toFloat()
+
             val hadA2dp = routeKind == AudioRouteKind.BLUETOOTH_A2DP
+            val xrunsBefore = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                runCatching { trk.underrunCount }.getOrDefault(0)
+            } else {
+                0
+            }
             rec.startRecording()
             trk.play()
 
@@ -314,18 +408,42 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                 if (r <= 0) break
                 rxOff += r
             }
-            txThread.join(1500L)
+            txThread.join(2500L)
             val dspEstimateMs = ((System.nanoTime() - tDspStart) / 1_000_000.0f) / (totalSamples / 512.0f)
+
+            val xrunsAfter = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                runCatching { trk.underrunCount }.getOrDefault(xrunsBefore)
+            } else {
+                xrunsBefore
+            }
+            val xrunDelta = (xrunsAfter - xrunsBefore).coerceAtLeast(0)
+            val routedDev = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                runCatching { trk.routedDevice }.getOrNull()
+            } else {
+                null
+            }
+            val routedName = routedDev?.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
 
             val outputsAfter = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrDefault(emptyArray())
             val hfpDrop = hadA2dp && outputsAfter.none { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
 
-            val est = CrossCorrelationDelayEstimator.estimateLag(pulse, rxBuf, emitOffset, sampleRateHz)
-            if (!est.valid || est.roundTripMs == null) {
+            val maxLagPerPulse = (grantedSr * 0.40).toInt()
+            val estimates = pulseOffsets.map { off ->
+                CrossCorrelationDelayEstimator.estimateLag(
+                    referencePulse = pulse,
+                    recorded = rxBuf,
+                    emitOffsetSamples = off,
+                    sampleRateHz = grantedSr,
+                    minLagSamples = 1,
+                    maxLagSamples = maxLagPerPulse,
+                )
+            }
+            val agg = CrossCorrelationDelayEstimator.aggregateMultiPulseTrials(estimates)
+            if (agg.validTrials == 0 || agg.medianRoundTripMs == null) {
                 return unmeasuredRecord(
-                    routeKind, routeName, sampleRateHz, nowMs,
-                    "UNMEASURED: Acoustic loopback correlation peak (${"%.2f".format(est.correlationPeak)}) below ${CrossCorrelationDelayEstimator.MIN_VALID_CORRELATION} threshold (ensure mic can hear output pulse).",
-                    corrPeak = est.correlationPeak,
+                    routeKind, routeName, grantedSr, nowMs,
+                    "UNMEASURED: Acoustic loopback correlation peak (${"%.2f".format(agg.medianCorrelationPeak)}) below ${CrossCorrelationDelayEstimator.MIN_VALID_CORRELATION} threshold (ensure mic can hear output pulse).",
+                    corrPeak = agg.medianCorrelationPeak,
                     hfpDrop = hfpDrop,
                 )
             }
@@ -336,12 +454,13 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                 builtInMicCaptureMs = inBufMs,
                 dspProcessingMs = dspEstimateMs,
                 outputBufferMs = outBufMs,
-                measuredRoundTripLoopMs = est.roundTripMs,
-                sampleRateHz = sampleRateHz,
+                measuredRoundTripLoopMs = agg.medianRoundTripMs,
+                jitterMs = agg.jitterMs,
+                sampleRateHz = grantedSr,
                 provenance = LatencyMeasurementProvenance.LOOPBACK_IMPULSE_MEASURED,
             )
             val verdict = DualMicrophoneAcquisitionEvaluator.classifyVerdict(breakdown, isBtA2dp, isWiredOrUsb, hfpDrop)
-            val summary = "Measured loopback RT=${"%.2f".format(est.roundTripMs)} ms (corr=${"%.2f".format(est.correlationPeak)}, inBuf=${"%.1f".format(inBufMs)} ms, outBuf=${"%.1f".format(outBufMs)} ms) -> ${verdict.name}"
+            val summary = "Measured loopback RT=${"%.2f".format(agg.medianRoundTripMs)} ms (${agg.medianRoundTripUs} us, jitter=${"%.2f".format(agg.jitterMs ?: 0f)} ms, trials=${agg.validTrials}/${pulseOffsets.size}, xruns=$xrunDelta, sr=$grantedSr, lowLat=$grantedLowLatency, routed=${routedName ?: routeName}, corr=${"%.2f".format(agg.medianCorrelationPeak)}) -> ${verdict.name}"
             HorusLog.log("HorusLatencyLab", "$routeName: $summary")
 
             return LatencyLabRecord(
@@ -349,18 +468,24 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                 deviceModel = Build.MODEL ?: "Unknown",
                 androidSdk = Build.VERSION.SDK_INT,
                 routeKind = routeKind,
-                routeDisplayName = routeName,
-                measuredRoundTripMs = est.roundTripMs,
+                routeDisplayName = routedName?.let { "$it (${routeKind.displayName})" } ?: routeName,
+                measuredRoundTripMs = agg.medianRoundTripMs,
                 measuredInputBufferMs = inBufMs,
                 measuredOutputBufferMs = outBufMs,
                 measuredDspBlockMs = dspEstimateMs,
-                jitterMs = null,
-                correlationPeak = est.correlationPeak,
+                jitterMs = agg.jitterMs,
+                correlationPeak = agg.medianCorrelationPeak,
                 hfpDroppedA2dp = hfpDrop,
-                sampleRateHz = sampleRateHz,
+                sampleRateHz = grantedSr,
                 measuredAtEpochMs = nowMs,
                 verdict = verdict,
                 honestySummary = summary,
+                roundTripUs = agg.medianRoundTripUs,
+                xrunCount = xrunDelta,
+                grantedSampleRateHz = grantedSr,
+                grantedLowLatency = grantedLowLatency,
+                actualRoutedDeviceName = routedName,
+                trialCount = agg.validTrials,
             )
         } catch (t: Throwable) {
             return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Loopback measurement error: ${t.message}")

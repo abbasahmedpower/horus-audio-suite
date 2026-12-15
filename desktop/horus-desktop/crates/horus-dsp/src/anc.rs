@@ -15,11 +15,13 @@ use core::f32::consts::TAU;
 use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
-pub const MAX_ANC_TAPS: usize = 64;
-pub const MAX_SECONDARY_TAPS: usize = 32;
+pub const MAX_ANC_TAPS: usize = 128;
+pub const MAX_SECONDARY_TAPS: usize = 64;
 /// Mandatory -1.0 dBTP ceiling (10^(-1/20) = 0.89125094).
 pub const ANC_OUTPUT_LIMIT_LINEAR: f32 = 0.891_250_94;
 pub const BROADBAND_CAUSAL_LIMIT_MS: f32 = 1.5;
+/// Maximum allowed secondary-path calibration phase error (degrees) before anti-noise gate unlocks.
+pub const MAX_CALIBRATION_PHASE_ERROR_DEG: f32 = 25.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AncFeatureClass {
@@ -40,6 +42,8 @@ pub enum AncBypassReason {
     MicStreamLost,
     DuplicateMicStreamDetected,
     SecondaryPathUncalibrated,
+    PhaseCalibrationExceeded,
+    ClockDriftOrXrunDesync,
     NonFiniteSignal,
     FilterDiverged,
     OutputClipped,
@@ -210,6 +214,9 @@ impl SecondaryPathEstimator {
 }
 
 /// Broadband Feedforward FxLMS Controller (strictly requires MEASURED loop latency <= budget).
+/// Supports up to 128-tap W(z), 64-tap S_hat(z), NLMS normalization, 0.99999 leakage,
+/// 1-pole DC blocker, music-reference subtraction, |φ| < 25° calibration gate,
+/// and < 5 ms residual-energy divergence guard.
 #[derive(Debug, Clone)]
 pub struct FxLmsAncController {
     taps: usize,
@@ -221,10 +228,19 @@ pub struct FxLmsAncController {
     measured_loop_latency_ms: Option<f32>,
     dual_mic_verified: bool,
     secondary_path_calibrated: bool,
+    calibration_phase_error_deg: f32,
     weights: [f32; MAX_ANC_TAPS],
     ref_history: [f32; MAX_ANC_TAPS],
     filtered_ref_history: [f32; MAX_ANC_TAPS],
     secondary_path: [f32; MAX_SECONDARY_TAPS],
+    music_history: [f32; MAX_SECONDARY_TAPS],
+    dc_prev_in: f32,
+    dc_prev_out: f32,
+    // < 5 ms residual-energy divergence guard (192 samples = 4.0 ms @ 48 kHz)
+    baseline_err_energy: f32,
+    residual_err_energy: f32,
+    div_window_samples: u32,
+    div_window_limit: u32,
     bypassed: bool,
     bypass_reason: AncBypassReason,
 }
@@ -244,17 +260,30 @@ impl FxLmsAncController {
             measured_loop_latency_ms: None, // UNMEASURED by default!
             dual_mic_verified: false,
             secondary_path_calibrated: false,
+            calibration_phase_error_deg: 0.0,
             weights: [0.0_f32; MAX_ANC_TAPS],
             ref_history: [0.0_f32; MAX_ANC_TAPS],
             filtered_ref_history: [0.0_f32; MAX_ANC_TAPS],
             secondary_path: sec,
+            music_history: [0.0_f32; MAX_SECONDARY_TAPS],
+            dc_prev_in: 0.0,
+            dc_prev_out: 0.0,
+            baseline_err_energy: 0.0,
+            residual_err_energy: 0.0,
+            div_window_samples: 0,
+            div_window_limit: 192, // 4.0 ms @ 48 kHz (< 5 ms requirement)
             bypassed: true,
             bypass_reason: AncBypassReason::LatencyUnmeasured,
         }
     }
 
-    /// Loads an estimated secondary acoustic path impulse response S(z).
+    /// Loads an estimated secondary acoustic path impulse response S(z) with optional phase-error verification.
     pub fn set_secondary_path(&mut self, ir: &[f32]) {
+        self.set_secondary_path_with_phase_error(ir, 0.0);
+    }
+
+    /// Loads S_hat(z) and enforces the hard |φ| < 25° calibration stability gate.
+    pub fn set_secondary_path_with_phase_error(&mut self, ir: &[f32], phase_error_deg: f32) {
         let n = ir.len().clamp(1, MAX_SECONDARY_TAPS);
         self.secondary_path.fill(0.0);
         let mut energy = 0.0_f32;
@@ -264,7 +293,30 @@ impl FxLmsAncController {
             energy += clean * clean;
         }
         self.sec_taps = n;
-        self.secondary_path_calibrated = energy > 1e-6;
+        self.calibration_phase_error_deg = if phase_error_deg.is_finite() {
+            phase_error_deg.abs()
+        } else {
+            180.0
+        };
+        if energy <= 1e-6 {
+            self.secondary_path_calibrated = false;
+            self.trigger_bypass(AncBypassReason::SecondaryPathUncalibrated);
+        } else if self.calibration_phase_error_deg >= MAX_CALIBRATION_PHASE_ERROR_DEG {
+            self.secondary_path_calibrated = false;
+            self.trigger_bypass(AncBypassReason::PhaseCalibrationExceeded);
+        } else {
+            self.secondary_path_calibrated = true;
+        }
+    }
+
+    /// Configures the divergence guard window length in samples (default 192 = 4.0 ms @ 48 kHz).
+    pub fn set_divergence_window_samples(&mut self, samples: u32) {
+        self.div_window_limit = samples.clamp(16, 240);
+    }
+
+    /// Instant bypass when XRun bursts or clock drift exceed safe real-time bounds.
+    pub fn report_clock_or_xrun_desync(&mut self) {
+        self.trigger_bypass(AncBypassReason::ClockDriftOrXrunDesync);
     }
 
     /// Updates real measured loop timing (`None` = UNMEASURED) & dual-microphone verification state.
@@ -285,6 +337,9 @@ impl FxLmsAncController {
             }
             Some(lat) if lat > self.max_causal_latency_ms => {
                 self.trigger_bypass(AncBypassReason::LatencyExceedsCausalBudget)
+            }
+            Some(_) if self.calibration_phase_error_deg >= MAX_CALIBRATION_PHASE_ERROR_DEG => {
+                self.trigger_bypass(AncBypassReason::PhaseCalibrationExceeded)
             }
             Some(_) if !self.secondary_path_calibrated => {
                 self.trigger_bypass(AncBypassReason::SecondaryPathUncalibrated)
@@ -324,6 +379,57 @@ impl FxLmsAncController {
         self.bypassed = true;
         self.bypass_reason = reason;
         self.weights.fill(0.0);
+        self.baseline_err_energy = 0.0;
+        self.residual_err_energy = 0.0;
+        self.div_window_samples = 0;
+    }
+
+    /// Subtracts known playback music reference filtered through S_hat(z) from the error mic
+    /// so FxLMS does not cancel desired music playback. Zero heap allocations.
+    pub fn subtract_music_reference(&mut self, err_sample: f32, music_sample: f32) -> f32 {
+        let clean_music = if music_sample.is_finite() {
+            music_sample
+        } else {
+            0.0
+        };
+        for k in (1..self.sec_taps).rev() {
+            self.music_history[k] = self.music_history[k - 1];
+        }
+        self.music_history[0] = clean_music;
+        let mut music_at_err = 0.0_f32;
+        for m in 0..self.sec_taps {
+            music_at_err += self.secondary_path[m] * self.music_history[m];
+        }
+        err_sample - music_at_err
+    }
+
+    /// Evaluates residual error energy vs baseline disturbance energy over < 5 ms (default 4 ms).
+    /// If residual energy rises significantly above baseline while anti-noise is active, zeroes
+    /// weights and triggers immediate safe bypass so the loop can never howl or amplify noise.
+    pub fn observe_divergence_guard(&mut self, baseline_sample: f32, residual_sample: f32) -> bool {
+        if self.bypassed {
+            return true;
+        }
+        if !baseline_sample.is_finite() || !residual_sample.is_finite() {
+            self.trigger_bypass(AncBypassReason::NonFiniteSignal);
+            return true;
+        }
+        self.baseline_err_energy += baseline_sample * baseline_sample;
+        self.residual_err_energy += residual_sample * residual_sample;
+        self.div_window_samples += 1;
+        if self.div_window_samples >= self.div_window_limit {
+            let base = self.baseline_err_energy.max(1e-6);
+            let res = self.residual_err_energy;
+            self.baseline_err_energy = 0.0;
+            self.residual_err_energy = 0.0;
+            self.div_window_samples = 0;
+            // Residual energy increased > +1.5 dB (~1.41x) over baseline -> immediate safe bypass!
+            if res > base * 1.41 && res > 1e-4 {
+                self.trigger_bypass(AncBypassReason::FilterDiverged);
+                return true;
+            }
+        }
+        false
     }
 
     pub fn is_bypassed(&self) -> bool {
@@ -363,11 +469,15 @@ impl FxLmsAncController {
         for k in 0..self.taps {
             y -= self.weights[k] * self.ref_history[k];
         }
-        if !y.is_finite() || y.abs() > 1.25 {
+        // 1-pole DC blocker on anti-noise output (y_hp[n] = y[n] - y[n-1] + 0.995 * y_hp[n-1])
+        let y_dc_free = y - self.dc_prev_in + 0.995 * self.dc_prev_out;
+        self.dc_prev_in = y;
+        self.dc_prev_out = y_dc_free;
+        if !y_dc_free.is_finite() || y_dc_free.abs() > 1.25 {
             self.trigger_bypass(AncBypassReason::OutputClipped);
             return 0.0;
         }
-        y.clamp(-ANC_OUTPUT_LIMIT_LINEAR, ANC_OUTPUT_LIMIT_LINEAR)
+        y_dc_free.clamp(-ANC_OUTPUT_LIMIT_LINEAR, ANC_OUTPUT_LIMIT_LINEAR)
     }
 
     /// Updates FxLMS filter weights from the measured residual error e(n) = d(n) + S(z)*y(n).
