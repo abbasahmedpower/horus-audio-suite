@@ -12,6 +12,8 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Process
 import android.util.Log
@@ -58,7 +60,9 @@ data class TransparencyUiState(
     val softwarePipelineP95Ms: Double = 0.0,
     val softwarePipelineP99Ms: Double = 0.0,
     val micToEarLatencyVerified: Boolean = false,
+    val noiseSuppressorRequested: Boolean = false,
     val noiseSuppressorActive: Boolean = false,
+    val aecRequested: Boolean = false,
     val aecActive: Boolean = false,
     val audioSourceUsed: String = "NONE",
     val underruns: Long = 0L,
@@ -222,15 +226,148 @@ internal interface TransparencyEnvironment {
     fun unregisterRouteRemovedCallback()
     fun acquireAudioFocus(listener: AudioManager.OnAudioFocusChangeListener)
     fun releaseAudioFocus()
-    fun createPipeline(sampleRate: Int): TransparencyPipeline
+    fun createPipeline(sampleRate: Int, noiseSuppressorEnabled: Boolean, aecEnabled: Boolean): TransparencyPipeline
 }
 
 private class AndroidTransparencyPipeline(
     private val record: AudioRecord,
     private val track: AudioTrack,
     override val audioSourceUsed: String,
+    var noiseSuppressorRequested: Boolean = false,
+    var aecRequested: Boolean = false,
 ) : TransparencyPipeline {
     private val released = AtomicBoolean(false)
+    private var noiseSuppressor: NoiseSuppressor? = null
+    private var acousticEchoCanceler: AcousticEchoCanceler? = null
+    @Volatile private var noiseSuppressorActive = false
+    @Volatile private var aecActive = false
+    private val effectsLock = Any()
+    private companion object {
+        const val TAG = "HorusTransparency"
+    }
+
+    fun isNoiseSuppressorActive(): Boolean = noiseSuppressorActive
+    fun isAecActive(): Boolean = aecActive
+
+    fun setNoiseSuppressorEnabled(enabled: Boolean) {
+        synchronized(effectsLock) {
+            noiseSuppressorRequested = enabled
+            if (enabled && noiseSuppressor == null && NoiseSuppressor.isAvailable()) {
+                val sessionId = record.audioSessionId
+                try {
+                    val ns = NoiseSuppressor.create(sessionId)
+                    if (ns != null) {
+                        val status = ns.setEnabled(true)
+                        if (status == android.media.audiofx.AudioEffect.SUCCESS && ns.enabled) {
+                            noiseSuppressor = ns
+                            noiseSuppressorActive = true
+                            runCatching { Log.i(TAG, "NoiseSuppressor attached to session $sessionId, enabled=true") }
+                        } else {
+                            runCatching { ns.release() }
+                            runCatching { Log.w(TAG, "NoiseSuppressor enable failed (status=$status, enabled=${ns.enabled}), released") }
+                        }
+                    } else {
+                        runCatching { Log.w(TAG, "NoiseSuppressor.create returned null for session $sessionId") }
+                    }
+                } catch (t: Throwable) {
+                    runCatching { Log.w(TAG, "NoiseSuppressor attach failed: ${t.message}", t) }
+                }
+            } else if (!enabled && noiseSuppressor != null) {
+                runCatching { noiseSuppressor?.enabled = false }
+                runCatching { noiseSuppressor?.release() }
+                noiseSuppressor = null
+                noiseSuppressorActive = false
+                runCatching { Log.i(TAG, "NoiseSuppressor released") }
+            } else if (enabled) {
+                runCatching { Log.w(TAG, "NoiseSuppressor requested but not available") }
+            }
+        }
+    }
+
+    fun setAcousticEchoCancelerEnabled(enabled: Boolean) {
+        synchronized(effectsLock) {
+            aecRequested = enabled
+            if (enabled && acousticEchoCanceler == null && AcousticEchoCanceler.isAvailable()) {
+                val sessionId = record.audioSessionId
+                try {
+                    val aec = AcousticEchoCanceler.create(sessionId)
+                    if (aec != null) {
+                        val status = aec.setEnabled(true)
+                        if (status == android.media.audiofx.AudioEffect.SUCCESS && aec.enabled) {
+                            acousticEchoCanceler = aec
+                            aecActive = true
+                            runCatching { Log.i(TAG, "AcousticEchoCanceler attached to session $sessionId, enabled=true") }
+                        } else {
+                            runCatching { aec.release() }
+                            runCatching { Log.w(TAG, "AcousticEchoCanceler enable failed (status=$status, enabled=${aec.enabled}), released") }
+                        }
+                    } else {
+                        runCatching { Log.w(TAG, "AcousticEchoCanceler.create returned null for session $sessionId") }
+                    }
+                } catch (t: Throwable) {
+                    runCatching { Log.w(TAG, "AcousticEchoCanceler attach failed: ${t.message}", t) }
+                }
+            } else if (!enabled && acousticEchoCanceler != null) {
+                runCatching { acousticEchoCanceler?.enabled = false }
+                runCatching { acousticEchoCanceler?.release() }
+                acousticEchoCanceler = null
+                aecActive = false
+                runCatching { Log.i(TAG, "AcousticEchoCanceler released") }
+            } else if (enabled) {
+                runCatching { Log.w(TAG, "AcousticEchoCanceler requested but not available") }
+            }
+        }
+    }
+
+    private fun attachEffectsOnStart() {
+        synchronized(effectsLock) {
+            val sessionId = record.audioSessionId
+            if (noiseSuppressorRequested && NoiseSuppressor.isAvailable()) {
+                try {
+                    val ns = NoiseSuppressor.create(sessionId)
+                    if (ns != null) {
+                        val status = ns.setEnabled(true)
+                        if (status == android.media.audiofx.AudioEffect.SUCCESS && ns.enabled) {
+                            noiseSuppressor = ns
+                            noiseSuppressorActive = true
+                            runCatching { Log.i(TAG, "NoiseSuppressor attached to session $sessionId, enabled=true") }
+                        } else {
+                            runCatching { ns.release() }
+                            runCatching { Log.w(TAG, "NoiseSuppressor enable failed (status=$status, enabled=${ns.enabled}), released") }
+                        }
+                    } else {
+                        runCatching { Log.w(TAG, "NoiseSuppressor.create returned null for session $sessionId") }
+                    }
+                } catch (t: Throwable) {
+                    runCatching { Log.w(TAG, "NoiseSuppressor attach failed: ${t.message}", t) }
+                }
+            } else if (noiseSuppressorRequested) {
+                runCatching { Log.w(TAG, "NoiseSuppressor requested but not available") }
+            }
+            if (aecRequested && AcousticEchoCanceler.isAvailable()) {
+                try {
+                    val aec = AcousticEchoCanceler.create(sessionId)
+                    if (aec != null) {
+                        val status = aec.setEnabled(true)
+                        if (status == android.media.audiofx.AudioEffect.SUCCESS && aec.enabled) {
+                            acousticEchoCanceler = aec
+                            aecActive = true
+                            runCatching { Log.i(TAG, "AcousticEchoCanceler attached to session $sessionId, enabled=true") }
+                        } else {
+                            runCatching { aec.release() }
+                            runCatching { Log.w(TAG, "AcousticEchoCanceler enable failed (status=$status, enabled=${aec.enabled}), released") }
+                        }
+                    } else {
+                        runCatching { Log.w(TAG, "AcousticEchoCanceler.create returned null for session $sessionId") }
+                    }
+                } catch (t: Throwable) {
+                    runCatching { Log.w(TAG, "AcousticEchoCanceler attach failed: ${t.message}", t) }
+                }
+            } else if (aecRequested) {
+                runCatching { Log.w(TAG, "AcousticEchoCanceler requested but not available") }
+            }
+        }
+    }
 
     override fun startOnAudioThread() {
         track.play()
@@ -238,6 +375,7 @@ private class AndroidTransparencyPipeline(
         if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
             throw IllegalStateException("${TransparencyMonitorEngine.REFUSAL_AUDIORECORD_INIT_FAILED}: recordingState=${record.recordingState}")
         }
+        attachEffectsOnStart()
     }
 
     override fun readBlocking(dst: FloatArray, count: Int): Int =
@@ -253,6 +391,16 @@ private class AndroidTransparencyPipeline(
 
     override fun release() {
         if (!released.compareAndSet(false, true)) return
+        synchronized(effectsLock) {
+            runCatching { noiseSuppressor?.enabled = false }
+            runCatching { noiseSuppressor?.release() }
+            noiseSuppressor = null
+            noiseSuppressorActive = false
+            runCatching { acousticEchoCanceler?.enabled = false }
+            runCatching { acousticEchoCanceler?.release() }
+            acousticEchoCanceler = null
+            aecActive = false
+        }
         runCatching { record.stop() }
         runCatching { record.release() }
         runCatching { track.pause(); track.flush(); track.stop() }
@@ -367,7 +515,7 @@ private class AndroidTransparencyEnvironment(
         focusRequest = null
     }
 
-    override fun createPipeline(sampleRate: Int): TransparencyPipeline {
+    override fun createPipeline(sampleRate: Int, noiseSuppressorEnabled: Boolean, aecEnabled: Boolean): TransparencyPipeline {
         ensureMediaRouteNotInCallMode()
         val headsetOut = findConnectedHeadsetDevice()
         if (headsetOut == null && connectedHeadsetLabel() == null) {
@@ -633,6 +781,26 @@ class TransparencyMonitorEngine internal constructor(
         }
     }
 
+    fun setNoiseSuppressorEnabled(enabled: Boolean) {
+        _state.value = _state.value.copy(noiseSuppressorRequested = enabled)
+        // If running, request pipeline to update effect state
+        activePipeline?.let { pipeline ->
+            if (pipeline is AndroidTransparencyPipeline) {
+                pipeline.setNoiseSuppressorEnabled(enabled)
+            }
+        }
+    }
+
+    fun setAcousticEchoCancelerEnabled(enabled: Boolean) {
+        _state.value = _state.value.copy(aecRequested = enabled)
+        // If running, request pipeline to update effect state
+        activePipeline?.let { pipeline ->
+            if (pipeline is AndroidTransparencyPipeline) {
+                pipeline.setAcousticEchoCancelerEnabled(enabled)
+            }
+        }
+    }
+
     fun start(userConsented: Boolean) {
         if (!userConsented) return
         userWantsActive = true
@@ -674,8 +842,14 @@ class TransparencyMonitorEngine internal constructor(
             val sr = 48_000
             var pipeline: TransparencyPipeline? = null
             try {
-                pipeline = env.createPipeline(sr)
+                val nsReq = _state.value.noiseSuppressorRequested
+                val aecReq = _state.value.aecRequested
+                pipeline = env.createPipeline(sr, nsReq, aecReq)
                 activePipeline = pipeline
+                if (pipeline is AndroidTransparencyPipeline) {
+                    pipeline.noiseSuppressorRequested = nsReq
+                    pipeline.aecRequested = aecReq
+                }
                 val myGen = sessionGen.incrementAndGet()
                 val flag = AtomicBoolean(false)
                 cancelFlag = flag
@@ -819,6 +993,8 @@ class TransparencyMonitorEngine internal constructor(
                     if (!workerAlive.get() || sessionGen.get() != myGen) {
                         false
                     } else {
+                        val nsActive = if (pipeline is AndroidTransparencyPipeline) pipeline.isNoiseSuppressorActive() else false
+                        val aecActive = if (pipeline is AndroidTransparencyPipeline) pipeline.isAecActive() else false
                         _state.value = _state.value.copy(
                             hasMicPermission = true,
                             isEnabled = true,
@@ -826,8 +1002,8 @@ class TransparencyMonitorEngine internal constructor(
                             underruns = 0L,
                             overruns = 0L,
                             micToEarLatencyVerified = false,
-                            noiseSuppressorActive = false,
-                            aecActive = false,
+                            noiseSuppressorActive = nsActive,
+                            aecActive = aecActive,
                             audioSourceUsed = pipeline.audioSourceUsed,
                             refusalReason = null,
                             statusMessage = if (isAutoRecovery) {

@@ -51,7 +51,7 @@ class TransparencyMonitorTest {
             focusListener = null
         }
 
-        override fun createPipeline(sampleRate: Int): TransparencyPipeline {
+        override fun createPipeline(sampleRate: Int, noiseSuppressorEnabled: Boolean, aecEnabled: Boolean): TransparencyPipeline {
             initFailureMessage?.let { throw IllegalStateException(it) }
             return object : TransparencyPipeline {
                 override val audioSourceUsed: String = audioSourceLabel
@@ -448,5 +448,149 @@ class TransparencyMonitorTest {
         assertTrue("Expected arbiter transition to run off caller thread", executedThreadId != -1L && executedThreadId != callerThreadId)
         assertTrue(transpRunning)
         assertFalse(shieldRunning)
+    }
+
+    @Test
+    fun transparencyEngine_nsAecRequestedVsActive_truthfulWhenUnavailable() {
+        // Fake environment where effects are NOT available
+        val env = FakeTransparencyEnvironment()
+        val engine = TransparencyMonitorEngine(env)
+        
+        // Request NS and AEC
+        engine.setNoiseSuppressorEnabled(true)
+        engine.setAcousticEchoCancelerEnabled(true)
+        
+        // Start transparency
+        engine.start(userConsented = true)
+        
+        // Wait for startup
+        Thread.sleep(200L)
+        
+        // Requested should be true, but Active should be false (unavailable in test env)
+        assertTrue("NS requested should be true", engine.state.value.noiseSuppressorRequested)
+        assertFalse("NS active should be false when unavailable", engine.state.value.noiseSuppressorActive)
+        assertTrue("AEC requested should be true", engine.state.value.aecRequested)
+        assertFalse("AEC active should be false when unavailable", engine.state.value.aecActive)
+        
+        // Toggle off while running
+        engine.setNoiseSuppressorEnabled(false)
+        engine.setAcousticEchoCancelerEnabled(false)
+        Thread.sleep(50L)
+        assertFalse("NS requested should be false", engine.state.value.noiseSuppressorRequested)
+        assertFalse("AEC requested should be false", engine.state.value.aecRequested)
+        
+        engine.stop("Test cleanup")
+    }
+
+    @Test
+    fun transparencyEngine_independentNsAecControls_noBlindForcing() {
+        val env = FakeTransparencyEnvironment()
+        val engine = TransparencyMonitorEngine(env)
+        engine.start(userConsented = true)
+        Thread.sleep(200L)
+        
+        // Only NS on
+        engine.setNoiseSuppressorEnabled(true)
+        engine.setAcousticEchoCancelerEnabled(false)
+        Thread.sleep(50L)
+        assertTrue(engine.state.value.noiseSuppressorRequested)
+        assertFalse(engine.state.value.aecRequested)
+        
+        // Only AEC on
+        engine.setNoiseSuppressorEnabled(false)
+        engine.setAcousticEchoCancelerEnabled(true)
+        Thread.sleep(50L)
+        assertFalse(engine.state.value.noiseSuppressorRequested)
+        assertTrue(engine.state.value.aecRequested)
+        
+        // Both on
+        engine.setNoiseSuppressorEnabled(true)
+        engine.setAcousticEchoCancelerEnabled(true)
+        Thread.sleep(50L)
+        assertTrue(engine.state.value.noiseSuppressorRequested)
+        assertTrue(engine.state.value.aecRequested)
+        
+        // Both off
+        engine.setNoiseSuppressorEnabled(false)
+        engine.setAcousticEchoCancelerEnabled(false)
+        Thread.sleep(50L)
+        assertFalse(engine.state.value.noiseSuppressorRequested)
+        assertFalse(engine.state.value.aecRequested)
+        
+        engine.stop("Test cleanup")
+    }
+
+    @Test
+    fun transparencyEngine_minusOneDbtpCeiling_enforcedAtAllGains() {
+        val limiter = TransparencyAntiHowlLimiter()
+        val ceiling = 0.89125f // -1.0 dBTP linear
+        
+        // Test at various gain levels
+        for (gainDb in listOf(0.0f, 6.0f, 12.0f, 20.0f)) {
+            val gainLinear = 10.0.pow(gainDb / 20.0).toFloat()
+            val block = FloatArray(256) { 0.8f * gainLinear } // loud input
+            limiter.processBlockInPlace(block, block.size)
+            for (sample in block) {
+                assertTrue("Sample $sample at ${gainDb}dB exceeded -1.0 dBTP ceiling", kotlin.math.abs(sample) <= ceiling + 0.0001f)
+            }
+        }
+    }
+
+    @Test
+    fun transparencyEngine_cleanTeardown_releasesEffectsAndWorker() {
+        val env = FakeTransparencyEnvironment()
+        val engine = TransparencyMonitorEngine(env)
+        engine.start(userConsented = true)
+        Thread.sleep(200L)
+        assertTrue(engine.state.value.isEnabled)
+        
+        // Request effects
+        engine.setNoiseSuppressorEnabled(true)
+        engine.setAcousticEchoCancelerEnabled(true)
+        Thread.sleep(50L)
+        
+        // Stop
+        engine.stop("Test cleanup")
+        Thread.sleep(100L)
+        
+        assertFalse(engine.state.value.isEnabled)
+        // Requested flags persist across stop (user preferences)
+        assertTrue(engine.state.value.noiseSuppressorRequested)
+        assertTrue(engine.state.value.aecRequested)
+        // Active flags must be false after teardown
+        assertFalse(engine.state.value.noiseSuppressorActive)
+        assertFalse(engine.state.value.aecActive)
+        assertTrue(env.pipelineReleasedCount >= 1)
+        assertTrue(env.pipelineStoppedCount >= 1)
+    }
+
+    @Test
+    fun transparencyEngine_autoRecoveryPreservesNsAecRequests() {
+        val env = FakeTransparencyEnvironment()
+        val engine = TransparencyMonitorEngine(env)
+        engine.start(userConsented = true)
+        Thread.sleep(200L)
+        
+        engine.setNoiseSuppressorEnabled(true)
+        engine.setAcousticEchoCancelerEnabled(true)
+        Thread.sleep(50L)
+        
+        val nsRequestedBefore = engine.state.value.noiseSuppressorRequested
+        val aecRequestedBefore = engine.state.value.aecRequested
+        
+        // Simulate focus loss and recovery
+        val listener = env.focusListener
+        listener?.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        Thread.sleep(200L)
+        assertTrue(engine.state.value.isSuspendedForInterruption)
+        
+        listener?.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        Thread.sleep(1000L) // wait for auto-recovery
+        
+        // Requested flags should persist through recovery
+        assertEquals(nsRequestedBefore, engine.state.value.noiseSuppressorRequested)
+        assertEquals(aecRequestedBefore, engine.state.value.aecRequested)
+        
+        engine.stop("Test cleanup")
     }
 }
