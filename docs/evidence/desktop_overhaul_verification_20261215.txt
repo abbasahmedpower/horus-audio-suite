@@ -1,0 +1,132 @@
+HORUS Desktop Overhaul Verification Tue Dec 15 10:49:00 EST 2026
+[Python compile]
+PASS
+[Qt offscreen smoke]
+PASS qt_available=True pages=5 nav=5 eq=10 peers=0
+[Application smoke --smoke-test]
+PASS
+[Python unittest]
+................................................Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+..Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+Exception ignored while calling deallocator <function Variable.__del__ at 0x000001ADF28ED2D0>:
+Traceback (most recent call last):
+  File "C:\Python314\Lib\tkinter\__init__.py", line 416, in __del__
+    if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+RuntimeError: main thread is not in main loop
+....................
+----------------------------------------------------------------------
+Ran 70 tests in 46.451s
+
+OK
+[cargo test --workspace]
+error: rustup could not choose a version of cargo to run, because one wasn't specified explicitly, and no default is configured.
+help: run 'rustup default stable' to download the latest stable release of Rust and set it as your default toolchain.
+cargo_exit=1

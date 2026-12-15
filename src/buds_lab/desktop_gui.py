@@ -16,6 +16,8 @@ import hashlib
 import json
 import sys
 import threading
+import shutil
+import socket
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -477,7 +479,423 @@ class HorusDesktopApp:
             self.ble_status_var.set(f"BLE 0xFE2C: Completed ({len(rows)} matching advertisements)")
 
 
+# Optional Qt6 desktop overhaul. Tkinter remains a deliberate fallback for minimal
+# installations and for the existing JVM/Python smoke tests.
+try:  # pragma: no cover - availability is platform/environment dependent
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtGui import QColor, QFont, QIcon, QPixmap
+    from PySide6.QtWidgets import (
+        QApplication,
+        QCheckBox,
+        QComboBox,
+        QFileDialog,
+        QFrame,
+        QGridLayout,
+        QHBoxLayout,
+        QLabel,
+        QListWidget,
+        QListWidgetItem,
+        QMainWindow,
+        QMessageBox,
+        QPushButton,
+        QProgressBar,
+        QScrollArea,
+        QSlider,
+        QStackedWidget,
+        QStyle,
+        QVBoxLayout,
+        QWidget,
+    )
+    PYSIDE6_AVAILABLE = True
+except ImportError:  # clean fallback: no Qt import is required to use the Tk app
+    PYSIDE6_AVAILABLE = False
+
+
+QT_DARK_QSS = """
+QMainWindow, QWidget { background: #0B1016; color: #E8EEF5; font-family: 'Segoe UI'; }
+QFrame#sidebar, QFrame#card { background: #141C24; border: 1px solid #22303D; border-radius: 18px; }
+QFrame#sidebar { border: 0; }
+QLabel#brand { color: #F4F7FA; font-size: 19px; font-weight: 700; }
+QLabel#muted, QLabel[role="muted"] { color: #8B9AAA; }
+QLabel#title { color: #F4F7FA; font-size: 28px; font-weight: 700; }
+QLabel#metric { color: #EAB308; font-size: 30px; font-weight: 700; }
+QLabel#section { color: #EAB308; font-size: 16px; font-weight: 700; }
+QPushButton { background: #1B2732; color: #DBE6EF; border: 1px solid #2B3A49; border-radius: 12px; padding: 10px 14px; }
+QPushButton:hover { border-color: #EAB308; color: #F8D76A; }
+QPushButton#nav { text-align: left; border: 0; padding: 13px 16px; background: transparent; color: #93A4B4; }
+QPushButton#nav:hover { background: #1D2A35; color: #E8EEF5; }
+QPushButton#nav[active="true"] { background: #EAB308; color: #0B1016; font-weight: 700; }
+QPushButton#accent { background: #EAB308; color: #0B1016; font-weight: 700; border: 0; }
+QPushButton#teal { background: #14B8A6; color: #061411; font-weight: 700; border: 0; }
+QComboBox, QListWidget { background: #101821; color: #DCE7F0; border: 1px solid #2B3A49; border-radius: 10px; padding: 8px; }
+QSlider::groove:horizontal { height: 5px; background: #2A3948; border-radius: 2px; }
+QSlider::handle:horizontal { width: 16px; margin: -6px 0; background: #EAB308; border-radius: 8px; }
+QProgressBar { background: #0F1720; border: 0; border-radius: 7px; height: 12px; text-align: center; color: #0B1016; }
+QProgressBar::chunk { background: #14B8A6; border-radius: 7px; }
+QScrollArea { border: 0; }
+"""
+
+QT_LIGHT_QSS = """
+QMainWindow, QWidget { background: #F7F5F0; color: #1D2029; font-family: 'Segoe UI'; }
+QFrame#sidebar, QFrame#card { background: #FCFBF8; border: 1px solid #E3DFD3; border-radius: 18px; }
+QFrame#sidebar { border: 0; }
+QLabel#brand, QLabel#title { color: #1D2029; font-weight: 700; }
+QLabel#brand { font-size: 19px; } QLabel#title { font-size: 28px; }
+QLabel#muted, QLabel[role="muted"] { color: #5C6070; }
+QLabel#metric, QLabel#section { color: #9A7B16; font-weight: 700; }
+QLabel#metric { font-size: 30px; } QLabel#section { font-size: 16px; }
+QPushButton { background: #F0EDE5; color: #1D2029; border: 1px solid #E3DFD3; border-radius: 12px; padding: 10px 14px; }
+QPushButton:hover { border-color: #9A7B16; }
+QPushButton#nav { text-align: left; border: 0; padding: 13px 16px; background: transparent; color: #5C6070; }
+QPushButton#nav:hover { background: #F0EDE5; color: #1D2029; }
+QPushButton#nav[active="true"] { background: #9A7B16; color: #151515; font-weight: 700; }
+QPushButton#accent { background: #9A7B16; color: #151515; font-weight: 700; border: 0; }
+QPushButton#teal { background: #0C7A8A; color: #FFFFFF; font-weight: 700; border: 0; }
+QComboBox, QListWidget { background: #FFFFFF; color: #1D2029; border: 1px solid #E3DFD3; border-radius: 10px; padding: 8px; }
+QSlider::groove:horizontal { height: 5px; background: #D7D2C7; border-radius: 2px; }
+QSlider::handle:horizontal { width: 16px; margin: -6px 0; background: #9A7B16; border-radius: 8px; }
+QProgressBar { background: #E3DFD3; border: 0; border-radius: 7px; height: 12px; text-align: center; color: #1D2029; }
+QProgressBar::chunk { background: #0C7A8A; border-radius: 7px; }
+QScrollArea { border: 0; }
+"""
+
+
+def _qt_card() -> QFrame:
+    card = QFrame()
+    card.setObjectName("card")
+    card.setFrameShape(QFrame.Shape.StyledPanel)
+    return card
+
+
+def _qt_label(text: str, object_name: str | None = None) -> QLabel:
+    label = QLabel(text)
+    if object_name:
+        label.setObjectName(object_name)
+    label.setWordWrap(True)
+    return label
+
+
+if PYSIDE6_AVAILABLE:
+    class HorusQtApp(QMainWindow):
+        """Five-workspace Qt6 desktop shell backed by existing read-only engines."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.setWindowTitle("HORUS Audio Suite — Desktop")
+            self.resize(1440, 900)
+            self.setMinimumSize(1100, 720)
+            ico = PROJECT_ROOT / "docs" / "branding" / "horus_app_icon.ico"
+            if ico.exists():
+                self.setWindowIcon(QIcon(str(ico)))
+            self.setStyleSheet(QT_DARK_QSS)
+            self.eq_values = list(PRESETS["Balanced"])
+            self.eq_sliders: list[QSlider] = []
+            self.discovered_peers: list[dict[str, Any]] = []
+            self.light_theme = False
+            self.nav_buttons: list[QPushButton] = []
+            self.pages = QStackedWidget()
+            self.status_label = _qt_label("Read-only safe mode • measurements are shown only when observed", "muted")
+            self._build_shell()
+            self._show_workspace(0)
+
+        def _build_shell(self) -> None:
+            root = QWidget()
+            outer = QHBoxLayout(root)
+            outer.setContentsMargins(20, 20, 20, 20)
+            outer.setSpacing(20)
+            outer.addWidget(self._build_sidebar(), 0)
+            main = QVBoxLayout()
+            main.setSpacing(16)
+            main.addWidget(self.pages, 1)
+            footer = _qt_card()
+            footer_layout = QHBoxLayout(footer)
+            footer_layout.setContentsMargins(18, 10, 18, 10)
+            footer_layout.addWidget(self.status_label, 1)
+            self.audio_path_label = _qt_label("Audio path: not inspected", "muted")
+            footer_layout.addWidget(self.audio_path_label)
+            main.addWidget(footer, 0)
+            outer.addLayout(main, 1)
+            self.setCentralWidget(root)
+
+        def _build_sidebar(self) -> QFrame:
+            sidebar = QFrame()
+            sidebar.setObjectName("sidebar")
+            sidebar.setFixedWidth(260)
+            layout = QVBoxLayout(sidebar)
+            layout.setContentsMargins(18, 24, 18, 18)
+            layout.setSpacing(10)
+            brand = QHBoxLayout()
+            icon = QLabel()
+            icon_path = PROJECT_ROOT / "docs" / "branding" / "horus_app_icon_256.png"
+            if icon_path.exists():
+                icon.setPixmap(QPixmap(str(icon_path)).scaled(44, 44, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            brand.addWidget(icon)
+            brand_text = QVBoxLayout()
+            brand_text.addWidget(_qt_label("HORUS Audio", "brand"))
+            brand_text.addWidget(_qt_label("CyberHorus Desktop", "muted"))
+            brand.addLayout(brand_text)
+            layout.addLayout(brand)
+            layout.addSpacing(28)
+            workspaces = [
+                ("Boost & EQ Studio", "↗"),
+                ("Earbuds & Battery Hub", "◉"),
+                ("Noise Control & AI Clarity", "≈"),
+                ("Multipoint Control Center", "⇄"),
+                ("Engineering Lab & Settings", "⚙"),
+            ]
+            for index, (name, glyph) in enumerate(workspaces):
+                button = QPushButton(f"{glyph}   {name}")
+                button.setObjectName("nav")
+                button.setProperty("active", False)
+                button.clicked.connect(lambda _checked=False, i=index: self._show_workspace(i))
+                layout.addWidget(button)
+                self.nav_buttons.append(button)
+            layout.addStretch(1)
+            safe = _qt_card()
+            safe_layout = QVBoxLayout(safe)
+            safe_layout.addWidget(_qt_label("SAFE MODE", "section"))
+            safe_layout.addWidget(_qt_label("Bluetooth and firmware operations are read-only.", "muted"))
+            layout.addWidget(safe)
+            return sidebar
+
+        def _page(self, title: str, subtitle: str) -> tuple[QWidget, QVBoxLayout]:
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            content = QWidget()
+            layout = QVBoxLayout(content)
+            layout.setContentsMargins(4, 4, 8, 4)
+            layout.setSpacing(16)
+            layout.addWidget(_qt_label(title, "title"))
+            layout.addWidget(_qt_label(subtitle, "muted"))
+            scroll.setWidget(content)
+            self.pages.addWidget(scroll)
+            return content, layout
+
+        def _show_workspace(self, index: int) -> None:
+            if self.pages.count() == 0:
+                self._build_pages()
+            self.pages.setCurrentIndex(index)
+            for i, button in enumerate(self.nav_buttons):
+                button.setProperty("active", i == index)
+                button.style().unpolish(button)
+                button.style().polish(button)
+
+        def _build_pages(self) -> None:
+            self._build_boost_page()
+            self._build_earbuds_page()
+            self._build_noise_page()
+            self._build_multipoint_page()
+            self._build_lab_page()
+
+        def _build_boost_page(self) -> None:
+            page, layout = self._page("Boost & EQ Studio", "Tactile gain control, safe headroom, and platform-native preset output")
+            grid = QGridLayout()
+            hero = _qt_card(); hero_l = QVBoxLayout(hero)
+            hero_l.addWidget(_qt_label("HORUS Gain", "section"))
+            self.gain_metric = _qt_label("+0.0 dB", "metric"); hero_l.addWidget(self.gain_metric)
+            self.gain_slider = QSlider(Qt.Orientation.Horizontal); self.gain_slider.setRange(0, 64); self.gain_slider.valueChanged.connect(self._gain_changed)
+            hero_l.addWidget(self.gain_slider)
+            hero_l.addWidget(_qt_label("Requested gain only • no automatic escalation", "muted"))
+            grid.addWidget(hero, 0, 0, 1, 2)
+            meter = _qt_card(); meter_l = QVBoxLayout(meter)
+            meter_l.addWidget(_qt_label("Headroom", "section")); meter_l.addWidget(_qt_label("Limiter ceiling: -1.0 dBTP"))
+            self.headroom_bar = QProgressBar(); self.headroom_bar.setRange(0, 100); self.headroom_bar.setValue(100); self.headroom_bar.setFormat("100% safe headroom")
+            meter_l.addWidget(self.headroom_bar); grid.addWidget(meter, 0, 2)
+            layout.addLayout(grid)
+            eq_card = _qt_card(); eq_l = QVBoxLayout(eq_card); eq_l.addWidget(_qt_label("10-band live EQ", "section"))
+            sliders = QHBoxLayout()
+            for idx, freq in enumerate(BAND_CENTERS_HZ):
+                col = QVBoxLayout(); value = _qt_label(f"{self.eq_values[idx]:+.1f}", "muted"); value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                slider = QSlider(Qt.Orientation.Vertical); slider.setRange(-120, 120); slider.setValue(int(self.eq_values[idx] * 10)); slider.setMinimumHeight(180)
+                slider.valueChanged.connect(lambda val, i=idx, out=value: self._eq_changed(i, val, out))
+                self.eq_sliders.append(slider); col.addWidget(value); col.addWidget(slider); col.addWidget(_qt_label(f"{freq} Hz", "muted")); sliders.addLayout(col)
+            eq_l.addLayout(sliders); layout.addWidget(eq_card)
+            controls = _qt_card(); controls_l = QHBoxLayout(controls)
+            self.bass_check = QCheckBox("Bass Boost"); self.night_check = QCheckBox("Night Mode"); self.autoeq_check = QCheckBox("AutoEQ")
+            controls_l.addWidget(self.bass_check); controls_l.addWidget(self.night_check); controls_l.addWidget(self.autoeq_check)
+            preset = QComboBox(); preset.addItems(PRESETS.keys()); preset.setCurrentText("Balanced"); preset.currentTextChanged.connect(self._qt_apply_preset); controls_l.addWidget(preset)
+            import_btn = QPushButton("Import ParametricEQ.txt"); import_btn.clicked.connect(self._import_autoeq); controls_l.addWidget(import_btn)
+            export_btn = QPushButton("Export / Apply preset"); export_btn.setObjectName("accent"); export_btn.clicked.connect(self._apply_dsp); controls_l.addWidget(export_btn)
+            layout.addWidget(controls)
+            self.dsp_status = _qt_label("Preset not generated yet", "muted"); layout.addWidget(self.dsp_status)
+
+        def _gain_changed(self, value: int) -> None:
+            self.gain_metric.setText(f"+{value:.1f} dB")
+            self.headroom_bar.setValue(max(0, 100 - int(value * 1.25)))
+
+        def _eq_changed(self, index: int, value: int, output: QLabel) -> None:
+            gain = value / 10.0; self.eq_values[index] = gain; output.setText(f"{gain:+.1f}")
+
+        def _qt_apply_preset(self, name: str) -> None:
+            values = PRESETS.get(name, [0.0] * 10)
+            self.eq_values = list(values)
+            for slider, value in zip(self.eq_sliders, values): slider.setValue(int(value * 10))
+
+        def _filters(self) -> list[BiquadFilter]:
+            return [BiquadFilter(freq_hz=float(freq), gain_db=float(gain), q=1.41, filter_type="PK") for freq, gain in zip(BAND_CENTERS_HZ, self.eq_values)]
+
+        def _apply_dsp(self) -> None:
+            try:
+                from buds_lab.audio.dsp_preset_generator import export_easyeffects, export_equalizer_apo
+                filters = self._filters(); _, peak, preamp = compute_safe_preamp(filters)
+                profile = {"name": "HORUS Desktop", "status": "user_selected", "verified_by_measurement": False}
+                apo = export_equalizer_apo(profile, filters, preamp, peak)
+                easyeffects = json.dumps(export_easyeffects(profile, filters, preamp), indent=2)
+                if sys.platform == "win32":
+                    target, _ = QFileDialog.getSaveFileName(self, "Write Equalizer APO config", "horus_equalizer.txt", "Text (*.txt)")
+                    if target: Path(target).write_text(apo, encoding="utf-8")
+                    detail = "Equalizer APO text written to the selected path; activation remains user-controlled."
+                else:
+                    from buds_lab.platforms.linux.easyeffects import install_easyeffects_preset
+                    target, _ = QFileDialog.getSaveFileName(self, "Write EasyEffects JSON", "horus_output.json", "JSON (*.json)")
+                    if target: Path(target).write_text(easyeffects, encoding="utf-8")
+                    detail = "EasyEffects JSON written to the selected path; reload it in EasyEffects to activate."
+                self.dsp_status.setText(f"Generated safely: peak {peak:+.2f} dB, preamp {preamp:+.2f} dB. {detail}")
+            except Exception as exc:
+                self.dsp_status.setText(f"Preset generation failed: {exc}")
+
+        def _import_autoeq(self) -> None:
+            path, _ = QFileDialog.getOpenFileName(self, "Import AutoEQ ParametricEQ.txt", "", "Text (*.txt);;All files (*)")
+            if not path: return
+            try:
+                text = Path(path).read_text(encoding="utf-8", errors="replace")
+                parsed: list[tuple[int, float]] = []
+                import re
+                for match in re.finditer(r"Filter\s+\d+:?\s+ON\s+\w+\s+Fc\s+(\d+(?:\.\d+)?)\s+Hz\s+Gain\s+([+-]?\d+(?:\.\d+)?)", text, re.I):
+                    parsed.append((int(float(match.group(1))), float(match.group(2))))
+                for i, freq in enumerate(BAND_CENTERS_HZ):
+                    nearest = min(parsed, key=lambda pair: abs(pair[0] - freq), default=None)
+                    if nearest and abs(nearest[0] - freq) <= max(20, freq * 0.25): self.eq_sliders[i].setValue(int(nearest[1] * 10))
+                self.dsp_status.setText(f"Imported {len(parsed)} AutoEQ filters (mapped to the 10-band editor).")
+            except Exception as exc: self.dsp_status.setText(f"AutoEQ import failed: {exc}")
+
+        def _build_earbuds_page(self) -> None:
+            page, layout = self._page("Earbuds & Battery Hub", "Live host Bluetooth inspection with honest battery and codec provenance")
+            row = QHBoxLayout(); self.device_status = _qt_label("Not inspected", "section"); row.addWidget(self.device_status, 1)
+            scan = QPushButton("Detect connected headset"); scan.setObjectName("teal"); scan.clicked.connect(self._detect_headset); row.addWidget(scan); layout.addLayout(row)
+            cards = QGridLayout()
+            self.battery_labels: dict[str, QLabel] = {}
+            for col, slot in enumerate(("Full", "Left", "Right", "Case")):
+                card = _qt_card(); cl = QVBoxLayout(card); image = QLabel("Bundled fallback\\n(no cached earbud photo)"); image.setAlignment(Qt.AlignmentFlag.AlignCenter); image.setMinimumSize(150, 130)
+                icon = PROJECT_ROOT / "docs" / "branding" / "horus_app_icon_256.png"
+                if icon.exists(): image.setPixmap(QPixmap(str(icon)).scaled(120, 120, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                cl.addWidget(image); cl.addWidget(_qt_label(slot, "section")); metric = _qt_label("not exposed by this device", "muted"); cl.addWidget(metric); self.battery_labels[slot] = metric; cards.addWidget(card, 0, col)
+            layout.addLayout(cards)
+            info = _qt_card(); il = QVBoxLayout(info); self.codec_label = _qt_label("Codec: not exposed by this host", "section"); il.addWidget(self.codec_label); il.addWidget(_qt_label("Supported display: LDAC / aptX / AAC / SBC / LC3 when the host reports it; unknown is not inferred." , "muted")); layout.addWidget(info)
+            triage = QPushButton("Read-only firmware triage"); triage.clicked.connect(self._triage); layout.addWidget(triage, 0, Qt.AlignmentFlag.AlignLeft)
+
+        def _detect_headset(self) -> None:
+            try:
+                if sys.platform == "win32":
+                    from buds_lab.platforms.windows.multipoint_manager import inspect_windows_host_link
+                    state = inspect_windows_host_link(""); self.device_status.setText(f"Windows headset scan: paired={state.paired}, A2DP={state.active_a2dp}, HFP={state.active_hfp}")
+                else:
+                    from buds_lab.platforms.linux.pipewire_audit import audit_pipewire
+                    status = audit_pipewire(); self.device_status.setText(f"Linux headset scan: codec={status.negotiated_codec or 'not exposed'}, route={status.evidence_source}")
+                    self.codec_label.setText(f"Codec: {status.negotiated_codec or 'not exposed by this host'}")
+            except Exception as exc: self.device_status.setText(f"Detection failed: {exc}")
+
+        def _build_noise_page(self) -> None:
+            page, layout = self._page("Noise Control & AI Clarity", "Host-side clarity tools are distinct from hardware ANC and remain capability-gated")
+            card = _qt_card(); cl = QVBoxLayout(card); cl.addWidget(_qt_label("Mode", "section")); mode = QComboBox(); mode.addItems(["Normal", "Transparency (host mic)", "Virtual Noise Shield / LMS"]); cl.addWidget(mode); cl.addWidget(_qt_label("Broadband ANC over Bluetooth is not claimed; A2DP latency makes that path physically infeasible.", "muted")); layout.addWidget(card)
+            mask_card = _qt_card(); ml = QVBoxLayout(mask_card); ml.addWidget(_qt_label("Adaptive acoustic masking", "section")); mask = QSlider(Qt.Orientation.Horizontal); mask.setRange(0, 100); mask.setValue(0); ml.addWidget(mask); ml.addWidget(_qt_label("Digital-only control; acoustic SPL and loop latency remain unmeasured until a lab capture exists.", "muted")); layout.addWidget(mask_card)
+            toggles = _qt_card(); tl = QHBoxLayout(toggles); rn = QCheckBox("RNNoise / Voice Clarity"); rn.setEnabled(False); rn.setToolTip("Backend not exposed in this desktop build"); tl.addWidget(rn); refresh = QPushButton("Refresh WASAPI / PipeWire latency"); refresh.clicked.connect(self._refresh_latency); tl.addWidget(refresh); self.latency_label = _qt_label("Latency: UNMEASURED", "section"); tl.addWidget(self.latency_label); layout.addWidget(toggles)
+
+        def _refresh_latency(self) -> None:
+            if sys.platform == "linux":
+                try:
+                    status = __import__("buds_lab.platforms.linux.pipewire_audit", fromlist=["audit_pipewire"]).audit_pipewire(); self.latency_label.setText("Latency: UNMEASURED (PipeWire route detected; no loopback measurement)")
+                except Exception as exc: self.latency_label.setText(f"Latency check failed: {exc}")
+            else: self.latency_label.setText("Latency: UNMEASURED (WASAPI loopback capture required)")
+
+        def _build_multipoint_page(self) -> None:
+            page, layout = self._page("Multipoint Control Center", "LAN discovery uses the HORUS beacon shape; handoff remains explicit and reversible")
+            row = QHBoxLayout(); discover = QPushButton("Discover HORUS phone"); discover.setObjectName("teal"); discover.clicked.connect(self._discover_peers); row.addWidget(discover); handoff = QPushButton("Audio Handoff"); handoff.setObjectName("accent"); handoff.clicked.connect(self._handoff); row.addWidget(handoff); layout.addLayout(row)
+            self.peer_list = QListWidget(); layout.addWidget(self.peer_list)
+            self.multipoint_status = _qt_label("No peer discovery has run.", "muted"); layout.addWidget(self.multipoint_status)
+
+        def _discover_peers(self) -> None:
+            self.peer_list.clear(); self.discovered_peers.clear()
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                    sock.settimeout(0.35)
+                    beacon = json.dumps({"type": "HORUS_DISCOVER", "platform": "desktop"}).encode("utf-8")
+                    sock.sendto(beacon, ("<broadcast>", 47821))
+                    while True:
+                        try:
+                            raw, address = sock.recvfrom(8192)
+                        except socket.timeout:
+                            break
+                        try:
+                            data = json.loads(raw.decode("utf-8"))
+                        except (UnicodeDecodeError, json.JSONDecodeError):
+                            continue
+                        if data.get("type") != "HORUS_BEACON":
+                            continue
+                        peer = {"host": address[0], "peerId": str(data.get("peerId", "unknown")), "hostName": str(data.get("hostName", address[0])), "tcpPort": int(data.get("tcpPort", 47822)), "headset": str(data.get("headset", "not exposed")), "audioActive": bool(data.get("audioActive", False))}
+                        self.discovered_peers.append(peer)
+                        self.peer_list.addItem(f"{peer['hostName']}  •  {peer['host']}:{peer['tcpPort']}  •  {peer['headset']}")
+                self.multipoint_status.setText(f"Discovery complete: {len(self.discovered_peers)} HORUS_BEACON peer(s) observed.")
+            except OSError as exc:
+                self.multipoint_status.setText(f"LAN discovery unavailable: {exc}")
+
+        def _handoff(self) -> None:
+            row = self.peer_list.currentRow()
+            if row < 0 or row >= len(self.discovered_peers):
+                self.multipoint_status.setText("Select an observed HORUS phone peer first; no handoff sent.")
+                return
+            peer = self.discovered_peers[row]
+            request = {"type": "HANDOFF_REQUEST", "fromPeerId": "horus-desktop", "fromHost": socket.gethostname(), "targetHeadset": peer["headset"]}
+            try:
+                with socket.create_connection((peer["host"], peer["tcpPort"]), timeout=3.0) as conn:
+                    conn.sendall((json.dumps(request) + "\\n").encode("utf-8"))
+                    reply = conn.makefile("r", encoding="utf-8").readline().strip()
+                self.multipoint_status.setText(f"Handoff response: {reply or 'empty response'}")
+            except OSError as exc:
+                self.multipoint_status.setText(f"Handoff failed: {exc}")
+
+        def _build_lab_page(self) -> None:
+            page, layout = self._page("Engineering Lab & Settings", "Safe diagnostics, language/theme controls, and platform health")
+            row = QHBoxLayout(); language = QComboBox(); language.addItems(["English", "العربية"]); language.currentTextChanged.connect(lambda value: self.status_label.setText(f"Language preference: {value}")); row.addWidget(language); theme = QPushButton("Toggle dark/light theme"); theme.clicked.connect(self._toggle_theme); row.addWidget(theme); health = QPushButton("Run APO / EasyEffects health check"); health.clicked.connect(self._health_check); row.addWidget(health); layout.addLayout(row)
+            self.lab_output = QListWidget(); layout.addWidget(self.lab_output)
+            triage = QPushButton("Read-only firmware triage"); triage.clicked.connect(self._triage); layout.addWidget(triage, 0, Qt.AlignmentFlag.AlignLeft)
+
+        def _toggle_theme(self) -> None:
+            self.light_theme = not self.light_theme
+            self.setStyleSheet(QT_LIGHT_QSS if self.light_theme else QT_DARK_QSS)
+            self.status_label.setText("Light theme active." if self.light_theme else "Dark theme active.")
+
+        def _health_check(self) -> None:
+            if sys.platform == "win32":
+                self.lab_output.addItem("Equalizer APO: inspection requires a user-selected config path; no system write performed.")
+            else:
+                self.lab_output.addItem(f"EasyEffects installer: {'available' if shutil.which('easyeffects') else 'not exposed'}; no preset applied.")
+
+        def _triage(self) -> None:
+            path, _ = QFileDialog.getOpenFileName(self, "Select firmware binary for read-only triage", "", "All files (*)")
+            if not path: return
+            try:
+                report = triage_firmware_file(path); text = json.dumps(report.__dict__, indent=2, default=str)
+                if hasattr(self, "lab_output"): self.lab_output.addItem(text)
+                QMessageBox.information(self, "HORUS firmware triage", "Read-only triage completed; see Engineering Lab output.")
+            except Exception as exc: QMessageBox.warning(self, "HORUS firmware triage", str(exc))
+
+
+def qt_available() -> bool:
+    """Return whether the optional PySide6 runtime is importable."""
+    return PYSIDE6_AVAILABLE
+
+
 def launch() -> None:
+    if PYSIDE6_AVAILABLE:
+        app = QApplication.instance() or QApplication(sys.argv)
+        window = HorusQtApp()
+        window.show()
+        if "--smoke-test" in sys.argv:
+            QTimer.singleShot(0, app.quit)
+        app.exec()
+        return
     root = tk.Tk()
     HorusDesktopApp(root)
     root.mainloop()
