@@ -468,6 +468,94 @@ object HorusSessionAttachCoordinator {
 }
 
 /**
+ * Thread-safe, idempotent lifecycle guard for [HorusSessionBrain]'s dynamic broadcast receivers
+ * and [AudioManager] device/playback callbacks (H3).
+ *
+ * Guarantees:
+ * - Concurrent or repeated [ensureRegistered] calls (across service restarts, activity recreations,
+ *   or route changes) register each callback at most once (zero duplicate registrations).
+ * - [unregisterAll] unregisters only currently-registered callbacks and is idempotent.
+ * - [release] permanently seals the guard so post-release [ensureRegistered] calls are ignored
+ *   and late callback deliveries can detect `!isActive`.
+ */
+internal class SessionCallbackRegistrar(
+    private val registerEffectReceiver: () -> Unit,
+    private val unregisterEffectReceiver: () -> Unit,
+    private val registerNoisyReceiver: () -> Unit,
+    private val unregisterNoisyReceiver: () -> Unit,
+    private val registerDeviceCallback: () -> Unit,
+    private val unregisterDeviceCallback: () -> Unit,
+    private val registerPlaybackCallback: () -> Unit,
+    private val unregisterPlaybackCallback: () -> Unit,
+) {
+    private val lock = Any()
+
+    private var effectRegistered = false
+    private var noisyRegistered = false
+    private var deviceCallbackRegistered = false
+    private var playbackCallbackRegistered = false
+
+    @Volatile
+    var isReleased: Boolean = false
+        private set
+
+    val isPlaybackCallbackRegistered: Boolean
+        get() = synchronized(lock) { playbackCallbackRegistered }
+
+    val isActive: Boolean
+        get() = synchronized(lock) { !isReleased && playbackCallbackRegistered }
+
+    fun ensureRegistered(): Boolean = synchronized(lock) {
+        if (isReleased) return false
+        if (!effectRegistered) {
+            if (runCatching { registerEffectReceiver() }.isSuccess) {
+                effectRegistered = true
+            }
+        }
+        if (!noisyRegistered) {
+            if (runCatching { registerNoisyReceiver() }.isSuccess) {
+                noisyRegistered = true
+            }
+        }
+        if (!deviceCallbackRegistered) {
+            if (runCatching { registerDeviceCallback() }.isSuccess) {
+                deviceCallbackRegistered = true
+            }
+        }
+        if (!playbackCallbackRegistered) {
+            if (runCatching { registerPlaybackCallback() }.isSuccess) {
+                playbackCallbackRegistered = true
+            }
+        }
+        true
+    }
+
+    fun unregisterAll() = synchronized(lock) {
+        if (effectRegistered) {
+            runCatching { unregisterEffectReceiver() }
+            effectRegistered = false
+        }
+        if (noisyRegistered) {
+            runCatching { unregisterNoisyReceiver() }
+            noisyRegistered = false
+        }
+        if (deviceCallbackRegistered) {
+            runCatching { unregisterDeviceCallback() }
+            deviceCallbackRegistered = false
+        }
+        if (playbackCallbackRegistered) {
+            runCatching { unregisterPlaybackCallback() }
+            playbackCallbackRegistered = false
+        }
+    }
+
+    fun release() = synchronized(lock) {
+        isReleased = true
+        unregisterAll()
+    }
+}
+
+/**
  * Session Brain (Unified External-App Boost Coordinator):
  * - Tier 1: HORUS Music & Video via SoftwarePcmProcessor + HorusMedia3AudioProcessor (-1.0 dBTP).
  * - Tier 2: Dynamically listens to ACTION_OPEN/CLOSE_AUDIO_EFFECT_CONTROL_SESSION, validates against
@@ -508,10 +596,6 @@ class HorusSessionBrain(
     private val probeRecordsByKey = linkedMapOf<String, DeviceTruthProbeRecord>()
     private val attachedEnhancers = mutableMapOf<Int, LoudnessEnhancer>()
     private val attachedDynamics = mutableMapOf<Int, DynamicsProcessing>()
-    private var receiverRegistered = false
-    private var noisyReceiverRegistered = false
-    private var audioDeviceCallbackRegistered = false
-    private var playbackCallbackRegistered = false
     private var lastKnownRouteLabel: String = detectActiveOutputRouteLabel()
     private var lastObservedSampleRateHz: Int = 0
     @Volatile private var calibrationConsentCache: String = "UNSET"
@@ -519,8 +603,9 @@ class HorusSessionBrain(
     @Volatile private var savedMusicVolumeBeforeMute: Int? = null
     private var calibrationJob: Job? = null
 
-    private val effectReceiver = object : BroadcastReceiver() {
+    private val effectReceiver: BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (callbackRegistrar.isReleased) return
             val action = intent?.action ?: return
             val pkg = intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME)
             val sessionId = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, AudioEffect.ERROR)
@@ -531,16 +616,18 @@ class HorusSessionBrain(
         }
     }
 
-    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+    private val becomingNoisyReceiver: BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (callbackRegistrar.isReleased) return
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
                 handleRouteChangeSafety(isHeadsetDisconnect = true, trigger = "ACTION_AUDIO_BECOMING_NOISY")
             }
         }
     }
 
-    private val audioDeviceCallback = object : AudioDeviceCallback() {
+    private val audioDeviceCallback: AudioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            if (callbackRegistrar.isReleased) return
             val removedExternal = removedDevices?.any { isExternalOutputType(it.type) } == true
             if (removedExternal) {
                 handleRouteChangeSafety(isHeadsetDisconnect = true, trigger = "AudioDeviceRemoved")
@@ -548,6 +635,7 @@ class HorusSessionBrain(
         }
 
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            if (callbackRegistrar.isReleased) return
             val addedExternal = addedDevices?.any { isExternalOutputType(it.type) } == true
             if (addedExternal) {
                 handleRouteChangeSafety(isHeadsetDisconnect = false, trigger = "AudioDeviceAdded")
@@ -555,8 +643,9 @@ class HorusSessionBrain(
         }
     }
 
-    private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
+    private val playbackCallback: AudioManager.AudioPlaybackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+            if (callbackRegistrar.isReleased) return
             val list = configs.orEmpty()
             val mediaConfigs = list.filter { cfg ->
                 val usage = cfg.audioAttributes.usage
@@ -597,6 +686,36 @@ class HorusSessionBrain(
             }
         }
     }
+
+    private val callbackRegistrar: SessionCallbackRegistrar = SessionCallbackRegistrar(
+        registerEffectReceiver = {
+            val filter = IntentFilter().apply {
+                addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION)
+                addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(effectReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                context.registerReceiver(effectReceiver, filter)
+            }
+        },
+        unregisterEffectReceiver = { context.unregisterReceiver(effectReceiver) },
+        registerNoisyReceiver = {
+            val noisyFilter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(becomingNoisyReceiver, noisyFilter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                context.registerReceiver(becomingNoisyReceiver, noisyFilter)
+            }
+        },
+        unregisterNoisyReceiver = { context.unregisterReceiver(becomingNoisyReceiver) },
+        registerDeviceCallback = { audioManager.registerAudioDeviceCallback(audioDeviceCallback, null) },
+        unregisterDeviceCallback = { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) },
+        registerPlaybackCallback = { audioManager.registerAudioPlaybackCallback(playbackCallback, null) },
+        unregisterPlaybackCallback = { audioManager.unregisterAudioPlaybackCallback(playbackCallback) },
+    )
 
     init {
         ensureReceiversRegistered()
@@ -662,55 +781,21 @@ class HorusSessionBrain(
     }
 
     /**
-     * Task 7: Idempotent receiver registration callable on service startup and after OEM
-     * `START_STICKY` process recreation so effect broadcasts and route-safety callbacks
-     * are never silently lost.
+     * Task 7 & H3: Thread-safe, idempotent receiver & callback registration callable on service
+     * startup, activity recreation, route changes, and OEM `START_STICKY` process recreation so
+     * registrations are neither lost nor duplicated.
      */
     fun ensureReceiversRegistered() {
-        if (!receiverRegistered) {
-            val filter = IntentFilter().apply {
-                addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION)
-                addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
-            }
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    context.registerReceiver(effectReceiver, filter, Context.RECEIVER_EXPORTED)
-                } else {
-                    @Suppress("UnspecifiedRegisterReceiverFlag")
-                    context.registerReceiver(effectReceiver, filter)
-                }
-                receiverRegistered = true
-            }
-        }
-        if (!noisyReceiverRegistered) {
-            val noisyFilter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    context.registerReceiver(becomingNoisyReceiver, noisyFilter, Context.RECEIVER_NOT_EXPORTED)
-                } else {
-                    @Suppress("UnspecifiedRegisterReceiverFlag")
-                    context.registerReceiver(becomingNoisyReceiver, noisyFilter)
-                }
-                noisyReceiverRegistered = true
-            }
-        }
-        if (!audioDeviceCallbackRegistered) {
-            runCatching {
-                audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
-                audioDeviceCallbackRegistered = true
-            }
-        }
-        if (!playbackCallbackRegistered) {
-            runCatching {
-                audioManager.registerAudioPlaybackCallback(playbackCallback, null)
-                playbackCallbackRegistered = true
-            }
-        }
+        if (!callbackRegistrar.ensureRegistered()) return
         _state.update {
             it.copy(
                 activePlaybackCount = runCatching { audioManager.activePlaybackConfigurations.size }.getOrDefault(0),
             )
         }
+    }
+
+    internal fun unregisterReceivers() {
+        callbackRegistrar.unregisterAll()
     }
 
     fun setHorusOwnPlaybackActive(active: Boolean) {
@@ -1448,23 +1533,8 @@ class HorusSessionBrain(
     }
 
     fun release() {
+        callbackRegistrar.release()
         scope.cancel()
-        if (receiverRegistered) {
-            runCatching { context.unregisterReceiver(effectReceiver) }
-            receiverRegistered = false
-        }
-        if (noisyReceiverRegistered) {
-            runCatching { context.unregisterReceiver(becomingNoisyReceiver) }
-            noisyReceiverRegistered = false
-        }
-        if (audioDeviceCallbackRegistered) {
-            runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
-            audioDeviceCallbackRegistered = false
-        }
-        if (playbackCallbackRegistered) {
-            runCatching { audioManager.unregisterAudioPlaybackCallback(playbackCallback) }
-            playbackCallbackRegistered = false
-        }
         playbackCaptureController.stop("SessionBrain released")
         attachedEnhancers.keys.toList().forEach { releaseSessionEffects(it) }
     }
