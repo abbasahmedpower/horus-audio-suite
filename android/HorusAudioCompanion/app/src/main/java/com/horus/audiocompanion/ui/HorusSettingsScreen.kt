@@ -35,6 +35,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +56,8 @@ import com.horus.audiocompanion.audio.guards.GuardId
 import com.horus.audiocompanion.data.HorusSettingsBackupCodec
 import com.horus.audiocompanion.data.HorusSettingsSnapshot
 import com.horus.audiocompanion.data.HorusUpdateChecker
+import com.horus.audiocompanion.earbuds.SupportBundleRecorder
+import com.horus.audiocompanion.earbuds.TroubleshooterEngine
 import com.horus.audiocompanion.data.LocalAudioLibraryFilter
 import com.horus.audiocompanion.data.LocalAudioLibraryRepository
 import com.horus.audiocompanion.ui.components.HorusSwitch
@@ -93,6 +97,17 @@ fun HorusSettingsScreen(
     var feedbackNotice by remember { mutableStateOf<String?>(null) }
     var liveUpdateStatus by remember(updateStatusText) { mutableStateOf(updateStatusText) }
     var latestReleaseUrl by remember { mutableStateOf<String?>(null) }
+    var troubleshooting by remember { mutableStateOf<List<TroubleshooterEngine.Check>>(emptyList()) }
+    var supportBundleBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var supportBundleStatus by remember { mutableStateOf<String?>(null) }
+    val supportBundleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val bytes = supportBundleBytes
+        if (uri != null && bytes != null) {
+            runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+                .onSuccess { supportBundleStatus = context.getString(R.string.support_bundle_saved) }
+                .onFailure { supportBundleStatus = context.getString(R.string.support_bundle_failed) }
+        }
+    }
 
     if (showAboutScreen) {
         Scaffold(
@@ -298,6 +313,50 @@ fun HorusSettingsScreen(
                         ) { Text("Import JSON") }
                     }
                     backupStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.troubleshooter_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { troubleshooting = TroubleshooterEngine(context).inspect() }, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.troubleshooter_run))
+                        }
+                        Button(onClick = {
+                            scope.launch {
+                                supportBundleStatus = context.getString(R.string.support_bundle_capturing)
+                                val recorder = SupportBundleRecorder()
+                                supportBundleBytes = recorder.capture(
+                                    input = {
+                                        val checks = TroubleshooterEngine(context).inspect()
+                                        SupportBundleRecorder.CaptureInput(
+                                            macAddress = selectedDeviceAddress,
+                                            activeRoute = checks.firstOrNull { it.id == TroubleshooterEngine.CheckId.AUDIO_ROUTE }?.value,
+                                        )
+                                    },
+                                )
+                                supportBundleLauncher.launch("horus_support_bundle.zip")
+                                supportBundleStatus = context.getString(R.string.support_bundle_ready)
+                            }
+                        }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.support_bundle_record)) }
+                    }
+                    troubleshooting.forEach { check ->
+                        val title = when (check.id) {
+                            TroubleshooterEngine.CheckId.BLUETOOTH_PERMISSIONS -> R.string.troubleshooter_check_bluetooth
+                            TroubleshooterEngine.CheckId.BATTERY_EXEMPTION -> R.string.troubleshooter_check_battery
+                            TroubleshooterEngine.CheckId.AUDIO_ROUTE -> R.string.troubleshooter_check_route
+                            TroubleshooterEngine.CheckId.MIC_EXCLUSIVITY -> R.string.troubleshooter_check_mic
+                            TroubleshooterEngine.CheckId.BOOST_CALIBRATION -> R.string.troubleshooter_check_calibration
+                            TroubleshooterEngine.CheckId.BLUETOOTH_CODEC -> R.string.troubleshooter_check_codec
+                        }
+                        Text(
+                            text = "${stringResource(title)}: ${stringResource(if (check.passed) R.string.troubleshooter_ok else R.string.troubleshooter_action_needed)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (check.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    supportBundleStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
             }
 

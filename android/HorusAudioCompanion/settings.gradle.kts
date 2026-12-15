@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "HorusAudioCompanion"
 include(":app")
+include(":earbuds-core")

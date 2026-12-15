@@ -1,0 +1,27 @@
+HORUS Strangler Fig Phase 1 verification
+Date: 2026-12-15
+
+Command:
+.\gradlew.bat :earbuds-core:test :app:testDebugUnitTest :app:assembleDebug --no-daemon --console=plain
+
+Result: BUILD SUCCESSFUL
+
+Relevant Gradle tail:
+> Task :earbuds-core:test UP-TO-DATE
+> Task :app:testDebugUnitTest
+> Task :app:assembleDebug
+BUILD SUCCESSFUL in 2m 7s
+54 actionable tasks: 12 executed, 42 up-to-date
+
+JUnit XML totals:
+- :earbuds-core:test: 4 tests, 0 failures, 0 errors, 0 skipped
+- :app:testDebugUnitTest: 204 tests, 0 failures, 0 errors, 0 skipped
+
+Characterization class:
+- EarbudsPhase1CharacterizationTest: 4 tests
+
+Scope confirmation:
+- No Boost, Video, Music, or IPTV source files staged for this work package.
+- No third-party or GPL code copied.
+- Support bundle masks MAC addresses and preserves raw BLE advertisement bytes as hex.
+- earbuds_v2 defaults to false.
