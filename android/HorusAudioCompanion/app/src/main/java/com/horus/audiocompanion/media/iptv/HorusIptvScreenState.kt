@@ -4,9 +4,14 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicLong
 
 internal enum class IptvSourceMode { M3U, XTREAM }
 
@@ -33,6 +38,103 @@ internal data class IptvScreenUiState(
     val errorMessage: String? = null,
     val statusDetail: String? = null,
 )
+
+/**
+ * Atomic, generation-guarded state holder for [HorusIptvScreen] (H4).
+ * Uses lock-free CAS (`MutableStateFlow.update`) so background parser progress ticks
+ * never cause read-modify-write lost updates against concurrent Main-thread UI edits,
+ * and stale ticks from cancelled or superseded loads are discarded deterministically.
+ */
+internal class IptvUiStateStore(
+    initial: IptvScreenUiState = IptvScreenUiState(),
+) {
+    private val _state = MutableStateFlow(initial)
+    val state: StateFlow<IptvScreenUiState> = _state.asStateFlow()
+    private val activeLoadGen = AtomicLong(0L)
+
+    val current: IptvScreenUiState
+        get() = _state.value
+
+    fun update(transform: (IptvScreenUiState) -> IptvScreenUiState) {
+        _state.update(transform)
+    }
+
+    fun beginM3uLoad(): Long {
+        val gen = activeLoadGen.incrementAndGet()
+        _state.update { it.copy(isLoading = true, parsedCount = 0, errorMessage = null) }
+        return gen
+    }
+
+    fun beginXtreamSync(): Long {
+        val gen = activeLoadGen.incrementAndGet()
+        _state.update { it.copy(isLoading = true, errorMessage = null) }
+        return gen
+    }
+
+    fun cancelLoad() {
+        activeLoadGen.incrementAndGet()
+        _state.update { it.copy(isLoading = false) }
+    }
+
+    fun reportParsedCount(generation: Long, count: Int) {
+        if (generation != activeLoadGen.get()) return
+        _state.update { cur ->
+            if (!cur.isLoading || generation != activeLoadGen.get()) {
+                cur
+            } else {
+                cur.copy(parsedCount = maxOf(cur.parsedCount, count))
+            }
+        }
+    }
+
+    fun isCurrentGeneration(generation: Long): Boolean = generation == activeLoadGen.get()
+
+    fun completeM3uLoad(generation: Long, channelCount: Int): Boolean {
+        if (generation != activeLoadGen.get()) return false
+        _state.update { cur ->
+            if (generation != activeLoadGen.get()) {
+                cur
+            } else {
+                cur.copy(isLoading = false, selectedCategory = "All", statusDetail = "$channelCount")
+            }
+        }
+        return true
+    }
+
+    fun completeXtreamSync(
+        generation: Long,
+        categories: List<XtreamCategory>,
+        streams: List<XtreamStreamItem>,
+    ): Boolean {
+        if (generation != activeLoadGen.get()) return false
+        _state.update { cur ->
+            if (generation != activeLoadGen.get()) {
+                cur
+            } else {
+                cur.copy(
+                    isLoading = false,
+                    xtreamCategories = categories,
+                    xtreamItems = streams,
+                    selectedXtreamCatId = null,
+                    statusDetail = "${streams.size} / ${categories.size}",
+                )
+            }
+        }
+        return true
+    }
+
+    fun failLoad(generation: Long, redactedError: String): Boolean {
+        if (generation != activeLoadGen.get()) return false
+        _state.update { cur ->
+            if (generation != activeLoadGen.get()) {
+                cur
+            } else {
+                cur.copy(isLoading = false, errorMessage = redactedError)
+            }
+        }
+        return true
+    }
+}
 
 internal object IptvNetworkHelper {
     fun isOnline(context: Context): Boolean = runCatching {
