@@ -3,10 +3,13 @@ package com.horus.audiocompanion.media.video
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.os.BatteryManager
 import android.os.Build
 import android.util.Rational
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,11 +20,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -43,59 +51,6 @@ import com.horus.audiocompanion.media.iptv.IptvStreamConnectionState
 import com.horus.audiocompanion.ui.theme.DarkColors
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 import com.horus.audiocompanion.ui.theme.OverlayColors
-
-@Composable
-internal fun VideoEmptyLaunchView(
-    supportedDecoders: List<String>,
-    onPickVideo: () -> Unit,
-    onOpenIptvDrawer: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.padding(HorusDesignTokens.Space2xl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceMd),
-    ) {
-        Text(
-            text = stringResource(R.string.app_title),
-            color = DarkColors.OnBackground,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            text = stringResource(R.string.boost_hero_subtitle),
-            color = DarkColors.Primary,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        if (supportedDecoders.isNotEmpty()) {
-            Text(
-                text = supportedDecoders.take(4).joinToString(),
-                color = DarkColors.OnSurfaceVariant,
-                style = MaterialTheme.typography.labelSmall,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceMd)) {
-            Button(
-                onClick = onPickVideo,
-                shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
-                modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
-            ) {
-                Icon(Icons.Rounded.VideoFile, contentDescription = null)
-                Spacer(Modifier.width(HorusDesignTokens.SpaceSm))
-                Text(stringResource(R.string.video_open_file))
-            }
-            OutlinedButton(
-                onClick = onOpenIptvDrawer,
-                shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
-                modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
-            ) {
-                Icon(painter = painterResource(R.drawable.ic_player_iptv_list), contentDescription = null, tint = DarkColors.Primary)
-                Spacer(Modifier.width(HorusDesignTokens.SpaceXs))
-                Text(stringResource(R.string.iptv_title), color = DarkColors.OnBackground)
-            }
-        }
-    }
-}
 
 @Composable
 internal fun VideoUnlockPill(
@@ -138,88 +93,133 @@ internal fun VideoTopControlBar(
     onOpenSubtitles: () -> Unit,
     onOpenSpeed: () -> Unit,
     onLockControls: () -> Unit,
+    isLandscapeLocked: Boolean = false,
+    onToggleRotate: () -> Unit = {},
+    showQuickActions: Boolean = false,
+    onToggleQuickActions: () -> Unit = {},
+    loopEnabled: Boolean = false,
+    onToggleLoop: () -> Unit = {},
+    abRepeatActive: Boolean = false,
+    onToggleAbRepeat: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    val batteryPct = remember(context) {
+        runCatching {
+            (context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager)
+                ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                ?.takeIf { it in 0..100 }
+        }.getOrNull()
+    }
+    val clockStr = remember {
+        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+    }
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .background(OverlayColors.ScrimDark)
-            .padding(horizontal = HorusDesignTokens.SpaceXs, vertical = HorusDesignTokens.SpaceXs),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .background(OverlayColors.ScrimDark),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.defaultMinSize(HorusDesignTokens.MinTouchTarget, HorusDesignTokens.MinTouchTarget),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = DarkColors.OnBackground)
-            }
-            Column {
-                Text(title, color = DarkColors.OnBackground, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                if (!iptvStatus.isNullOrBlank()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = HorusDesignTokens.SpaceXs, vertical = HorusDesignTokens.SpaceXs),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.defaultMinSize(HorusDesignTokens.MinTouchTarget, HorusDesignTokens.MinTouchTarget),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = DarkColors.OnBackground)
+                }
+                Column {
+                    Text(title, color = DarkColors.OnBackground, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    val metaText = listOfNotNull(
+                        batteryPct?.let { "$it%" },
+                        clockStr,
+                        iptvStatus?.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ")
                     Text(
-                        text = iptvStatus,
-                        color = if (iptvPlaying) DarkColors.Secondary else DarkColors.Primary,
+                        text = metaText,
+                        color = if (iptvPlaying) DarkColors.Secondary else DarkColors.OnSurfaceVariant,
                         style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
                     )
                 }
             }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onCycleDecoder) {
-                Text(decoderPref.name, color = DarkColors.Primary, style = MaterialTheme.typography.labelMedium)
-            }
-            IconButton(onClick = onToggleIptvDrawer) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_player_iptv_list),
-                    contentDescription = stringResource(R.string.video_iptv_drawer_cd),
-                    tint = if (showIptvDrawer) DarkColors.Primary else DarkColors.OnBackground,
-                )
-            }
-            IconButton(onClick = onToggleAudioDrawer) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_player_horus_boost),
-                    contentDescription = stringResource(R.string.video_boost_drawer_cd),
-                    tint = if (showAudioDrawer || boostHighlighted) DarkColors.Primary else DarkColors.OnBackground,
-                )
-            }
-            IconButton(onClick = onOpenAudioTracks) {
-                Icon(painter = painterResource(R.drawable.ic_player_audio_track), contentDescription = stringResource(R.string.video_audio_track_cd), tint = DarkColors.OnBackground)
-            }
-            IconButton(onClick = onOpenSubtitles) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_player_subtitles),
-                    contentDescription = stringResource(R.string.video_subtitles_cd),
-                    tint = if (subtitlesHighlighted) DarkColors.Secondary else DarkColors.OnBackground,
-                )
-            }
-            IconButton(onClick = onOpenSpeed) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_player_speed),
-                    contentDescription = stringResource(R.string.video_speed_cd),
-                    tint = if (speedHighlighted) DarkColors.Primary else DarkColors.OnBackground,
-                )
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
-            ) {
-                IconButton(
-                    onClick = {
-                        val act = context as? Activity ?: return@IconButton
-                        runCatching {
-                            act.enterPictureInPictureMode(
-                                PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build(),
-                            )
-                        }
-                    },
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onCycleDecoder) {
+                    Text(decoderPref.name, color = DarkColors.Primary, style = MaterialTheme.typography.labelMedium)
+                }
+                IconButton(onClick = onToggleRotate) {
+                    Icon(
+                        Icons.Rounded.ScreenRotation,
+                        contentDescription = stringResource(R.string.video_rotate_cd),
+                        tint = if (isLandscapeLocked) DarkColors.Primary else DarkColors.OnBackground,
+                    )
+                }
+                IconButton(onClick = onToggleIptvDrawer) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_player_iptv_list),
+                        contentDescription = stringResource(R.string.video_iptv_drawer_cd),
+                        tint = if (showIptvDrawer) DarkColors.Primary else DarkColors.OnBackground,
+                    )
+                }
+                IconButton(onClick = onToggleAudioDrawer) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_player_horus_boost),
+                        contentDescription = stringResource(R.string.video_boost_drawer_cd),
+                        tint = if (showAudioDrawer || boostHighlighted) DarkColors.Primary else DarkColors.OnBackground,
+                    )
+                }
+                IconButton(onClick = onOpenAudioTracks) {
+                    Icon(painter = painterResource(R.drawable.ic_player_audio_track), contentDescription = stringResource(R.string.video_audio_track_cd), tint = DarkColors.OnBackground)
+                }
+                IconButton(onClick = onOpenSubtitles) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_player_subtitles),
+                        contentDescription = stringResource(R.string.video_subtitles_cd),
+                        tint = if (subtitlesHighlighted) DarkColors.Secondary else DarkColors.OnBackground,
+                    )
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
                 ) {
-                    Icon(painter = painterResource(R.drawable.ic_player_pip), contentDescription = "PiP", tint = DarkColors.OnBackground)
+                    IconButton(
+                        onClick = {
+                            val act = context as? Activity ?: return@IconButton
+                            runCatching {
+                                act.enterPictureInPictureMode(
+                                    PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build(),
+                                )
+                            }
+                        },
+                    ) {
+                        Icon(painter = painterResource(R.drawable.ic_player_pip), contentDescription = "PiP", tint = DarkColors.OnBackground)
+                    }
+                }
+                IconButton(onClick = onToggleQuickActions) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.video_quick_actions_cd), tint = if (showQuickActions) DarkColors.Primary else DarkColors.OnBackground)
+                }
+                IconButton(onClick = onLockControls) {
+                    Icon(painter = painterResource(R.drawable.ic_player_lock), contentDescription = stringResource(R.string.video_lock_cd), tint = DarkColors.OnBackground)
                 }
             }
-            IconButton(onClick = onLockControls) {
-                Icon(painter = painterResource(R.drawable.ic_player_lock), contentDescription = stringResource(R.string.video_lock_cd), tint = DarkColors.OnBackground)
+        }
+        if (showQuickActions) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = HorusDesignTokens.SpaceMd, vertical = HorusDesignTokens.SpaceXs),
+                horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
+            ) {
+                FilterChip(selected = loopEnabled, onClick = onToggleLoop, label = { Text(stringResource(R.string.video_loop_label)) })
+                FilterChip(selected = isLandscapeLocked, onClick = onToggleRotate, label = { Text(stringResource(R.string.video_rotate_cd)) })
+                FilterChip(selected = showAudioDrawer || boostHighlighted, onClick = onToggleAudioDrawer, label = { Text("EQ") })
+                FilterChip(selected = speedHighlighted, onClick = onOpenSpeed, label = { Text(stringResource(R.string.video_speed_cd)) })
+                FilterChip(selected = abRepeatActive, onClick = onToggleAbRepeat, label = { Text(stringResource(R.string.video_ab_repeat_label)) })
             }
         }
     }

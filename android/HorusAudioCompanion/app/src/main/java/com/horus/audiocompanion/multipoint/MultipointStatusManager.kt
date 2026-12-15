@@ -51,6 +51,11 @@ data class MultipointUiState(
     val resumeAfterCall: Boolean = true,
     val notificationsEnabled: Boolean = true,
     val selectedProfile: ConnectionProfileType = ConnectionProfileType.ANDROID_WINDOWS,
+    val lanListening: Boolean = false,
+    val lanUdpPort: Int = HorusLanProtocol.DEFAULT_UDP_PORT,
+    val lanTcpPort: Int = HorusLanProtocol.DEFAULT_TCP_PORT,
+    val discoveredPeers: List<LanPeerInfo> = emptyList(),
+    val lanStatusMessage: String? = null,
 )
 
 /**
@@ -91,6 +96,35 @@ class MultipointStatusManager(
 
     fun setNotificationsEnabled(enabled: Boolean) {
         _state.update { it.copy(notificationsEnabled = enabled) }
+    }
+
+    fun updateLanDiscoveryState(listening: Boolean, udpPort: Int, tcpPort: Int, message: String? = null) {
+        _state.update {
+            it.copy(
+                lanListening = listening,
+                lanUdpPort = udpPort,
+                lanTcpPort = tcpPort,
+                lanStatusMessage = message ?: it.lanStatusMessage,
+            )
+        }
+    }
+
+    fun updateDiscoveredPeers(peers: List<LanPeerInfo>) {
+        _state.update {
+            it.copy(
+                discoveredPeers = peers,
+                nativeMultipointStatus = if (peers.isNotEmpty()) CapabilityStatus.PARTIALLY_SUPPORTED else it.nativeMultipointStatus,
+            )
+        }
+    }
+
+    fun setLanStatusMessage(message: String) {
+        _state.update {
+            it.copy(
+                lanStatusMessage = message,
+                lastTransition = message,
+            )
+        }
     }
 
     fun updateObservedLink(

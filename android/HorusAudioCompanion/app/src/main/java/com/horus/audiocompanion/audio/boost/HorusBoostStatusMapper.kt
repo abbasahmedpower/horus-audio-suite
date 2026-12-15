@@ -1,5 +1,6 @@
 package com.horus.audiocompanion.audio.boost
 
+import com.horus.audiocompanion.audio.SessionBrainUiState
 import java.util.Locale
 
 enum class BoostPrimaryPath {
@@ -29,9 +30,22 @@ data class BoostDisplayStatus(
  * - Implements clean EN/AR status mapping with zero mixed-language sentences (R-09).
  * - Surfaces structured [TruthProbeFailureReason] instead of generic "Waiting" whenever a known
  *   probe/route failure occurred (WP1.3).
+ * - Distinguishes Requested vs Configured vs Verified Active; never claims active at 0 dB.
  * - NEVER returns a bare UNSUPPORTED token.
  */
 object HorusBoostStatusMapper {
+    fun deriveEffectStatus(brain: SessionBrainUiState): AudioEffectStatus = when {
+        brain.perAppResults.any { it.outcome == PerAppBoostOutcome.APPLIED } -> AudioEffectStatus.ENABLED
+        brain.tier3GlobalMixEnabled && brain.engineActiveStatus == AudioEffectStatus.ENABLED -> AudioEffectStatus.ENABLED
+        brain.engineActiveStatus == AudioEffectStatus.CREATION_FAILED ||
+            brain.engineActiveStatus == AudioEffectStatus.UPDATE_FAILED ||
+            brain.engineActiveStatus == AudioEffectStatus.CONTROL_NOT_GRANTED ||
+            brain.engineActiveStatus == AudioEffectStatus.UNSUPPORTED -> brain.engineActiveStatus
+        brain.perAppResults.any { it.outcome == PerAppBoostOutcome.REFUSED } -> AudioEffectStatus.CONTROL_NOT_GRANTED
+        brain.perAppResults.any { it.outcome == PerAppBoostOutcome.UNSUPPORTED } -> AudioEffectStatus.UNSUPPORTED
+        else -> AudioEffectStatus.DISABLED
+    }
+
     fun map(
         boostEnabled: Boolean,
         requestedGainDb: Float,
@@ -49,10 +63,22 @@ object HorusBoostStatusMapper {
                 primaryPath = BoostPrimaryPath.IDLE,
                 requestedDb = safeReq,
                 effectiveDb = 0.0f,
-                headlineAr = "جاهز لمشغّل حورس",
-                headlineEn = "Ready for HORUS Player",
+                headlineAr = "متوقف — جاهز لمشغّل حورس",
+                headlineEn = "Off — Ready for HORUS Player",
                 secondaryDetail = "التضخيم متوقف حالياً (+0.0 dB فعلي)",
-                secondaryDetailEn = "Boost is currently off (+0.0 dB effective)",
+                secondaryDetailEn = "Boost is currently off (+0.0 dB configured)",
+            )
+        }
+
+        if (safeReq <= 0.05f) {
+            return BoostDisplayStatus(
+                primaryPath = BoostPrimaryPath.IDLE,
+                requestedDb = 0.0f,
+                effectiveDb = 0.0f,
+                headlineAr = "مطلوب (+0.0 dB) — في وضع الاستعداد",
+                headlineEn = "Requested (+0.0 dB) — Standby",
+                secondaryDetail = "حرّك المنزلق أعلى من +0.0 dB لتطبيق التعزيز",
+                secondaryDetailEn = "Raise the slider above +0.0 dB to apply gain",
             )
         }
 
@@ -61,7 +87,7 @@ object HorusBoostStatusMapper {
                 primaryPath = BoostPrimaryPath.HORUS_PCM,
                 requestedDb = safeReq,
                 effectiveDb = safeReq,
-                headlineAr = "محرك حورس نشط (+${"%.1f".format(safeReq)} dB)",
+                headlineAr = "معالجة حورس نشطة (+${"%.1f".format(safeReq)} dB)",
                 headlineEn = "HORUS DSP Active (+${"%.1f".format(safeReq)} dB)",
                 secondaryDetail = "المسار الداخلي PCM نشط مع محدّد الحماية -1.0 dBTP",
                 secondaryDetailEn = "Internal PCM path active with -1.0 dBTP true-peak limiter",
@@ -74,10 +100,10 @@ object HorusBoostStatusMapper {
                 primaryPath = BoostPrimaryPath.SESSION_EFFECT,
                 requestedDb = safeReq,
                 effectiveDb = capped,
-                headlineAr = "تعزيز الجلسة الخارجية نشط (+${"%.1f".format(capped)} dB)",
-                headlineEn = "External session boost active (+${"%.1f".format(capped)} dB)",
-                secondaryDetail = "تم ربط مؤثر الصوت بجلسة التطبيق الخارجي بنجاح",
-                secondaryDetailEn = "AudioEffect attached and verified on external playback session",
+                headlineAr = "مُفعّل على الجلسة الخارجية (+${"%.1f".format(capped)} dB)",
+                headlineEn = "External session active (+${"%.1f".format(capped)} dB)",
+                secondaryDetail = "تم ربط مؤثر الصوت بجلسة التطبيق الخارجي وتفعيله",
+                secondaryDetailEn = "AudioEffect initialized and enabled on external playback session",
             )
         }
 
@@ -89,8 +115,8 @@ object HorusBoostStatusMapper {
                 primaryPath = BoostPrimaryPath.GLOBAL_PROBE,
                 requestedDb = safeReq,
                 effectiveDb = cappedS0,
-                headlineAr = "تعزيز المزج العام نشط (+${"%.1f".format(cappedS0)} dB)",
-                headlineEn = "Verified Session-0 boost active (+${"%.1f".format(cappedS0)} dB)",
+                headlineAr = "مُفعّل على المزج العام (+${"%.1f".format(cappedS0)} dB)",
+                headlineEn = "Verified Session-0 initialized (+${"%.1f".format(cappedS0)} dB)",
                 secondaryDetail = "مؤثر الجلسة 0 مفعّل وموثّق على هذا المسار$measSuffixAr",
                 secondaryDetailEn = "Calibrated Session-0 LoudnessEnhancer active on this route$measSuffixEn",
             )
@@ -102,7 +128,7 @@ object HorusBoostStatusMapper {
                 requestedDb = safeReq,
                 effectiveDb = 0.0f,
                 headlineAr = "جاري معايرة مسار الصوت تلقائياً",
-                headlineEn = "Calibrating audio route automatically",
+                headlineEn = "Initializing — Calibrating audio route",
                 secondaryDetail = "يتم فحص مسار الإخراج الجديد لتفعيل التضخيم الموثّق",
                 secondaryDetailEn = "Probing the active output route to verify external boost",
                 failureReason = TruthProbeFailureReason.ROUTE_CHANGED_RECALIBRATING,
@@ -123,29 +149,38 @@ object HorusBoostStatusMapper {
             )
         }
 
-        if (hasActiveThirdPartySession &&
-            (effectStatus == AudioEffectStatus.UNSUPPORTED || effectStatus == AudioEffectStatus.CONTROL_NOT_GRANTED)
+        if (effectStatus == AudioEffectStatus.UNSUPPORTED ||
+            effectStatus == AudioEffectStatus.CONTROL_NOT_GRANTED ||
+            effectStatus == AudioEffectStatus.CREATION_FAILED ||
+            effectStatus == AudioEffectStatus.UPDATE_FAILED
         ) {
-            return BoostDisplayStatus(
-                primaryPath = BoostPrimaryPath.BLOCKED,
-                requestedDb = safeReq,
-                effectiveDb = 0.0f,
-                headlineAr = "النظام رفض مؤثر الصوت",
-                headlineEn = "System refused AudioEffect",
-                secondaryDetail = "لا يُطبَّق على التطبيق الخارجي على هذا المسار؛ شغّل الوسائط داخل حورس للمسار الداخلي",
-                secondaryDetailEn = "OEM HAL refused external session attachment; play media inside HORUS for Tier-1 PCM",
-                failureReason = TruthProbeFailureReason.EFFECT_NOT_ATTACHED_TO_OUTPUT_THREAD,
-            )
+            if (hasActiveThirdPartySession || globalProbeActive) {
+                val failure = if (effectStatus == AudioEffectStatus.CREATION_FAILED) {
+                    TruthProbeFailureReason.EFFECT_CREATION_FAILED
+                } else {
+                    TruthProbeFailureReason.EFFECT_NOT_ATTACHED_TO_OUTPUT_THREAD
+                }
+                return BoostDisplayStatus(
+                    primaryPath = BoostPrimaryPath.BLOCKED,
+                    requestedDb = safeReq,
+                    effectiveDb = 0.0f,
+                    headlineAr = "النظام رفض مؤثر الصوت",
+                    headlineEn = "Failed — System refused AudioEffect",
+                    secondaryDetail = "لا يُطبَّق على التطبيق الخارجي على هذا المسار؛ شغّل الوسائط داخل حورس للمسار الداخلي",
+                    secondaryDetailEn = "OEM HAL refused external effect ($effectStatus); play inside HORUS for Tier-1 PCM",
+                    failureReason = failure,
+                )
+            }
         }
 
         return BoostDisplayStatus(
             primaryPath = BoostPrimaryPath.IDLE,
             requestedDb = safeReq,
             effectiveDb = 0.0f,
-            headlineAr = "بانتظار معايرة أو جلسة صوت خارجية",
-            headlineEn = "Waiting for calibration or external audio session",
-            secondaryDetail = "جاهز لمشغّل حورس الداخلي؛ يلزم إتمام المعايرة للتطبيقات الخارجية",
-            secondaryDetailEn = "Ready for HORUS player; complete route calibration for external apps",
+            headlineAr = "مطلوب (+${"%.1f".format(safeReq)} dB) — بانتظار جلسة صوت",
+            headlineEn = "Requested (+${"%.1f".format(safeReq)} dB) — Waiting for target",
+            secondaryDetail = "جاهز لمشغّل حورس الداخلي؛ لم يتم ربط جلسة خارجية نشطة بعد",
+            secondaryDetailEn = "Ready for HORUS player; no external playback target active yet",
         )
     }
 

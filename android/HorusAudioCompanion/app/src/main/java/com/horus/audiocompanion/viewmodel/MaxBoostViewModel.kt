@@ -8,6 +8,8 @@ import com.horus.audiocompanion.audio.MaxBoostUiState
 import com.horus.audiocompanion.audio.SessionBrainUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -20,25 +22,47 @@ class MaxBoostViewModel @Inject constructor(
     val sessionBrainState: StateFlow<SessionBrainUiState> = sessionBrain.state
 
     init {
-        val initial = controller.state.value
-        sessionBrain.syncBoostParameters(
-            enabled = initial.volumeBoostEnabled,
-            percent = initial.volumeBoostPercent,
-        )
+        viewModelScope.launch {
+            controller.state
+                .map { Triple(it.volumeBoostEnabled, it.volumeBoostPercent, it.policyTier) }
+                .distinctUntilChanged()
+                .collect { (enabled, percent, tier) ->
+                    sessionBrain.syncBoostParameters(
+                        enabled = enabled,
+                        percent = percent,
+                        tier = tier,
+                    )
+                }
+        }
+        viewModelScope.launch {
+            controller.state
+                .map { it.horusPlayerActive }
+                .distinctUntilChanged()
+                .collect { active ->
+                    sessionBrain.setHorusOwnPlaybackActive(active)
+                }
+        }
     }
 
     fun refreshSystemState() = controller.refreshSystemState()
     fun setVolumeBoostEnabled(enabled: Boolean) {
         controller.setVolumeBoostEnabled(enabled)
         val cur = controller.state.value
-        sessionBrain.syncBoostParameters(cur.volumeBoostEnabled, cur.volumeBoostPercent)
+        sessionBrain.syncBoostParameters(cur.volumeBoostEnabled, cur.volumeBoostPercent, cur.policyTier)
     }
 
     fun setVolumeBoostPercent(percent: Int) {
         controller.setVolumeBoostPercent(percent)
         val cur = controller.state.value
-        sessionBrain.syncBoostParameters(cur.volumeBoostEnabled, cur.volumeBoostPercent)
+        sessionBrain.syncBoostParameters(cur.volumeBoostEnabled, cur.volumeBoostPercent, cur.policyTier)
     }
+
+    fun setHorusOwnPlaybackActive(active: Boolean) = sessionBrain.setHorusOwnPlaybackActive(active)
+
+    fun setNightModeEnabled(enabled: Boolean) = sessionBrain.setNightModeEnabled(enabled)
+    fun setSystemMuted(muted: Boolean) = sessionBrain.setSystemMuted(muted)
+    fun setBassStrength(strength: Int) = sessionBrain.setBassStrength(strength)
+    fun setPreampDb(preampDb: Float) = sessionBrain.setPreampDb(preampDb)
 
     fun runPerDeviceTruthProbe() {
         viewModelScope.launch {

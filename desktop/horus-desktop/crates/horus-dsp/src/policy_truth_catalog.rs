@@ -2,8 +2,8 @@
 //! Limiter Math, and Fast Pair / Device Catalog Parsing (iOS/macOS/Android/Desktop ready).
 
 pub const HARD_CEILING_DB: f32 = 64.0;
-pub const EXTERNAL_NATIVE_EFFECT_CAP_DB: f32 = 20.0;
-pub const EXPERIMENTAL_SESSION_ZERO_CAP_DB: f32 = 12.0;
+pub const EXTERNAL_NATIVE_EFFECT_CAP_DB: f32 = 64.0;
+pub const EXPERIMENTAL_SESSION_ZERO_CAP_DB: f32 = 64.0;
 pub const WARNING_TIER_1_DB: f32 = 20.0;
 pub const WARNING_TIER_2_DB: f32 = 36.0;
 pub const WARNING_TIER_3_DB: f32 = 48.0;
@@ -359,7 +359,7 @@ mod tests {
                 BoostPolicyTier::Lab,
                 AudioEffectBackend::AndroidLoudnessEnhancer
             ),
-            2000
+            4000
         );
         assert_eq!(required_warning_tier_db(40.0), Some(36));
         assert_eq!(
@@ -368,7 +368,7 @@ mod tests {
                 BoostPolicyTier::Lab,
                 AudioEffectBackend::ExperimentalSessionZero
             ),
-            1200
+            3000
         );
         assert_eq!(required_warning_tier_db(30.0), Some(20));
         assert_eq!(

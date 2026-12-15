@@ -2,6 +2,7 @@ package com.horus.audiocompanion.viewmodel
 
 import androidx.lifecycle.ViewModel
 import com.horus.audiocompanion.multipoint.AndroidMultipointRepository
+import com.horus.audiocompanion.multipoint.LanPeerInfo
 import com.horus.audiocompanion.multipoint.MultipointStatusManager
 import com.horus.audiocompanion.multipoint.MultipointUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,5 +22,26 @@ class MultipointViewModel @Inject constructor(
 
     fun toggleCallPriority(enabled: Boolean) {
         statusManager.toggleCallPriority(enabled)
+    }
+
+    fun toggleLanDiscovery() {
+        if (state.value.lanListening) {
+            repository.stopLanDiscovery()
+        } else {
+            repository.startLanDiscovery()
+        }
+    }
+
+    fun requestAudioHandoff(peer: LanPeerInfo) {
+        repository.requestAudioHandoff(peer)
+    }
+
+    fun setAutoHandoffOnCall(enabled: Boolean) {
+        repository.setAutoHandoffOnCall(enabled)
+    }
+
+    override fun onCleared() {
+        repository.stopLanDiscovery()
+        super.onCleared()
     }
 }

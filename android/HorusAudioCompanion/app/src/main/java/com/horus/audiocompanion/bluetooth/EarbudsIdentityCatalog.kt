@@ -10,6 +10,12 @@ enum class EarbudsArtworkKind {
     GENERIC_FALLBACK,
 }
 
+enum class EarbudsFormFactor {
+    IN_EAR,
+    OVER_EAR,
+    UNKNOWN,
+}
+
 enum class EarbudsImageSlot(val fileStem: String) {
     FULL("full"),
     LEFT("left"),
@@ -61,6 +67,7 @@ data class EarbudsCatalogEntry(
     val publishedFirmwareVersion: String? = null,
     val firmwareSourceUrl: String? = null,
     val images: EarbudsFourViewImages = EarbudsFourViewImages(),
+    val formFactor: EarbudsFormFactor = EarbudsFormFactor.UNKNOWN,
 ) {
     fun artworkKind(): EarbudsArtworkKind = when (artworkKey.lowercase()) {
         "redmi_buds_4_lite" -> EarbudsArtworkKind.REDMI_BUDS_4_LITE
@@ -109,6 +116,7 @@ data class ResolvedEarbudsIdentity(
     val publishedFirmwareVersion: String? = null,
     val firmwareSourceUrl: String? = null,
     val images: EarbudsFourViewImages = EarbudsFourViewImages(),
+    val formFactor: EarbudsFormFactor = EarbudsFormFactor.UNKNOWN,
 )
 
 /**
@@ -299,6 +307,29 @@ class EarbudsIdentityResolver(
             if (parts.size < 3) return null
             return KNOWN_AUDIO_OUIS["${parts[0]}:${parts[1]}:${parts[2]}"]
         }
+
+        fun inferFormFactor(artworkKey: String?, bluetoothName: String?): EarbudsFormFactor {
+            val key = artworkKey?.lowercase().orEmpty()
+            val name = bluetoothName?.lowercase().orEmpty()
+            return when {
+                key.contains("over_ear") ||
+                    name.contains("wh-1000") ||
+                    name.contains("headphone") ||
+                    name.contains("over-ear") ||
+                    name.contains("qc35") ||
+                    name.contains("qc45") ||
+                    name.contains("airpods max") ||
+                    name.contains("studio") -> EarbudsFormFactor.OVER_EAR
+                key.contains("buds") ||
+                    name.contains("buds") ||
+                    name.contains("airpods") ||
+                    name.contains("pods") ||
+                    name.contains("earbuds") ||
+                    name.contains("wf-1000") ||
+                    name.contains("tws") -> EarbudsFormFactor.IN_EAR
+                else -> EarbudsFormFactor.UNKNOWN
+            }
+        }
     }
 
     fun resolve(
@@ -375,6 +406,7 @@ class EarbudsIdentityResolver(
                 confidenceScore = heuristic.second,
                 telemetrySource = TelemetrySource.UNKNOWN,
                 ouiVendor = ouiVendor,
+                formFactor = inferFormFactor(null, cleanBtName),
             )
         }
 
@@ -395,6 +427,7 @@ class EarbudsIdentityResolver(
             confidenceScore = 0.10f,
             telemetrySource = TelemetrySource.UNKNOWN,
             ouiVendor = ouiVendor,
+            formFactor = inferFormFactor(null, cleanBtName),
         )
     }
 
@@ -427,5 +460,6 @@ class EarbudsIdentityResolver(
         publishedFirmwareVersion = publishedFirmwareVersion,
         firmwareSourceUrl = firmwareSourceUrl,
         images = images,
+        formFactor = inferFormFactor(artworkKey, displayName),
     )
 }

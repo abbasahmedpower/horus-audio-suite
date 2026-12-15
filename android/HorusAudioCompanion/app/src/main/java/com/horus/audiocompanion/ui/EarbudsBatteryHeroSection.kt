@@ -40,6 +40,7 @@ import com.horus.audiocompanion.bluetooth.ActiveBluetoothCodecSnapshot
 import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
 import com.horus.audiocompanion.bluetooth.EarbudsCatalogEntry
 import com.horus.audiocompanion.bluetooth.EarbudsCatalogParser
+import com.horus.audiocompanion.bluetooth.EarbudsFormFactor
 import com.horus.audiocompanion.bluetooth.EarbudsIdentityResolver
 import com.horus.audiocompanion.bluetooth.EarbudsImageResolver
 import com.horus.audiocompanion.bluetooth.HorusConnectionState
@@ -199,6 +200,16 @@ fun EarbudsBatteryHeroSection(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(resolvedIdentity.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            val typeLabel = when (resolvedIdentity.formFactor) {
+                                EarbudsFormFactor.IN_EAR -> stringResource(R.string.earbud_type_in_ear)
+                                EarbudsFormFactor.OVER_EAR -> stringResource(R.string.earbud_type_over_ear)
+                                EarbudsFormFactor.UNKNOWN -> stringResource(R.string.earbud_type_unknown)
+                            }
+                            Text(
+                                text = stringResource(R.string.earbud_type_badge_fmt, typeLabel),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
                             val confPct = (resolvedIdentity.confidenceScore * 100f).roundToInt()
                             val matchBadge = if (manualEntry != null) {
                                 stringResource(R.string.manual_match_badge)

@@ -10,6 +10,7 @@ import com.horus.audiocompanion.audio.HorusAudioStreamType
 import com.horus.audiocompanion.audio.HorusDspPreset
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
 import com.horus.audiocompanion.audio.HorusMusicPlayer
+import com.horus.audiocompanion.audio.HorusSessionBrain
 import com.horus.audiocompanion.audio.LocatorChannel
 import com.horus.audiocompanion.audio.LocatorMode
 import com.horus.audiocompanion.audio.MusicPlayerUiState
@@ -36,6 +37,7 @@ class PlayerViewModel @Inject constructor(
     private val prefs: HorusPreferencesRepository,
     private val libraryRepo: LocalAudioLibraryRepository,
     private val sessionCoordinator: AudioSessionCoordinator,
+    private val sessionBrain: HorusSessionBrain,
     val media3AudioProcessor: HorusMedia3AudioProcessor,
 ) : ViewModel() {
     val playerState: StateFlow<MusicPlayerUiState> = musicPlayer.state
@@ -145,13 +147,18 @@ class PlayerViewModel @Inject constructor(
 
     fun selectSoundProfile(profile: SoundProfile) {
         musicPlayer.selectProfile(profile)
+        syncMusicStudioToSessionBrain()
         viewModelScope.launch { prefs.setSoundProfile(profile.name) }
     }
 
-    fun toggleAbOriginal(useOriginal: Boolean) = musicPlayer.toggleAbOriginal(useOriginal)
+    fun toggleAbOriginal(useOriginal: Boolean) {
+        musicPlayer.toggleAbOriginal(useOriginal)
+        syncMusicStudioToSessionBrain()
+    }
 
     fun updateCustomBand(index: Int, gainDb: Float) {
         musicPlayer.updateCustomBand(index, gainDb)
+        syncMusicStudioToSessionBrain()
         val snapshot = musicPlayer.state.value.customBandsDb.copyOf()
         viewModelScope.launch {
             prefs.setSoundProfile(SoundProfile.CUSTOM.name)
@@ -161,6 +168,7 @@ class PlayerViewModel @Inject constructor(
 
     fun resetEqToFlat() {
         musicPlayer.resetEqToFlat()
+        syncMusicStudioToSessionBrain()
         val snapshot = musicPlayer.state.value.customBandsDb.copyOf()
         viewModelScope.launch {
             prefs.setSoundProfile(SoundProfile.CUSTOM.name)
@@ -170,11 +178,49 @@ class PlayerViewModel @Inject constructor(
 
     fun undoEqChange() {
         musicPlayer.undoEqChange()
+        syncMusicStudioToSessionBrain()
         val s = musicPlayer.state.value
         viewModelScope.launch {
             prefs.setSoundProfile(s.activeProfile.name)
             prefs.setCustomEqBands(s.customBandsDb.copyOf())
         }
+    }
+
+    fun setBassStrength(strength: Int) {
+        musicPlayer.setStudioToneControls(bassStrength = strength)
+        syncMusicStudioToSessionBrain()
+    }
+
+    fun setPreampDb(preampDb: Float) {
+        musicPlayer.setStudioToneControls(preampDb = preampDb)
+        syncMusicStudioToSessionBrain()
+    }
+
+    fun setNightModeEnabled(enabled: Boolean) {
+        musicPlayer.setStudioToneControls(nightModeEnabled = enabled)
+        syncMusicStudioToSessionBrain()
+    }
+
+    fun setSystemMuted(muted: Boolean) {
+        musicPlayer.setStudioToneControls(systemMuted = muted)
+        syncMusicStudioToSessionBrain()
+    }
+
+    private fun syncMusicStudioToSessionBrain() {
+        val s = musicPlayer.state.value
+        val eqBypass = s.abCompareOriginal || s.activeProfile.isBypass || s.fullChainDryBypass
+        val activeBands = when (s.activeProfile) {
+            SoundProfile.CUSTOM -> s.customBandsDb
+            else -> s.activeProfile.preset?.bandsDb ?: HorusDspPreset.OPEN_FIT_BALANCED.bandsDb
+        }
+        sessionBrain.updateStudioDsp(
+            bandsDb = activeBands,
+            preampDb = s.preampDb,
+            bassStrength = s.bassStrength,
+            nightModeEnabled = s.nightModeEnabled,
+            muted = s.systemMuted,
+            eqBypass = eqBypass,
+        )
     }
 
     fun restoreLastSavedPreset() {
@@ -196,8 +242,7 @@ class PlayerViewModel @Inject constructor(
     override fun onCleared() {
         sleepTimerJob?.cancel()
         librarySync.close()
-        musicPlayer.stop()
-        locator.release()
+        // Keep Singleton HorusMusicPlayer & Locator alive across screen/ViewModel clears.
         super.onCleared()
     }
 }

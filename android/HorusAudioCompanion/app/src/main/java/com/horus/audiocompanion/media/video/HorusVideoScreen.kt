@@ -1,22 +1,14 @@
 package com.horus.audiocompanion.media.video
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,22 +27,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackParameters
-import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.horus.audiocompanion.audio.HorusDspMath
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
-import com.horus.audiocompanion.media.iptv.HorusIptvParser
 import com.horus.audiocompanion.media.iptv.HorusIptvRepository
 import com.horus.audiocompanion.media.iptv.IptvStreamConnectionState
 import com.horus.audiocompanion.media.iptv.StreamFailoverCoordinator
 import com.horus.audiocompanion.ui.theme.DarkColors
-import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -94,6 +82,11 @@ fun HorusVideoPlayerScreen(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var gestureHudText by remember { mutableStateOf<String?>(null) }
     var viewportSize by remember { mutableStateOf(IntSize(1080, 720)) }
+    var isLandscapeLocked by remember { mutableStateOf(false) }
+    var showQuickActions by remember { mutableStateOf(false) }
+    var loopEnabled by remember { mutableStateOf(false) }
+    var abRepeatStartMs by remember { mutableStateOf<Long?>(null) }
+    var abRepeatEndMs by remember { mutableStateOf<Long?>(null) }
 
     val supportedDecoders = remember { DeviceCodecInspector.listSupportedVideoDecoders() }
     val resumePositions = remember { mutableMapOf<String, Long>() }
@@ -134,19 +127,18 @@ fun HorusVideoPlayerScreen(
             onErrorNotice = { errorMsg = it },
         )
         exoPlayer.addListener(listener)
+        HorusVideoExoPlayerFactory.setImmersiveFullscreen(context, true)
         if (exoPlayer.audioSessionId > 0) {
             activeAudioSessionId = exoPlayer.audioSessionId
             onAudioSessionBound(exoPlayer.audioSessionId)
         }
         onDispose {
+            HorusVideoExoPlayerFactory.setImmersiveFullscreen(context, false)
             videoUri?.toString()?.let { resumePositions[it] = exoPlayer.currentPosition.coerceAtLeast(0L) }
             exoPlayer.removeListener(listener)
             exoPlayer.release()
-            val act = context as? Activity
-            if (act != null && !act.isDestroyed && !act.isFinishing) {
-                val lp = act.window.attributes
-                lp.screenBrightness = initialBrightness
-                act.window.attributes = lp
+            (context as? Activity)?.takeIf { !it.isDestroyed && !it.isFinishing }?.window?.let { w ->
+                w.attributes = w.attributes.apply { screenBrightness = initialBrightness }
             }
         }
     }
@@ -172,6 +164,11 @@ fun HorusVideoPlayerScreen(
                 positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                 durationMs = exoPlayer.duration.coerceAtLeast(0L)
                 videoUri?.toString()?.let { resumePositions[it] = positionMs }
+                val a = abRepeatStartMs
+                val b = abRepeatEndMs
+                if (a != null && b != null && b > a + 500L && positionMs >= b) {
+                    exoPlayer.seekTo(a)
+                }
             }
             val snap = horusAudioProcessor.latestMetering
             studioState = studioState.copy(liveOutputPeakDbfs = snap.outputPeakDbfs, liveGainReductionDb = snap.gainReductionDb)
@@ -250,6 +247,28 @@ fun HorusVideoPlayerScreen(
                 onOpenSubtitles = { panels = panels.copy(showSubtitleDialog = true) },
                 onOpenSpeed = { panels = panels.copy(showSpeedDialog = true) },
                 onLockControls = { panels = panels.copy(controlsLocked = true, showAudioDrawer = false, showIptvDrawer = false) },
+                isLandscapeLocked = isLandscapeLocked,
+                onToggleRotate = {
+                    isLandscapeLocked = !isLandscapeLocked
+                    (context as? Activity)?.requestedOrientation = if (isLandscapeLocked) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                },
+                showQuickActions = showQuickActions,
+                onToggleQuickActions = { showQuickActions = !showQuickActions },
+                loopEnabled = loopEnabled,
+                onToggleLoop = {
+                    loopEnabled = !loopEnabled
+                    exoPlayer.repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                },
+                abRepeatActive = abRepeatStartMs != null,
+                onToggleAbRepeat = {
+                    if (abRepeatStartMs == null) {
+                        abRepeatStartMs = positionMs
+                    } else if (abRepeatEndMs == null) {
+                        abRepeatEndMs = positionMs.coerceAtLeast((abRepeatStartMs ?: 0L) + 1000L)
+                    } else {
+                        abRepeatStartMs = null; abRepeatEndMs = null
+                    }
+                },
                 modifier = Modifier.align(Alignment.TopCenter),
             )
             VideoBottomTransportBar(
@@ -280,45 +299,24 @@ fun HorusVideoPlayerScreen(
                 modifier = Modifier.align(Alignment.Center),
             )
         }
-        if (panels.showIptvDrawer && !panels.controlsLocked) {
-            IptvOverlayDrawer(
-                modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight().widthIn(min = 280.dp, max = 360.dp).statusBarsPadding().navigationBarsPadding(),
-                channels = iptvState.enrichedChannels, categories = iptvState.categories, activeChannelId = iptvState.activeChannelId,
-                connectionLabel = iptvState.reconnectNotice ?: iptvState.connectionState.name,
-                epgLookup = { tvgId -> HorusIptvParser.findCurrentAndNextProgram(iptvState.epgPrograms, tvgId, System.currentTimeMillis() / 1000L).current?.title },
-                onToggleFavorite = HorusIptvRepository::toggleFavorite,
-                onSelectChannel = { ch -> HorusIptvRepository.selectActiveChannel(ch); onSelectStreamUri(Uri.parse(ch.streamUrl)); panels = panels.copy(showIptvDrawer = false) },
-                onClose = { panels = panels.copy(showIptvDrawer = false) },
-            )
-        }
-        if (panels.showAudioDrawer && !panels.controlsLocked) {
-            HorusAudioStudioOverlayDrawer(
-                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().widthIn(min = 280.dp, max = 360.dp).statusBarsPadding().navigationBarsPadding(),
-                audioSessionId = activeAudioSessionId, studioState = studioState,
-                onToggleDsp = { pushStudioDsp(studioState.copy(dspEnabled = it)) },
-                onBoostChange = { pushStudioDsp(studioState.copy(boostDb = it)) },
-                onSelectPreset = { p -> pushStudioDsp(studioState.copy(selectedPreset = p, eqBandsDb = p.bandsDb.copyOf())) },
-                onUpdateBand = { idx, v -> val next = studioState.eqBandsDb.copyOf(); if (idx in next.indices) { next[idx] = v.coerceIn(-12f, 12f); pushStudioDsp(studioState.copy(eqBandsDb = next)) } },
-                onResetEq = { pushStudioDsp(studioState.copy(selectedPreset = null, eqBandsDb = FloatArray(HorusDspMath.BAND_FREQUENCIES_HZ.size) { 0f })) },
-                onClose = { panels = panels.copy(showAudioDrawer = false) },
-            )
-        }
-        if (panels.showSubtitleDialog) {
-            VideoSubtitleDialog(textTracks, subtitleDelayMs, onPickSubtitle, { tr ->
-                exoPlayer.currentTracks.groups.getOrNull(tr.groupIndex)?.let { g ->
-                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, tr.trackIndex)).build()
-                }
-            }, { subtitleDelayMs = it }, { panels = panels.copy(showSubtitleDialog = false) })
-        }
-        if (panels.showAudioTrackDialog) {
-            VideoAudioTrackDialog(audioTracks, activeAudioSessionId, btAvSyncMs, { btAvSyncMs = it }, { tr ->
-                exoPlayer.currentTracks.groups.getOrNull(tr.groupIndex)?.let { g ->
-                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, tr.trackIndex)).build()
-                }
-            }, { panels = panels.copy(showAudioTrackDialog = false) })
-        }
-        if (panels.showSpeedDialog) {
-            VideoSpeedDialog(speed, { sp -> speed = sp; exoPlayer.playbackParameters = PlaybackParameters(sp, 1.0f) }, { panels = panels.copy(showSpeedDialog = false) })
-        }
+        HorusVideoOverlayDrawersAndDialogs(
+            panels = panels,
+            iptvState = iptvState,
+            activeAudioSessionId = activeAudioSessionId,
+            studioState = studioState,
+            exoPlayer = exoPlayer,
+            audioTracks = audioTracks,
+            textTracks = textTracks,
+            speed = speed,
+            subtitleDelayMs = subtitleDelayMs,
+            btAvSyncMs = btAvSyncMs,
+            onPushStudioDsp = ::pushStudioDsp,
+            onSelectStreamUri = onSelectStreamUri,
+            onPickSubtitle = onPickSubtitle,
+            onUpdateSubtitleDelayMs = { subtitleDelayMs = it },
+            onUpdateBtAvSyncMs = { btAvSyncMs = it },
+            onUpdateSpeed = { speed = it },
+            onUpdatePanels = { panels = it },
+        )
     }
 }

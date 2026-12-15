@@ -1,5 +1,6 @@
 package com.horus.audiocompanion.audio
 
+import com.horus.audiocompanion.audio.boost.BoostPolicyTier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,5 +51,12 @@ class MaxBoostControllerTest {
         val peak = samples.maxOf { kotlin.math.abs(it) }
         assertTrue("Expected finite bounded peak <= 1.0, got $peak", peak.isFinite() && peak <= 1.0f)
         assertTrue("Expected noticeable boost > 0.5, got $peak", peak > 0.55f)
+    }
+
+    @Test
+    fun sliderPercentToGainDb_respectsPolicyTierCeiling() {
+        assertEquals(6.0f, MaxBoostMath.sliderPercentToGainDb(100, BoostPolicyTier.DEFAULT_SAFE), 1e-5f)
+        assertEquals(20.0f, MaxBoostMath.sliderPercentToGainDb(100, BoostPolicyTier.EXTENDED), 1e-5f)
+        assertEquals(64.0f, MaxBoostMath.sliderPercentToGainDb(100, BoostPolicyTier.LAB), 1e-5f)
     }
 }

@@ -46,6 +46,7 @@ fun HorusPersistentMiniPlayer(
     onNextTrack: () -> Unit,
     onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier,
+    boostedSessionActive: Boolean = false,
 ) {
     val activeTrack = playerState.playlist.getOrNull(playerState.currentIndex)
     val openCd = stringResource(R.string.mini_player_open_cd)
@@ -82,7 +83,7 @@ fun HorusPersistentMiniPlayer(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (boostEnabled && effectiveBoostDb > 0.05f) {
+                if (boostEnabled && boostedSessionActive && effectiveBoostDb > 0.05f) {
                     Text(
                         text = stringResource(R.string.mini_player_boost_badge, effectiveBoostDb),
                         style = MaterialTheme.typography.labelSmall,

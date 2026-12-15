@@ -52,6 +52,7 @@ import com.horus.audiocompanion.audio.boost.AudioEffectStatus
 import com.horus.audiocompanion.audio.boost.HorusBoostStatusMapper
 import com.horus.audiocompanion.audio.boost.PerAppBoostOutcome
 import com.horus.audiocompanion.audio.boost.PerAppExternalBoostUiModel
+import com.horus.audiocompanion.audio.dsp.AutoEqUiState
 import com.horus.audiocompanion.ui.components.HorusGainHeadroomGauge
 import com.horus.audiocompanion.ui.components.HorusScreenStateCard
 import com.horus.audiocompanion.ui.components.HorusScreenStateKind
@@ -78,8 +79,15 @@ fun BoostHeroScreen(
     onResetEqFlat: () -> Unit,
     onUndoEq: () -> Unit,
     onRestoreSavedEq: () -> Unit,
+    onBassStrengthChange: (Int) -> Unit = {},
+    onPreampDbChange: (Float) -> Unit = {},
+    onToggleNightMode: (Boolean) -> Unit = {},
+    onToggleSystemMute: (Boolean) -> Unit = {},
     onAcceptCalibrationConsent: () -> Unit = {},
     onDeclineCalibrationConsent: () -> Unit = {},
+    onRequestMicPermission: () -> Unit = {},
+    autoEqState: AutoEqUiState? = null,
+    onImportAutoEqText: ((rawText: String, fileName: String) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -90,13 +98,7 @@ fun BoostHeroScreen(
             it.outcome == PerAppBoostOutcome.REFUSED ||
             it.outcome == PerAppBoostOutcome.UNSUPPORTED
     }
-    val derivedEffectStatus = when {
-        sessionBrainState.perAppResults.any { it.outcome == PerAppBoostOutcome.APPLIED } -> AudioEffectStatus.ENABLED
-        sessionBrainState.tier3GlobalMixEnabled -> AudioEffectStatus.ENABLED
-        sessionBrainState.perAppResults.any { it.outcome == PerAppBoostOutcome.REFUSED } -> AudioEffectStatus.CONTROL_NOT_GRANTED
-        sessionBrainState.perAppResults.any { it.outcome == PerAppBoostOutcome.UNSUPPORTED } -> AudioEffectStatus.UNSUPPORTED
-        else -> AudioEffectStatus.DISABLED
-    }
+    val derivedEffectStatus = HorusBoostStatusMapper.deriveEffectStatus(sessionBrainState)
     val displayStatus = HorusBoostStatusMapper.map(
         boostEnabled = boostState.volumeBoostEnabled,
         requestedGainDb = boostState.requestedGainDb,
@@ -111,6 +113,24 @@ fun BoostHeroScreen(
     val measuredGlobalDelta = sessionBrainState.currentRouteProbe?.globalSessionZeroLoudness?.measuredDeltaDb
     val statusHeadline = displayStatus.headlineFor(isRtl)
     val statusDetailLocalized = displayStatus.detailFor(isRtl)
+    val targetLabel = when (displayStatus.primaryPath) {
+        com.horus.audiocompanion.audio.boost.BoostPrimaryPath.HORUS_PCM -> stringResource(R.string.boost_target_horus_pcm)
+        com.horus.audiocompanion.audio.boost.BoostPrimaryPath.GLOBAL_PROBE -> stringResource(R.string.boost_target_session_zero)
+        com.horus.audiocompanion.audio.boost.BoostPrimaryPath.SESSION_EFFECT -> stringResource(R.string.boost_target_external_session)
+        else -> stringResource(R.string.boost_target_none)
+    }
+    val configuredGainDb = when {
+        !boostState.volumeBoostEnabled -> 0.0f
+        boostState.dspState == MaxBoostDspState.HORUS_DSP_ACTIVE -> boostState.appliedGainDb
+        sessionBrainState.engineActiveStatus == AudioEffectStatus.ENABLED -> sessionBrainState.engineConfiguredGainDb
+        else -> displayStatus.effectiveDb
+    }
+    val lastVerifiedLabel = remember(sessionBrainState.lastSuccessfulInitAtMs) {
+        sessionBrainState.lastSuccessfulInitAtMs?.let { ts ->
+            java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(ts))
+        }
+    }
+    val needsMicPermission = sessionBrainState.calibrationFailureReason == TruthProbeFailureReason.PERMISSION_RECORD_AUDIO_MISSING
     val primaryBoostReadout = HorusBoostStatusMapper.formatPrimaryBoostLabel(
         boostEnabled = boostState.volumeBoostEnabled,
         requestedDb = boostState.requestedGainDb,
@@ -155,8 +175,14 @@ fun BoostHeroScreen(
                         primaryBoostReadout = primaryBoostReadout,
                         statusHeadline = statusHeadline,
                         statusDetail = statusDetailLocalized,
+                        configuredGainDb = configuredGainDb,
+                        targetLabel = targetLabel,
+                        routeLabel = sessionBrainState.activeRouteKey.outputRoute,
+                        lastVerifiedTime = lastVerifiedLabel,
+                        failureDetail = sessionBrainState.engineFailureReason,
                         showRecalibrateAction = sessionBrainState.calibrationFailureReason != TruthProbeFailureReason.NONE && !sessionBrainState.isCalibrating,
-                        onRecalibrate = onAcceptCalibrationConsent,
+                        recalibrateButtonLabel = stringResource(if (needsMicPermission) R.string.diag_grant_mic else R.string.calibration_recalibrate_btn),
+                        onRecalibrate = if (needsMicPermission) onRequestMicPermission else onAcceptCalibrationConsent,
                         onToggleBoost = onToggleBoost,
                         onBoostPercentChange = onBoostPercentChange,
                     )
@@ -199,6 +225,12 @@ fun BoostHeroScreen(
                         onResetEqFlat = onResetEqFlat,
                         onUndoEq = onUndoEq,
                         onRestoreSavedEq = onRestoreSavedEq,
+                        onBassStrengthChange = onBassStrengthChange,
+                        onPreampDbChange = onPreampDbChange,
+                        onToggleNightMode = onToggleNightMode,
+                        onToggleSystemMute = onToggleSystemMute,
+                        autoEqState = autoEqState,
+                        onImportAutoEqText = onImportAutoEqText,
                     )
                 }
             }
@@ -218,8 +250,14 @@ fun BoostHeroScreen(
                 primaryBoostReadout = primaryBoostReadout,
                 statusHeadline = statusHeadline,
                 statusDetail = statusDetailLocalized,
+                configuredGainDb = configuredGainDb,
+                targetLabel = targetLabel,
+                routeLabel = sessionBrainState.activeRouteKey.outputRoute,
+                lastVerifiedTime = lastVerifiedLabel,
+                failureDetail = sessionBrainState.engineFailureReason,
                 showRecalibrateAction = sessionBrainState.calibrationFailureReason != TruthProbeFailureReason.NONE && !sessionBrainState.isCalibrating,
-                onRecalibrate = onAcceptCalibrationConsent,
+                recalibrateButtonLabel = stringResource(if (needsMicPermission) R.string.diag_grant_mic else R.string.calibration_recalibrate_btn),
+                onRecalibrate = if (needsMicPermission) onRequestMicPermission else onAcceptCalibrationConsent,
                 onToggleBoost = onToggleBoost,
                 onBoostPercentChange = onBoostPercentChange,
             )
@@ -293,6 +331,12 @@ fun BoostHeroScreen(
                 onResetEqFlat = onResetEqFlat,
                 onUndoEq = onUndoEq,
                 onRestoreSavedEq = onRestoreSavedEq,
+                onBassStrengthChange = onBassStrengthChange,
+                onPreampDbChange = onPreampDbChange,
+                onToggleNightMode = onToggleNightMode,
+                onToggleSystemMute = onToggleSystemMute,
+                autoEqState = autoEqState,
+                onImportAutoEqText = onImportAutoEqText,
             )
         }
     }
@@ -306,7 +350,13 @@ private fun BoostPrimaryControlCard(
     primaryBoostReadout: String,
     statusHeadline: String,
     statusDetail: String,
+    configuredGainDb: Float,
+    targetLabel: String,
+    routeLabel: String,
+    lastVerifiedTime: String?,
+    failureDetail: String?,
     showRecalibrateAction: Boolean,
+    recalibrateButtonLabel: String,
     onRecalibrate: () -> Unit,
     onToggleBoost: (Boolean) -> Unit,
     onBoostPercentChange: (Int) -> Unit,
@@ -392,6 +442,34 @@ private fun BoostPrimaryControlCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Text(
+                        text = stringResource(
+                            R.string.boost_meta_req_cfg_fmt,
+                            if (boostState.volumeBoostEnabled) boostState.requestedGainDb else 0.0f,
+                            configuredGainDb,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(R.string.boost_meta_target_route_fmt, targetLabel, routeLabel),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!lastVerifiedTime.isNullOrBlank()) {
+                        Text(
+                            text = stringResource(R.string.boost_meta_last_init_fmt, lastVerifiedTime),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!failureDetail.isNullOrBlank()) {
+                        Text(
+                            text = failureDetail,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     if (showRecalibrateAction) {
                         OutlinedButton(
                             onClick = onRecalibrate,
@@ -400,7 +478,7 @@ private fun BoostPrimaryControlCard(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
                         ) {
-                            Text(stringResource(R.string.calibration_recalibrate_btn))
+                            Text(recalibrateButtonLabel)
                         }
                     }
                 }
@@ -531,6 +609,12 @@ private fun BoostEqAccordion(
     onResetEqFlat: () -> Unit,
     onUndoEq: () -> Unit,
     onRestoreSavedEq: () -> Unit,
+    onBassStrengthChange: (Int) -> Unit,
+    onPreampDbChange: (Float) -> Unit,
+    onToggleNightMode: (Boolean) -> Unit,
+    onToggleSystemMute: (Boolean) -> Unit,
+    autoEqState: AutoEqUiState? = null,
+    onImportAutoEqText: ((rawText: String, fileName: String) -> Boolean)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm)) {
         OutlinedButton(
@@ -558,6 +642,12 @@ private fun BoostEqAccordion(
                 onResetToFlat = onResetEqFlat,
                 onUndoEq = onUndoEq,
                 onRestoreSaved = onRestoreSavedEq,
+                onBassStrengthChange = onBassStrengthChange,
+                onPreampDbChange = onPreampDbChange,
+                onToggleNightMode = onToggleNightMode,
+                onToggleSystemMute = onToggleSystemMute,
+                autoEqState = autoEqState,
+                onImportAutoEqText = onImportAutoEqText,
             )
         }
     }

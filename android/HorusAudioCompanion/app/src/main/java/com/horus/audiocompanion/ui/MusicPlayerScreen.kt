@@ -48,6 +48,7 @@ import com.horus.audiocompanion.BuildConfig
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.HorusMusicPlayer
 import com.horus.audiocompanion.audio.MusicPlayerUiState
+import com.horus.audiocompanion.ui.components.CompactMusicNowPlayingBar
 import com.horus.audiocompanion.data.AudioLibraryCategory
 import com.horus.audiocompanion.data.LibrarySortOrder
 import com.horus.audiocompanion.data.LocalAudioLibraryFilter
@@ -104,6 +105,7 @@ fun PlayerScreen(
     val listState = rememberLazyListState()
     val currentTrack = playerState.playlist.getOrNull(playerState.currentIndex)
     var showQueuePanel by remember { mutableStateOf(false) }
+    var expandPlayerCard by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var showDebugDiag by remember { mutableStateOf(false) }
     var selectedGroupFilter by remember { mutableStateOf<String?>(null) }
@@ -136,23 +138,38 @@ fun PlayerScreen(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
     ) {
-        MusicNowPlayingCard(
-            playerState = playerState,
-            currentTrack = currentTrack,
-            artworkBitmap = artworkBitmap,
-            onSeek = onSeek,
-            onToggleShuffle = onToggleShuffle,
-            onPrevious = onPrevious,
-            onTogglePlayPause = onTogglePlayPause,
-            onNext = onNext,
-            onToggleRepeat = onToggleRepeat,
-            onCycleSpeed = {
-                val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                onSetPlaybackSpeed(speeds[(speeds.indexOf(playerState.playbackSpeed) + 1) % speeds.size])
-            },
-            onOpenSleepDialog = { showSleepDialog = true },
-            onToggleQueuePanel = { showQueuePanel = !showQueuePanel },
-        )
+        if (currentTrack != null) {
+            if (expandPlayerCard) {
+                MusicNowPlayingCard(
+                    playerState = playerState,
+                    currentTrack = currentTrack,
+                    artworkBitmap = artworkBitmap,
+                    onSeek = onSeek,
+                    onToggleShuffle = onToggleShuffle,
+                    onPrevious = onPrevious,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onNext = onNext,
+                    onToggleRepeat = onToggleRepeat,
+                    onCycleSpeed = {
+                        val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                        onSetPlaybackSpeed(speeds[(speeds.indexOf(playerState.playbackSpeed) + 1) % speeds.size])
+                    },
+                    onOpenSleepDialog = { showSleepDialog = true },
+                    onToggleQueuePanel = { showQueuePanel = !showQueuePanel },
+                )
+            } else {
+                CompactMusicNowPlayingBar(
+                    currentTrack = currentTrack,
+                    playerState = playerState,
+                    expanded = expandPlayerCard,
+                    onToggleExpand = { expandPlayerCard = !expandPlayerCard },
+                    onToggleShuffle = onToggleShuffle,
+                    onToggleRepeat = onToggleRepeat,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onNext = onNext,
+                )
+            }
+        }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm)) {
             if (!libraryState.hasAudioPermission) {

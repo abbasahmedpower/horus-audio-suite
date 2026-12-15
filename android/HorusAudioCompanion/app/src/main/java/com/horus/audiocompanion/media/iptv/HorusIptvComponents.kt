@@ -1,11 +1,15 @@
 package com.horus.audiocompanion.media.iptv
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
@@ -25,11 +29,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
+import kotlin.math.absoluteValue
 
 @Composable
 internal fun IptvSourceConfigCard(
@@ -173,12 +186,45 @@ internal fun IptvSourceConfigCard(
 }
 
 @Composable
+internal fun IptvChannelBadge(
+    title: String,
+    logoUrl: String?,
+    modifier: Modifier = Modifier,
+) {
+    val palette = listOf(
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.secondary,
+        MaterialTheme.colorScheme.tertiary,
+    )
+    val badgeColor = palette[(title.hashCode().absoluteValue) % palette.size]
+    val initial = title.trim().firstOrNull()?.uppercase() ?: "?"
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(HorusDesignTokens.RadiusButton))
+            .background(badgeColor.copy(alpha = 0.20f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = initial, color = badgeColor, fontWeight = FontWeight.Bold)
+        if (!logoUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(logoUrl).crossfade(true).build(),
+                contentDescription = title,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
 internal fun IptvStreamRowCard(
     title: String,
     subtitle: String,
     isFavorite: Boolean,
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit,
+    logoUrl: String? = null,
 ) {
     Card(
         onClick = onPlay,
@@ -190,12 +236,13 @@ internal fun IptvStreamRowCard(
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget)
                 .padding(horizontal = HorusDesignTokens.SpaceMd, vertical = HorusDesignTokens.SpaceSm),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IptvChannelBadge(title = title, logoUrl = logoUrl)
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(

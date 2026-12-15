@@ -179,4 +179,151 @@ class HorusVolumeBoostEngineTest {
         assertEquals(1, h3.releasedCount)
         assertFalse(e3.state.value.masterEnabled)
     }
+
+    @Test
+    fun engine_doesNotClaimEnabledAtZeroGainOrNoTargets_andPreservesSessionZeroFailureState() {
+        val routeKey = DeviceRouteKey("Xiaomi", "23117RA68G", 36, "Phone Speaker")
+        val verifiedS0 = TruthProbeEvaluator.evaluateMeasurement(
+            "LoudnessEnhancer(0)", 0, true, true, true, 6f, -30f, -24.5f, ProbeMeasurementMethod.VISUALIZER_RMS,
+        )
+        val rec = DeviceTruthProbeRecord(routeKey, 100L, verifiedS0, verifiedS0, verifiedS0)
+
+        var failS0Create = false
+        var failS0EnableAfterCreate = false
+        val s0Handle = FakeEffectHandle()
+        val factory = object : HorusAudioEffectFactory {
+            override fun createForSession(
+                sessionId: AudioSessionId,
+                onControlLost: (AudioSessionId) -> Unit,
+            ): Result<HorusEffectHandle> = Result.failure(UnsupportedOperationException("none"))
+
+            override fun createVerifiedGlobalSessionZero(
+                onControlLost: (AudioSessionId) -> Unit,
+            ): Result<HorusEffectHandle> {
+                if (failS0Create) return Result.failure(IllegalStateException("HAL creation refused"))
+                return Result.success(
+                    object : HorusEffectHandle {
+                        override val backendType = AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO
+                        override fun setTargetGainMillibels(mb: Int) = s0Handle.setTargetGainMillibels(mb)
+                        override fun setEnabled(enabled: Boolean): AudioEffectStatus {
+                            if (enabled && failS0EnableAfterCreate) return AudioEffectStatus.CONTROL_NOT_GRANTED
+                            return s0Handle.setEnabled(enabled)
+                        }
+                        override fun hasControl() = true
+                        override fun release() = s0Handle.release()
+                    },
+                )
+            }
+        }
+
+        val engine = HorusVolumeBoostEngine(factory)
+
+        // 1) Boost ON with 0% slider -> STANDBY_ZERO_GAIN & DISABLED (never ENABLED)
+        engine.setIntensity(0)
+        engine.setMasterEnabled(true)
+        engine.awaitIdleForTest()
+        assertEquals(AudioEffectStatus.DISABLED, engine.state.value.activeStatus)
+        assertEquals(BoostActivationState.STANDBY_ZERO_GAIN, engine.state.value.activationState)
+
+        // 2) Boost ON with >0% slider but zero targets -> WAITING_FOR_TARGET & DISABLED (never ENABLED)
+        engine.setIntensity(50)
+        engine.awaitIdleForTest()
+        assertEquals(AudioEffectStatus.DISABLED, engine.state.value.activeStatus)
+        assertEquals(BoostActivationState.WAITING_FOR_TARGET, engine.state.value.activationState)
+
+        // 3) Opt-in verified Session-0 while masterEnabled=true & 50% -> ACTIVE_SUPPORTED_TARGET
+        engine.setGlobalMixEnabled(true, rec, routeKey)
+        engine.awaitIdleForTest()
+        assertTrue(engine.state.value.globalMixEnabled)
+        assertEquals(AudioEffectStatus.ENABLED, engine.state.value.activeStatus)
+        assertEquals(BoostActivationState.ACTIVE_SUPPORTED_TARGET, engine.state.value.activationState)
+
+        // 4) Repeated OFF/ON where Session-0 creation fails on re-enable -> must NOT overwrite globalMixEnabled=false!
+        engine.setMasterEnabled(false)
+        engine.awaitIdleForTest()
+        assertEquals(BoostActivationState.OFF, engine.state.value.activationState)
+
+        failS0Create = true
+        // Wait: globalMixEnabled was still true while OFF, so turning ON triggers ensureGlobalHandleLocked
+        // which calls disableGlobalMixLocked when creation fails; setMasterEnabled must preserve that!
+        // First clear existing handle via route reset + re-enable opt-in under failure:
+        engine.onOutputRouteChanged(routeKey, isHeadsetDisconnect = false)
+        engine.awaitIdleForTest()
+        failS0Create = false
+        engine.setGlobalMixEnabled(true, rec, routeKey)
+        engine.awaitIdleForTest()
+        failS0EnableAfterCreate = true
+        engine.setIntensity(100)
+        engine.setMasterEnabled(true)
+        engine.awaitIdleForTest()
+        assertFalse("Stale cur must not restore globalMixEnabled=true on failure", engine.state.value.globalMixEnabled)
+        assertEquals(AudioEffectStatus.CONTROL_NOT_GRANTED, engine.state.value.activeStatus)
+        assertEquals(BoostActivationState.FAILED, engine.state.value.activationState)
+        assertTrue(s0Handle.releasedCount >= 1)
+
+        engine.shutdown()
+    }
+
+    @Test
+    fun userGlobalStackAndDspParams_attachWithoutWaitingAndPropagateNightModeBassMute() {
+        var lastParams: HorusExternalDspParams? = null
+        val s0Handle = object : HorusEffectHandle {
+            override val backendType: AudioEffectBackend = AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO
+            var enabled = false
+            var released = false
+            override fun setTargetGainMillibels(mb: Int): AudioEffectStatus = AudioEffectStatus.UPDATED
+            override fun applyDspParams(params: HorusExternalDspParams): AudioEffectStatus {
+                lastParams = params
+                return setEnabled(params.hasActiveProcessing)
+            }
+            override fun setEnabled(enabled: Boolean): AudioEffectStatus {
+                this.enabled = enabled
+                return if (enabled) AudioEffectStatus.ENABLED else AudioEffectStatus.DISABLED
+            }
+            override fun hasControl(): Boolean = !released
+            override fun release(): AudioEffectStatus {
+                released = true
+                return AudioEffectStatus.RELEASED
+            }
+        }
+        val factory = object : HorusAudioEffectFactory {
+            override fun createForSession(
+                sessionId: AudioSessionId,
+                onControlLost: (AudioSessionId) -> Unit,
+            ): Result<HorusEffectHandle> = Result.failure(UnsupportedOperationException("unused"))
+            override fun createVerifiedGlobalSessionZero(
+                onControlLost: (AudioSessionId) -> Unit,
+            ): Result<HorusEffectHandle> = Result.success(s0Handle)
+        }
+
+        val engine = HorusVolumeBoostEngine(factory)
+        val routeKey = DeviceRouteKey("Xiaomi", "23117RA68G", 36, "Phone Speaker")
+        engine.setPolicyTier(BoostPolicyTier.EXTENDED)
+        engine.updateDspParams {
+            it.copy(
+                bassStrength = 700,
+                nightModeEnabled = true,
+                preampDb = 3.0f,
+                eqBypass = false,
+            )
+        }
+        engine.setUserGlobalStackEnabled(
+            enabled = true,
+            currentRouteKey = routeKey,
+            reason = "User Sound Studio / Night Mode enabled",
+        )
+        engine.awaitIdleForTest()
+
+        assertTrue(engine.state.value.globalMixEnabled)
+        assertTrue(s0Handle.enabled)
+        assertEquals(700, lastParams?.bassStrength)
+        assertEquals(true, lastParams?.nightModeEnabled)
+        assertEquals(3.0f, lastParams?.preampDb ?: 0f, 1e-4f)
+
+        engine.updateDspParams { it.copy(muted = true) }
+        engine.awaitIdleForTest()
+        assertEquals(true, lastParams?.muted)
+
+        engine.shutdown()
+    }
 }

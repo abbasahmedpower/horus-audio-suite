@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.security.MessageDigest
 
 enum class PersistedImageLoadState {
@@ -28,7 +29,66 @@ data class PersistedSlotResult(
     val sha256: String? = null,
     val license: String? = null,
     val sourcePage: String? = null,
+    val provenance: String? = null,
 )
+
+data class WikimediaImageMatch(
+    val imageUrl: String,
+    val title: String,
+    val license: String,
+    val sourcePage: String,
+)
+
+object WikimediaCommonsSearcher {
+    fun buildSearchApiUrl(query: String): String {
+        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+        return "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=$encoded&gsrlimit=3&prop=imageinfo&iiprop=url|mime|extmetadata&iiurlwidth=512&format=json"
+    }
+
+    fun parseWikimediaResponse(json: String): WikimediaImageMatch? {
+        return runCatching {
+            val root = HorusMiniJson.parse(json) as? Map<*, *> ?: return null
+            val query = root["query"] as? Map<*, *> ?: return null
+            val pages = query["pages"] as? Map<*, *> ?: return null
+            for (pageAny in pages.values) {
+                val page = pageAny as? Map<*, *> ?: continue
+                val title = page["title"]?.toString().orEmpty()
+                val infoArr = page["imageinfo"] as? List<*> ?: continue
+                val info = infoArr.firstOrNull() as? Map<*, *> ?: continue
+                val url = info["thumburl"]?.toString()?.ifBlank { null }
+                    ?: info["url"]?.toString()?.ifBlank { null }
+                    ?: continue
+                if (!url.startsWith("https://", ignoreCase = true)) continue
+                val lowerUrl = url.lowercase()
+                if (lowerUrl.endsWith(".svg") || lowerUrl.endsWith(".pdf")) continue
+                val extMeta = info["extmetadata"] as? Map<*, *>
+                val licenseObj = extMeta?.get("LicenseShortName") as? Map<*, *>
+                val license = licenseObj?.get("value")?.toString()?.ifBlank { "Wikimedia Commons" }
+                    ?: "Wikimedia Commons"
+                val descUrl = info["descriptionurl"]?.toString()?.ifBlank { "https://commons.wikimedia.org" }
+                    ?: "https://commons.wikimedia.org"
+                return WikimediaImageMatch(
+                    imageUrl = url,
+                    title = title,
+                    license = license,
+                    sourcePage = descUrl,
+                )
+            }
+            null
+        }.getOrNull()
+    }
+
+    suspend fun searchHeadsetPhoto(
+        query: String,
+        fetcher: EarbudsImageHttpFetcher = HttpUrlConnectionImageFetcher(),
+    ): WikimediaImageMatch? {
+        if (query.isBlank()) return null
+        val apiUrl = buildSearchApiUrl(query)
+        val res = fetcher.fetchBytes(apiUrl, maxBytes = 512 * 1024)
+        val raw = res.getOrNull()?.toString(Charsets.UTF_8) ?: return null
+        return parseWikimediaResponse(raw)
+    }
+}
 
 interface EarbudsImageHttpFetcher {
     suspend fun fetchBytes(url: String, maxBytes: Int): Result<ByteArray>
@@ -44,6 +104,7 @@ class HttpUrlConnectionImageFetcher : EarbudsImageHttpFetcher {
                 connectTimeout = 5_000
                 readTimeout = 8_000
                 instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "HorusAudioSuite/10.1.0")
             }
             try {
                 val code = conn.responseCode
@@ -86,6 +147,7 @@ class EarbudsImageRepository(
     private val delayFn: suspend (Long) -> Unit = { ms -> delay(ms) },
 ) {
     companion object {
+        const val OWNER_ARTWORK_CATALOG_URL = "https://raw.githubusercontent.com/abbasahmedpower/horus-earbuds-artwork/main/catalog.json"
         const val MAX_IMAGE_BYTES = 2 * 1024 * 1024 // 2 MiB
         private const val MAX_ATTEMPTS = 3
         private const val INITIAL_BACKOFF_MS = 250L
@@ -147,6 +209,97 @@ class EarbudsImageRepository(
         return target
     }
 
+    fun findAnyLocalPhoto(modelId: String, slot: EarbudsImageSlot): PersistedSlotResult? {
+        val target = slotFile(modelId, slot)
+        val metaFile = metadataFile(modelId, slot)
+        if (!target.exists() || target.length() !in 1L..MAX_IMAGE_BYTES.toLong()) return null
+        val meta = runCatching {
+            if (metaFile.exists()) HorusMiniJson.parse(metaFile.readText()) as? Map<*, *> else null
+        }.getOrNull()
+        return PersistedSlotResult(
+            slot = slot,
+            file = target,
+            loadState = PersistedImageLoadState.PERSISTENT_LOCAL,
+            sha256 = meta?.get("sha256")?.toString(),
+            license = meta?.get("license")?.toString(),
+            sourcePage = meta?.get("source_page")?.toString(),
+            provenance = meta?.get("provenance")?.toString() ?: "user",
+        )
+    }
+
+    fun saveCustomOrFetchedPhoto(
+        modelId: String,
+        slot: EarbudsImageSlot,
+        bytes: ByteArray,
+        sourceUrl: String,
+        license: String,
+        sourcePage: String,
+        provenance: String = "user",
+    ): PersistedSlotResult? {
+        if (bytes.isEmpty() || bytes.size > MAX_IMAGE_BYTES) return null
+        val actualSha = sha256Hex(bytes)
+        val target = slotFile(modelId, slot)
+        val metaFile = metadataFile(modelId, slot)
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${slot.fileStem}.tmp")
+        tmp.writeBytes(bytes)
+        if (target.exists()) target.delete()
+        tmp.renameTo(target)
+        val metaJson = """{"sha256":"$actualSha","url":"${escapeJson(sourceUrl)}","license":"${escapeJson(license)}","source_page":"${escapeJson(sourcePage)}","provenance":"${escapeJson(provenance)}","fetched_date":"local"}"""
+        metaFile.writeText(metaJson, Charsets.UTF_8)
+        return PersistedSlotResult(
+            slot = slot,
+            file = target,
+            loadState = PersistedImageLoadState.PERSISTENT_LOCAL,
+            sha256 = actualSha,
+            license = license,
+            sourcePage = sourcePage,
+            provenance = provenance,
+        )
+    }
+
+    /**
+     * Layer 1 optional owner artwork catalog fetch (`official` / `ai_rendered` provenance).
+     */
+    suspend fun fetchOwnerArtworkCatalogForModel(
+        modelId: String,
+        allowMobileData: Boolean = false,
+    ): Int {
+        if (!allowMobileData && !isWifiConnected()) return 0
+        val raw = fetcher.fetchBytes(OWNER_ARTWORK_CATALOG_URL, 512 * 1024).getOrNull()?.toString(Charsets.UTF_8) ?: return 0
+        val root = runCatching { HorusMiniJson.parse(raw) as? Map<*, *> }.getOrNull() ?: return 0
+        val entry = root[modelId] as? Map<*, *> ?: return 0
+        val provenance = entry["provenance"]?.toString()?.takeIf { it == "official" || it == "ai_rendered" } ?: "official"
+        var saved = 0
+        for (slot in EarbudsImageSlot.entries) {
+            val url = entry[slot.fileStem]?.toString()?.takeIf { it.startsWith("https://", ignoreCase = true) } ?: continue
+            val bytes = fetcher.fetchBytes(url, MAX_IMAGE_BYTES).getOrNull() ?: continue
+            if (saveCustomOrFetchedPhoto(modelId, slot, bytes, url, "HORUS Owner Repo", OWNER_ARTWORK_CATALOG_URL, provenance) != null) {
+                saved++
+            }
+        }
+        return saved
+    }
+
+    suspend fun autoFetchWikimediaPhoto(
+        modelId: String,
+        searchQuery: String,
+        allowMobileData: Boolean = true,
+    ): PersistedSlotResult? {
+        if (!allowMobileData && !isWifiConnected()) return null
+        val match = WikimediaCommonsSearcher.searchHeadsetPhoto(searchQuery, fetcher) ?: return null
+        val bytes = fetcher.fetchBytes(match.imageUrl, MAX_IMAGE_BYTES).getOrNull() ?: return null
+        return saveCustomOrFetchedPhoto(
+            modelId = modelId,
+            slot = EarbudsImageSlot.FULL,
+            bytes = bytes,
+            sourceUrl = match.imageUrl,
+            license = match.license,
+            sourcePage = match.sourcePage,
+            provenance = "official",
+        )
+    }
+
     suspend fun resolveAllSlots(
         modelId: String,
         images: EarbudsFourViewImages,
@@ -154,7 +307,13 @@ class EarbudsImageRepository(
     ): Map<EarbudsImageSlot, PersistedSlotResult> {
         val out = LinkedHashMap<EarbudsImageSlot, PersistedSlotResult>()
         for (slot in EarbudsImageSlot.entries) {
-            out[slot] = resolveSlot(modelId, slot, images.specFor(slot), allowMobileData)
+            val spec = images.specFor(slot)
+            out[slot] = if (spec != null) {
+                resolveSlot(modelId, slot, spec, allowMobileData)
+            } else {
+                findAnyLocalPhoto(modelId, slot)
+                    ?: PersistedSlotResult(slot = slot, file = null, loadState = PersistedImageLoadState.BUNDLED_FALLBACK)
+            }
         }
         return out
     }

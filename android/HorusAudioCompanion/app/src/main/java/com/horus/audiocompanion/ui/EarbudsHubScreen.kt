@@ -18,10 +18,13 @@ import androidx.compose.material.icons.rounded.DevicesOther
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -38,19 +41,25 @@ import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.AcousticLocatorUiState
 import com.horus.audiocompanion.audio.LocatorChannel
 import com.horus.audiocompanion.audio.LocatorMode
+import com.horus.audiocompanion.audio.MaskingSoundKind
+import com.horus.audiocompanion.audio.NoiseCompensationUiState
 import com.horus.audiocompanion.audio.TransparencyUiState
 import com.horus.audiocompanion.bluetooth.ActiveBluetoothCodecSnapshot
 import com.horus.audiocompanion.bluetooth.EarbudsCatalogEntry
 import com.horus.audiocompanion.bluetooth.PerDeviceAudioProfile
 import com.horus.audiocompanion.bluetooth.TelemetrySource
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
+import com.horus.audiocompanion.multipoint.LanPeerInfo
 import com.horus.audiocompanion.multipoint.MultipointUiState
+import com.horus.audiocompanion.touch.TouchGuardUiState
 import com.horus.audiocompanion.ui.components.EarbudsCapabilitiesAndFirmwareScreen
 import com.horus.audiocompanion.ui.components.EarbudsPerDeviceProfileScreen
 import com.horus.audiocompanion.ui.components.HorusScreenStateCard
 import com.horus.audiocompanion.ui.components.HorusScreenStateKind
+import com.horus.audiocompanion.ui.components.HorusSwitch
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 import com.horus.audiocompanion.viewmodel.HorusDashboardUiState
+import kotlin.math.roundToLong
 
 enum class EarbudsDetailSection {
     SIGNAL_MONITOR,
@@ -80,6 +89,7 @@ fun EarbudsHubScreen(
     onStartTransparency: () -> Unit,
     onStopTransparency: () -> Unit,
     onRequestMicPermission: () -> Unit,
+    onRequestTransparencyMicPermission: () -> Unit = onRequestMicPermission,
     onSelectLocatorMode: (LocatorMode) -> Unit,
     onSelectLocatorChannel: (LocatorChannel) -> Unit,
     onRefreshLocatorRoute: () -> Unit,
@@ -96,6 +106,22 @@ fun EarbudsHubScreen(
     onRefreshCodec: () -> Unit = {},
     onSaveDeviceProfile: (PerDeviceAudioProfile) -> Unit = {},
     onSelectManualModel: (EarbudsCatalogEntry?) -> Unit = {},
+    onTransparencyGainChange: (Float) -> Unit = {},
+    onTransparencyWindFilterChange: (Boolean) -> Unit = {},
+    onTransparencyMuteChange: (Boolean) -> Unit = {},
+    noiseCompensationState: NoiseCompensationUiState = NoiseCompensationUiState(),
+    onStartVirtualAnc: () -> Unit = {},
+    onStopVirtualAnc: () -> Unit = {},
+    onMaskingChange: (MaskingSoundKind, Float) -> Unit = { _, _ -> },
+    onVoiceClarityChange: (Boolean) -> Unit = {},
+    touchGuardTelemetry: TouchGuardUiState = TouchGuardUiState(),
+    onTouchGuardEnabledChange: (Boolean) -> Unit = {},
+    onTouchGuardLockMediaChange: (Boolean) -> Unit = {},
+    onTouchGuardDebounceChange: (Long) -> Unit = {},
+    onTouchGuardResetCounters: () -> Unit = {},
+    onToggleLanDiscovery: () -> Unit = {},
+    onRequestAudioHandoff: (LanPeerInfo) -> Unit = {},
+    onToggleAutoHandoffOnCall: (Boolean) -> Unit = {},
 ) {
     var activeDetail by remember { mutableStateOf<EarbudsDetailSection?>(null) }
 
@@ -117,6 +143,20 @@ fun EarbudsHubScreen(
                 onStartTransparency = onStartTransparency,
                 onStopTransparency = onStopTransparency,
                 onRequestMicPermission = onRequestMicPermission,
+                onRequestTransparencyMicPermission = onRequestTransparencyMicPermission,
+                onTransparencyGainChange = onTransparencyGainChange,
+                onTransparencyWindFilterChange = onTransparencyWindFilterChange,
+                onTransparencyMuteChange = onTransparencyMuteChange,
+                noiseCompensationState = noiseCompensationState,
+                onStartVirtualAnc = onStartVirtualAnc,
+                onStopVirtualAnc = onStopVirtualAnc,
+                onMaskingChange = onMaskingChange,
+                onVoiceClarityChange = onVoiceClarityChange,
+                touchGuardTelemetry = touchGuardTelemetry,
+                onTouchGuardEnabledChange = onTouchGuardEnabledChange,
+                onTouchGuardLockMediaChange = onTouchGuardLockMediaChange,
+                onTouchGuardDebounceChange = onTouchGuardDebounceChange,
+                onTouchGuardResetCounters = onTouchGuardResetCounters,
                 onSelectLocatorMode = onSelectLocatorMode,
                 onSelectLocatorChannel = onSelectLocatorChannel,
                 onRefreshLocatorRoute = onRefreshLocatorRoute,
@@ -142,6 +182,9 @@ fun EarbudsHubScreen(
                     onSelectDevice = onSelectDevice,
                     onRefreshMultipointLink = onRefreshMultipointLink,
                     onToggleCallPriority = onToggleCallPriority,
+                    onToggleLanDiscovery = onToggleLanDiscovery,
+                    onRequestAudioHandoff = onRequestAudioHandoff,
+                    onToggleAutoHandoffOnCall = onToggleAutoHandoffOnCall,
                     onRefreshCodec = onRefreshCodec,
                     onSaveDeviceProfile = onSaveDeviceProfile,
                 )
@@ -200,6 +243,9 @@ fun EarbudsHubScreen(
                 onSelectDevice = onSelectDevice,
                 onRefreshMultipointLink = onRefreshMultipointLink,
                 onToggleCallPriority = onToggleCallPriority,
+                onToggleLanDiscovery = onToggleLanDiscovery,
+                onRequestAudioHandoff = onRequestAudioHandoff,
+                onToggleAutoHandoffOnCall = onToggleAutoHandoffOnCall,
                 onRefreshCodec = onRefreshCodec,
                 onSaveDeviceProfile = onSaveDeviceProfile,
             )
@@ -219,6 +265,20 @@ fun EarbudsHubScreen(
         onStartTransparency = onStartTransparency,
         onStopTransparency = onStopTransparency,
         onRequestMicPermission = onRequestMicPermission,
+        onRequestTransparencyMicPermission = onRequestTransparencyMicPermission,
+        onTransparencyGainChange = onTransparencyGainChange,
+        onTransparencyWindFilterChange = onTransparencyWindFilterChange,
+        onTransparencyMuteChange = onTransparencyMuteChange,
+        noiseCompensationState = noiseCompensationState,
+        onStartVirtualAnc = onStartVirtualAnc,
+        onStopVirtualAnc = onStopVirtualAnc,
+        onMaskingChange = onMaskingChange,
+        onVoiceClarityChange = onVoiceClarityChange,
+        touchGuardTelemetry = touchGuardTelemetry,
+        onTouchGuardEnabledChange = onTouchGuardEnabledChange,
+        onTouchGuardLockMediaChange = onTouchGuardLockMediaChange,
+        onTouchGuardDebounceChange = onTouchGuardDebounceChange,
+        onTouchGuardResetCounters = onTouchGuardResetCounters,
         onSelectLocatorMode = onSelectLocatorMode,
         onSelectLocatorChannel = onSelectLocatorChannel,
         onRefreshLocatorRoute = onRefreshLocatorRoute,
@@ -243,6 +303,7 @@ private fun EarbudsOverviewList(
     onStartTransparency: () -> Unit,
     onStopTransparency: () -> Unit,
     onRequestMicPermission: () -> Unit,
+    onRequestTransparencyMicPermission: () -> Unit = onRequestMicPermission,
     onSelectLocatorMode: (LocatorMode) -> Unit,
     onSelectLocatorChannel: (LocatorChannel) -> Unit,
     onRefreshLocatorRoute: () -> Unit,
@@ -251,6 +312,22 @@ private fun EarbudsOverviewList(
     onOpenDetail: (EarbudsDetailSection) -> Unit,
     onSelectManualModel: (EarbudsCatalogEntry?) -> Unit = {},
     modifier: Modifier = Modifier,
+    onTransparencyGainChange: (Float) -> Unit = {},
+    onTransparencyWindFilterChange: (Boolean) -> Unit = {},
+    onTransparencyMuteChange: (Boolean) -> Unit = {},
+    noiseCompensationState: NoiseCompensationUiState = NoiseCompensationUiState(),
+    onStartVirtualAnc: () -> Unit = {},
+    onStopVirtualAnc: () -> Unit = {},
+    onMaskingChange: (MaskingSoundKind, Float) -> Unit = { _, _ -> },
+    onVoiceClarityChange: (Boolean) -> Unit = {},
+    touchGuardTelemetry: TouchGuardUiState = TouchGuardUiState(),
+    onTouchGuardEnabledChange: (Boolean) -> Unit = {},
+    onTouchGuardLockMediaChange: (Boolean) -> Unit = {},
+    onTouchGuardDebounceChange: (Long) -> Unit = {},
+    onTouchGuardResetCounters: () -> Unit = {},
+    onToggleLanDiscovery: () -> Unit = {},
+    onRequestAudioHandoff: (LanPeerInfo) -> Unit = {},
+    onToggleAutoHandoffOnCall: (Boolean) -> Unit = {},
 ) {
     LazyColumn(
         modifier = modifier,
@@ -280,10 +357,30 @@ private fun EarbudsOverviewList(
             HorusNoiseControlCard(
                 hardwareAncSupported = false,
                 hardwareTransparencySupported = false,
+                isLowLatencyWiredRoute = activeCodec.activeAudioRouteName?.contains("USB", ignoreCase = true) == true ||
+                    activeCodec.activeAudioRouteName?.contains("Wired", ignoreCase = true) == true,
                 transparencyState = transparencyState,
+                noiseCompensationState = noiseCompensationState,
                 onStartTransparency = onStartTransparency,
                 onStopTransparency = onStopTransparency,
+                onStartVirtualAnc = onStartVirtualAnc,
+                onStopVirtualAnc = onStopVirtualAnc,
+                onMaskingChange = onMaskingChange,
+                onVoiceClarityChange = onVoiceClarityChange,
                 onRequestMicPermission = onRequestMicPermission,
+                onRequestTransparencyMicPermission = onRequestTransparencyMicPermission,
+                onTransparencyGainChange = onTransparencyGainChange,
+                onTransparencyWindFilterChange = onTransparencyWindFilterChange,
+                onTransparencyMuteChange = onTransparencyMuteChange,
+            )
+        }
+        item {
+            TouchGuardCard(
+                telemetry = touchGuardTelemetry,
+                onEnabledChange = onTouchGuardEnabledChange,
+                onLockMediaChange = onTouchGuardLockMediaChange,
+                onDebounceChange = onTouchGuardDebounceChange,
+                onResetCounters = onTouchGuardResetCounters,
             )
         }
         item {
@@ -347,6 +444,99 @@ private fun EarbudsOverviewList(
 }
 
 @Composable
+private fun TouchGuardCard(
+    telemetry: TouchGuardUiState,
+    onEnabledChange: (Boolean) -> Unit,
+    onLockMediaChange: (Boolean) -> Unit,
+    onDebounceChange: (Long) -> Unit,
+    onResetCounters: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(HorusDesignTokens.RadiusCard),
+    ) {
+        Column(
+            modifier = Modifier.padding(HorusDesignTokens.SpaceLg),
+            verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
+        ) {
+            Text(
+                text = stringResource(R.string.touch_guard_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = stringResource(R.string.touch_guard_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.touch_guard_enable_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                HorusSwitch(
+                    checked = telemetry.guardEnabled,
+                    onCheckedChange = onEnabledChange,
+                    contentDescriptionLabel = stringResource(R.string.touch_guard_enable_label),
+                )
+            }
+            if (telemetry.guardEnabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.touch_guard_lock_media_label),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    HorusSwitch(
+                        checked = telemetry.lockMediaButtons,
+                        onCheckedChange = onLockMediaChange,
+                        contentDescriptionLabel = stringResource(R.string.touch_guard_lock_media_label),
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.touch_guard_debounce_fmt, telemetry.debounceWindowMs),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Slider(
+                    value = telemetry.debounceWindowMs.toFloat().coerceIn(300f, 2000f),
+                    onValueChange = { onDebounceChange(it.roundToLong()) },
+                    valueRange = 300f..2000f,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.touch_guard_stats_fmt,
+                        telemetry.blockedCount,
+                        telemetry.debouncedCount,
+                        telemetry.allowedCount,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (telemetry.lastKeyLabel != "None") {
+                    Text(
+                        text = stringResource(R.string.touch_guard_last_key_fmt, telemetry.lastKeyLabel),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                OutlinedButton(onClick = onResetCounters) {
+                    Text(stringResource(R.string.touch_guard_reset_btn))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun EarbudsToolRow(
     icon: ImageVector,
     title: String,
@@ -396,6 +586,9 @@ private fun EarbudsDetailContent(
     onSelectDevice: (String) -> Unit,
     onRefreshMultipointLink: (Boolean) -> Unit,
     onToggleCallPriority: (Boolean) -> Unit,
+    onToggleLanDiscovery: () -> Unit = {},
+    onRequestAudioHandoff: (LanPeerInfo) -> Unit = {},
+    onToggleAutoHandoffOnCall: (Boolean) -> Unit = {},
     onRefreshCodec: () -> Unit,
     onSaveDeviceProfile: (PerDeviceAudioProfile) -> Unit,
 ) {
@@ -419,6 +612,9 @@ private fun EarbudsDetailContent(
             hasConnectPermission = hasBluetoothPermissions,
             onRefreshLink = onRefreshMultipointLink,
             onToggleCallPriority = onToggleCallPriority,
+            onToggleLanDiscovery = onToggleLanDiscovery,
+            onRequestAudioHandoff = onRequestAudioHandoff,
+            onToggleAutoHandoffOnCall = onToggleAutoHandoffOnCall,
         )
         EarbudsDetailSection.FIRMWARE_AND_CAPS -> EarbudsCapabilitiesAndFirmwareScreen(
             snap = snap,

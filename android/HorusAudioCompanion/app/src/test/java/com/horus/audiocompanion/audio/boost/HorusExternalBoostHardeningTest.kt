@@ -161,15 +161,15 @@ class HorusExternalBoostHardeningTest {
         val engine = HorusVolumeBoostEngine(factory)
         engine.setPolicyTier(BoostPolicyTier.LAB)
         engine.setMasterEnabled(true)
-        engine.setRequestedGainDb(48.0f) // LAB request: Session-0 MUST cap at 12 dB (1200 mB), Tier-2 at 20 dB (2000 mB)
+        engine.setRequestedGainDb(48.0f) // LAB request: scales up to lifted 64 dB cap (4800 mB)
         engine.onThirdPartySessionOpened("com.example.music", 111)
         engine.setGlobalMixEnabled(enabled = true, probeRecord = btRecord, currentRouteKey = btKey)
         assertTrue(engine.awaitIdleForTest())
 
         assertTrue(engine.state.value.globalMixEnabled)
         assertTrue(globalHandle.enabled)
-        assertEquals(1200, globalHandle.lastGainMb) // Single-source-of-truth EXPERIMENTAL_SESSION_ZERO cap = 12 dB
-        assertEquals(2000, sessionHandle.lastGainMb) // Single-source-of-truth ANDROID_LOUDNESS_ENHANCER cap = 20 dB
+        assertEquals(4800, globalHandle.lastGainMb) // Single-source-of-truth EXPERIMENTAL_SESSION_ZERO cap = 64 dB
+        assertEquals(4800, sessionHandle.lastGainMb) // Single-source-of-truth ANDROID_LOUDNESS_ENHANCER cap = 64 dB
 
         // Task 9: Instant safety release on headset disconnect -> releases both handles, drops gain to 0, clears Session-0
         engine.onOutputRouteChanged(speakerKey, isHeadsetDisconnect = true)
@@ -191,16 +191,16 @@ class HorusExternalBoostHardeningTest {
         assertEquals(6.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.DEFAULT_SAFE, AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER), 1e-4f)
         assertEquals(6.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.DEFAULT_SAFE, AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO), 1e-4f)
 
-        // EXTENDED = 20 dB for PCM & native per-session; 12 dB for experimental Session-0
+        // EXTENDED = 20 dB across PCM, native per-session, and Session-0
         assertEquals(20.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.EXTENDED, AudioEffectBackend.HORUS_PCM_DSP), 1e-4f)
         assertEquals(20.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.EXTENDED, AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER), 1e-4f)
-        assertEquals(12.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.EXTENDED, AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO), 1e-4f)
+        assertEquals(20.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.EXTENDED, AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO), 1e-4f)
 
-        // LAB = 64 dB for -1.0 dBTP limited PCM/Capture; 20 dB for native Android effects; 12 dB for Session-0
+        // LAB = 64 dB across PCM, Capture, native Android effects, and Session-0
         assertEquals(64.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.HORUS_PCM_DSP), 1e-4f)
         assertEquals(64.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.EXPERIMENTAL_PLAYBACK_CAPTURE), 1e-4f)
-        assertEquals(20.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER), 1e-4f)
-        assertEquals(12.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO), 1e-4f)
+        assertEquals(64.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER), 1e-4f)
+        assertEquals(64.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO), 1e-4f)
     }
 
     // --- Task 3: Shizuku Session Discovery ---
@@ -506,10 +506,10 @@ class HorusExternalBoostHardeningTest {
                 assertTrue("Clamped ${clamped.db} exceeded policy max $maxCap for $tier/$backend", clamped.db <= maxCap)
                 assertTrue("Millibels ${mb.millibels} exceeded policy max ${maxCap * 100} for $tier/$backend", mb.millibels <= (maxCap * 100f).toInt())
                 if (backend == AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO) {
-                    assertTrue("Default Session-0 cap must stay <= 12 dB until WP1.6 raises it", maxCap <= 12.0f)
+                    assertTrue("Session-0 cap must stay <= 64 dB ceiling", maxCap <= HorusBoostPolicy.EXPERIMENTAL_SESSION_ZERO_CAP_DB)
                 }
                 if (backend == AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER || backend == AudioEffectBackend.ANDROID_DYNAMICS_PROCESSING) {
-                    assertTrue("Native per-session cap must stay <= 20 dB", maxCap <= 20.0f)
+                    assertTrue("Native per-session cap must stay <= 64 dB ceiling", maxCap <= HorusBoostPolicy.EXTERNAL_NATIVE_EFFECT_CAP_DB)
                 }
             }
         }
@@ -541,5 +541,82 @@ class HorusExternalBoostHardeningTest {
         assertEquals(1, failedRows.size)
         assertEquals(PerAppBoostOutcome.UNSUPPORTED, failedRows[0].outcome)
         assertTrue(failedRows[0].reason.contains("OFFLOAD_OR_DIRECT_OUTPUT"))
+    }
+
+    @Test
+    fun shouldReprobe_invalidatesCachedFailureWhenMicGrantedOrTransientErrorOccurred() {
+        val spkKey = DeviceRouteKey("Xiaomi", "23117RA68G", 36, "Phone Speaker")
+        val nowMs = 1_800_000_000_000L
+        val verifiedEv = TruthProbeEvaluator.evaluateMeasurement(
+            "LoudnessEnhancer(0)", 0, true, true, true, 6f, -30f, -25.0f, ProbeMeasurementMethod.VISUALIZER_RMS,
+        )
+        val noPermEv = TruthProbeEvaluator.evaluateMeasurement(
+            "LoudnessEnhancer(0)", 0, true, true, true, 6f, null, null, ProbeMeasurementMethod.NONE,
+        )
+        val silentEv = TruthProbeEvaluator.evaluateMeasurement(
+            "LoudnessEnhancer(0)", 0, true, true, true, 6f, -95f, -92f, ProbeMeasurementMethod.VISUALIZER_RMS,
+        )
+
+        val verifiedRec = DeviceTruthProbeRecord(spkKey, nowMs - 1000L, verifiedEv, verifiedEv, verifiedEv)
+        val noPermRec = DeviceTruthProbeRecord(spkKey, nowMs - 1000L, noPermEv, noPermEv, noPermEv)
+        val silentRec = DeviceTruthProbeRecord(spkKey, nowMs - 1000L, silentEv, silentEv, silentEv)
+
+        // Fresh verified record -> no reprobe needed
+        assertFalse(TruthProbeEvaluator.shouldReprobe(verifiedRec, spkKey, hasRecordAudioPermission = true, nowMs = nowMs))
+        // Missing permission record when permission is STILL missing -> don't spin infinitely
+        assertFalse(TruthProbeEvaluator.shouldReprobe(noPermRec, spkKey, hasRecordAudioPermission = false, nowMs = nowMs))
+        // Missing permission record AFTER user granted RECORD_AUDIO -> MUST reprobe immediately!
+        assertTrue(TruthProbeEvaluator.shouldReprobe(noPermRec, spkKey, hasRecordAudioPermission = true, nowMs = nowMs))
+        // Explicit user retry on unverified record -> MUST reprobe!
+        assertTrue(
+            TruthProbeEvaluator.shouldReprobe(
+                noPermRec,
+                spkKey,
+                hasRecordAudioPermission = false,
+                nowMs = nowMs,
+                forceOnExplicitRequest = true,
+            ),
+        )
+        // Transient silence during probe -> MUST reprobe!
+        assertTrue(TruthProbeEvaluator.shouldReprobe(silentRec, spkKey, hasRecordAudioPermission = true, nowMs = nowMs))
+    }
+
+    @Test
+    fun multiStageDspMapper_splitsGainAppliesNightModeAndMutesCleanly() {
+        val boostParams = HorusExternalDspParams(
+            boostEnabled = true,
+            targetGainDb = 20.0f,
+            preampDb = 2.0f,
+            bassStrength = 650,
+            nightModeEnabled = true,
+        )
+        val stage = HorusMultiStageDspMapper.computeStageGains(
+            params = boostParams,
+            hasDp = true,
+            hasLe = true,
+            hasEq = true,
+            hasBass = true,
+        )
+        assertTrue(stage.dpEnabled)
+        assertTrue(stage.leEnabled)
+        assertTrue(stage.eqEnabled)
+        assertTrue(stage.bassEnabled)
+        assertEquals(650.toShort(), stage.bassStrength)
+        // 40% of 20 dB (= 8 dB) + 2 dB preamp = 10 dB on DP input + 1200 mB on LE
+        assertEquals(10.0f, stage.dpInputGainDb, 1e-4f)
+        assertEquals(1200, stage.loudnessEnhancerMb)
+
+        val mutedStage = HorusMultiStageDspMapper.computeStageGains(
+            params = boostParams.copy(muted = true),
+            hasDp = true,
+            hasLe = true,
+            hasEq = true,
+            hasBass = true,
+        )
+        assertEquals(-96.0f, mutedStage.dpInputGainDb, 1e-4f)
+        assertEquals(0, mutedStage.loudnessEnhancerMb)
+        assertFalse(mutedStage.leEnabled)
+        assertFalse(mutedStage.eqEnabled)
+        assertFalse(mutedStage.bassEnabled)
     }
 }

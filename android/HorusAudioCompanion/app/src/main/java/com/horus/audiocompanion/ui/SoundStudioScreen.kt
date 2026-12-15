@@ -1,5 +1,9 @@
 package com.horus.audiocompanion.ui
 
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,14 +27,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.HorusDspMath
 import com.horus.audiocompanion.audio.MusicPlayerUiState
 import com.horus.audiocompanion.audio.SoundProfile
+import com.horus.audiocompanion.audio.dsp.AutoEqUiState
 import com.horus.audiocompanion.ui.components.HorusSwitch
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
+import kotlin.math.roundToInt
 
 /**
  * Sound Profiles & 10-Band Parametric EQ section (split from ProductScreens.kt).
@@ -46,8 +53,27 @@ fun SoundProductSectionCard(
     onUndoEq: () -> Unit,
     onRestoreSaved: () -> Unit,
     modifier: Modifier = Modifier,
+    onBassStrengthChange: (Int) -> Unit = {},
+    onPreampDbChange: (Float) -> Unit = {},
+    onToggleNightMode: (Boolean) -> Unit = {},
+    onToggleSystemMute: (Boolean) -> Unit = {},
+    autoEqState: AutoEqUiState? = null,
+    onImportAutoEqText: ((rawText: String, fileName: String) -> Boolean)? = null,
 ) {
+    val context = LocalContext.current
     var showAdvancedEq by remember { mutableStateOf(false) }
+    var importError by remember { mutableStateOf(false) }
+    val autoEqLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null && onImportAutoEqText != null) {
+            val text = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
+            val name = runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull() ?: "AutoEQ"
+            importError = text.isNullOrBlank() || !onImportAutoEqText(text, name.removeSuffix(".txt"))
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -83,6 +109,36 @@ fun SoundProductSectionCard(
                         contentDescriptionLabel = stringResource(R.string.ab_compare_label),
                     )
                 }
+                StudioSwitchRow(
+                    title = stringResource(R.string.studio_night_mode_label),
+                    subtitle = stringResource(R.string.studio_night_mode_desc),
+                    checked = playerState.nightModeEnabled,
+                    onCheckedChange = onToggleNightMode,
+                )
+                StudioSwitchRow(
+                    title = stringResource(R.string.studio_mute_label),
+                    subtitle = stringResource(R.string.studio_mute_desc),
+                    checked = playerState.systemMuted,
+                    onCheckedChange = onToggleSystemMute,
+                )
+                Text(
+                    text = stringResource(R.string.studio_bass_boost_fmt, (playerState.bassStrength / 10).coerceIn(0, 100)),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Slider(
+                    value = playerState.bassStrength.toFloat(),
+                    onValueChange = { onBassStrengthChange(it.roundToInt().coerceIn(0, 1000)) },
+                    valueRange = 0f..1000f,
+                )
+                Text(
+                    text = stringResource(R.string.studio_preamp_fmt, playerState.preampDb),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Slider(
+                    value = playerState.preampDb,
+                    onValueChange = { onPreampDbChange(it.coerceIn(-12f, 12f)) },
+                    valueRange = -12f..12f,
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -104,6 +160,31 @@ fun SoundProductSectionCard(
                         modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
                     ) {
                         Text(stringResource(R.string.eq_reset_flat))
+                    }
+                }
+                if (onImportAutoEqText != null) {
+                    OutlinedButton(
+                        onClick = { autoEqLauncher.launch("text/*") },
+                        shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                    ) {
+                        Text(stringResource(R.string.autoeq_import_btn))
+                    }
+                    autoEqState?.activeProfile?.let { prof ->
+                        Text(
+                            text = stringResource(R.string.autoeq_active_fmt, prof.displayName),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    if (importError) {
+                        Text(
+                            text = stringResource(R.string.autoeq_import_failed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
             }
@@ -210,5 +291,29 @@ fun SoundProductSectionCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StudioSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyMedium)
+            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        HorusSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            contentDescriptionLabel = title,
+        )
     }
 }

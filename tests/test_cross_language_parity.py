@@ -39,9 +39,9 @@ def py_clamp_gain_db(requested_db: float, tier: str, backend: str) -> float:
     elif backend in ("HORUS_PCM_DSP", "EXPERIMENTAL_PLAYBACK_CAPTURE"):
         cap = min(t_max, 64.0)
     elif backend in ("ANDROID_LOUDNESS_ENHANCER", "ANDROID_DYNAMICS_PROCESSING"):
-        cap = min(t_max, 20.0)
+        cap = min(t_max, 64.0)
     elif backend == "EXPERIMENTAL_SESSION_ZERO":
-        cap = min(t_max, 12.0)
+        cap = min(t_max, 64.0)
     else:
         cap = 0.0
     return min(max(requested_db, 0.0), cap)

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.AlertDialog
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.MusicPlayerUiState
 import com.horus.audiocompanion.audio.MusicTrackItem
+import com.horus.audiocompanion.audio.RepeatMode
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 
 /**
@@ -195,11 +197,20 @@ internal fun MusicNowPlayingCard(
                     onClick = onToggleRepeat,
                     modifier = Modifier.defaultMinSize(HorusDesignTokens.MinTouchTarget, HorusDesignTokens.MinTouchTarget),
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_music_repeat),
-                        contentDescription = stringResource(R.string.repeat_label),
-                        tint = if (playerState.repeatEnabled) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                    )
+                    val tintColor = if (playerState.repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                    if (playerState.repeatMode == RepeatMode.REPEAT_ONE) {
+                        Icon(
+                            imageVector = Icons.Rounded.RepeatOne,
+                            contentDescription = stringResource(R.string.repeat_label),
+                            tint = tintColor,
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_music_repeat),
+                            contentDescription = stringResource(R.string.repeat_label),
+                            tint = tintColor,
+                        )
+                    }
                 }
             }
 

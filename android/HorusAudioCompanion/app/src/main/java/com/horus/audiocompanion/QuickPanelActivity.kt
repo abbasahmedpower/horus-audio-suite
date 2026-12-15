@@ -224,13 +224,24 @@ class QuickPanelActivity : ComponentActivity() {
                                         onCheckedChange = { enabled ->
                                             maxBoostController.setVolumeBoostEnabled(enabled)
                                             val updated = maxBoostController.state.value
-                                            sessionBrain.syncBoostParameters(updated.volumeBoostEnabled, updated.volumeBoostPercent)
-                                            val svc = Intent(this@QuickPanelActivity, HorusBoosterForegroundService::class.java)
+                                            sessionBrain.syncBoostParameters(
+                                                enabled = updated.volumeBoostEnabled,
+                                                percent = updated.volumeBoostPercent,
+                                                tier = updated.policyTier,
+                                            )
+                                            val svc = Intent(this@QuickPanelActivity, HorusBoosterForegroundService::class.java).apply {
+                                                action = if (enabled) {
+                                                    HorusBoosterForegroundService.ACTION_START_BOOSTER
+                                                } else {
+                                                    HorusBoosterForegroundService.ACTION_STOP_SERVICE
+                                                }
+                                            }
                                             if (enabled) {
-                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
-                                                sessionBrain.ensureRouteCalibrated(debounceMs = 0L, reason = "quick_panel_toggle_on")
+                                                runCatching {
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+                                                }
                                             } else {
-                                                stopService(svc)
+                                                runCatching { stopService(svc) }
                                             }
                                         },
                                         contentDescriptionLabel = stringResource(R.string.quick_panel_volume_boost),
@@ -243,7 +254,8 @@ class QuickPanelActivity : ComponentActivity() {
                                 onValueChange = { value ->
                                     val pct = value.toInt().coerceIn(0, 100)
                                     maxBoostController.setVolumeBoostPercent(pct)
-                                    boostEngine.setIntensity(pct)
+                                    val cur = maxBoostController.state.value
+                                    sessionBrain.syncBoostParameters(cur.volumeBoostEnabled, pct, cur.policyTier)
                                 },
                                 valueRange = 0f..100f,
                                 colors = SliderDefaults.colors(

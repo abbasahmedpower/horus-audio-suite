@@ -49,12 +49,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horus.audiocompanion.R
+import com.horus.audiocompanion.audio.ActiveMicMode
 import com.horus.audiocompanion.audio.MaxBoostDspState
 import com.horus.audiocompanion.audio.MaxBoostUiState
 import com.horus.audiocompanion.audio.SessionBrainUiState
-import com.horus.audiocompanion.audio.boost.AudioEffectStatus
 import com.horus.audiocompanion.audio.boost.HorusBoostStatusMapper
 import com.horus.audiocompanion.audio.boost.PerAppBoostOutcome
+import com.horus.audiocompanion.bluetooth.HorusConnectionState
 import com.horus.audiocompanion.ui.components.HorusPersistentMiniPlayer
 import com.horus.audiocompanion.ui.theme.HorusAdaptiveLayout
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
@@ -135,6 +136,11 @@ fun HorusApp(
     onToggleShizukuDiscovery: (Boolean) -> Unit = {},
     onPollShizuku: () -> Unit = {},
     onToggleExperimentalCapture: (Boolean) -> Unit = {},
+    onEnsureBoosterServiceRunning: () -> Unit = {},
+    onStartTransparencyService: () -> Unit = {},
+    onStopTransparencyService: () -> Unit = {},
+    onStartVirtualAncService: () -> Unit = {},
+    onStopVirtualAncService: () -> Unit = {},
 ) {
     val dashState by horusVm.uiState.collectAsStateWithLifecycle()
     val authSnap by horusVm.authoritativeSnapshot.collectAsStateWithLifecycle()
@@ -149,10 +155,18 @@ fun HorusApp(
     val guardStatuses by horusVm.guardStatuses.collectAsStateWithLifecycle()
     val settingsSnap by horusVm.settingsSnapshot.collectAsStateWithLifecycle()
     val transparencyState by dspVm.transparencyState.collectAsStateWithLifecycle()
+    val noiseCompensationState by dspVm.noiseCompensationState.collectAsStateWithLifecycle()
+    val touchGuardTelemetry by horusVm.touchGuardTelemetry.collectAsStateWithLifecycle()
     val locatorState by playerVm.locatorState.collectAsStateWithLifecycle()
+    val autoEqState by dspVm.autoEqState.collectAsStateWithLifecycle()
 
     LaunchedEffect(playerVm, dspVm) {
         playerVm.bindMusicAudioSessionListener(dspVm::bindActivePlayerSession)
+    }
+
+    val btConnected = authSnap.connectionState == HorusConnectionState.CONNECTED
+    LaunchedEffect(btConnected, authSnap.deviceName) {
+        dspVm.onBluetoothDeviceConnectionChanged(btConnected, authSnap.deviceName)
     }
 
     val signalHistoryState = remember(dashState.signalHistory) { mutableStateOf(dashState.signalHistory) }
@@ -231,31 +245,33 @@ fun HorusApp(
                     boostEnabled = maxBoostState.volumeBoostEnabled,
                     requestedGainDb = maxBoostState.requestedGainDb,
                     horusPcmActive = maxBoostState.dspState == MaxBoostDspState.HORUS_DSP_ACTIVE,
-                    effectStatus = when {
-                        sessionBrainState.perAppResults.any { it.outcome == PerAppBoostOutcome.APPLIED } -> AudioEffectStatus.ENABLED
-                        sessionBrainState.tier3GlobalMixEnabled -> AudioEffectStatus.ENABLED
-                        sessionBrainState.perAppResults.any { it.outcome == PerAppBoostOutcome.REFUSED } -> AudioEffectStatus.CONTROL_NOT_GRANTED
-                        sessionBrainState.perAppResults.any { it.outcome == PerAppBoostOutcome.UNSUPPORTED } -> AudioEffectStatus.UNSUPPORTED
-                        else -> AudioEffectStatus.DISABLED
-                    },
+                    effectStatus = HorusBoostStatusMapper.deriveEffectStatus(sessionBrainState),
                     hasActiveThirdPartySession = sessionBrainState.perAppResults.isNotEmpty(),
                     globalProbeActive = sessionBrainState.tier3GlobalMixEnabled,
                     probeFailureReason = sessionBrainState.calibrationFailureReason,
                     isCalibrating = sessionBrainState.isCalibrating,
                     measuredGlobalDeltaDb = sessionBrainState.currentRouteProbe?.globalSessionZeroLoudness?.measuredDeltaDb,
                 )
+                val showPersistentMini = !(tabs[selectedIndex] == HorusNavTab.LIBRARY && activeLibrarySegment == LibrarySegment.MUSIC)
+                val boostedSessionActive = sessionBrainState.perAppResults.any {
+                    it.outcome == PerAppBoostOutcome.APPLIED
+                } || sessionBrainState.tier3GlobalMixEnabled ||
+                    maxBoostState.dspState == MaxBoostDspState.HORUS_DSP_ACTIVE
                 Column {
-                    HorusPersistentMiniPlayer(
-                        playerState = playerState,
-                        boostEnabled = maxBoostState.volumeBoostEnabled,
-                        effectiveBoostDb = miniDisplayStatus.effectiveDb,
-                        onTogglePlayPause = playerVm::togglePlayPause,
-                        onNextTrack = playerVm::nextTrack,
-                        onOpenLibrary = {
-                            activeLibrarySegment = LibrarySegment.MUSIC
-                            horusVm.selectTab(HorusNavTab.LIBRARY.ordinal)
-                        },
-                    )
+                    if (showPersistentMini) {
+                        HorusPersistentMiniPlayer(
+                            playerState = playerState,
+                            boostEnabled = maxBoostState.volumeBoostEnabled,
+                            effectiveBoostDb = miniDisplayStatus.effectiveDb,
+                            boostedSessionActive = boostedSessionActive,
+                            onTogglePlayPause = playerVm::togglePlayPause,
+                            onNextTrack = playerVm::nextTrack,
+                            onOpenLibrary = {
+                                activeLibrarySegment = LibrarySegment.MUSIC
+                                horusVm.selectTab(HorusNavTab.LIBRARY.ordinal)
+                            },
+                        )
+                    }
                     if (adaptiveSpec.navigationChrome == HorusNavigationChrome.BOTTOM_BAR) {
                         NavigationBar {
                             tabs.forEachIndexed { idx, tab ->
@@ -335,14 +351,43 @@ fun HorusApp(
                                 onToggleBoost = onToggleBoost,
                                 onBoostPercentChange = onBoostPercentChange,
                                 onSystemVolumePercentChange = onSystemVolumePercentChange,
-                                onSelectSoundProfile = playerVm::selectSoundProfile,
+                                onSelectSoundProfile = { prof ->
+                                    playerVm.selectSoundProfile(prof)
+                                    if (!prof.isBypass) onEnsureBoosterServiceRunning()
+                                },
                                 onToggleAbOriginal = playerVm::toggleAbOriginal,
-                                onUpdateCustomBand = playerVm::updateCustomBand,
+                                onUpdateCustomBand = { idx, db ->
+                                    playerVm.updateCustomBand(idx, db)
+                                    onEnsureBoosterServiceRunning()
+                                },
                                 onResetEqFlat = playerVm::resetEqToFlat,
                                 onUndoEq = playerVm::undoEqChange,
                                 onRestoreSavedEq = playerVm::restoreLastSavedPreset,
+                                onBassStrengthChange = { str ->
+                                    playerVm.setBassStrength(str)
+                                    if (str > 0) onEnsureBoosterServiceRunning()
+                                },
+                                onPreampDbChange = { db ->
+                                    playerVm.setPreampDb(db)
+                                    if (kotlin.math.abs(db) > 0.05f) onEnsureBoosterServiceRunning()
+                                },
+                                onToggleNightMode = { on ->
+                                    playerVm.setNightModeEnabled(on)
+                                    if (on) onEnsureBoosterServiceRunning()
+                                },
+                                onToggleSystemMute = { muted ->
+                                    playerVm.setSystemMuted(muted)
+                                    if (muted) onEnsureBoosterServiceRunning()
+                                },
                                 onAcceptCalibrationConsent = onAcceptCalibrationConsent,
                                 onDeclineCalibrationConsent = onDeclineCalibrationConsent,
+                                onRequestMicPermission = onRequestMicPermission,
+                                autoEqState = autoEqState,
+                                onImportAutoEqText = { raw, name ->
+                                    val ok = dspVm.importParametricEqText(raw, name, authSnap.deviceName.takeIf { btConnected } ?: name)
+                                    if (ok) onEnsureBoosterServiceRunning()
+                                    ok
+                                },
                             )
                             HorusNavTab.EARBUDS -> EarbudsHubScreen(
                                 snap = authSnap,
@@ -355,9 +400,35 @@ fun HorusApp(
                                 showDualPane = adaptiveSpec.showDualPane,
                                 onRequestPermissions = onRequestPermissions,
                                 onRefresh = { horusVm.manualRefresh(hasBluetoothPermissions) },
-                                onStartTransparency = dspVm::startTransparency,
-                                onStopTransparency = { dspVm.stopTransparency() },
-                                onRequestMicPermission = onRequestMicPermission,
+                                onStartTransparency = {
+                                    onStartTransparencyService()
+                                },
+                                onStopTransparency = {
+                                    onStopTransparencyService()
+                                },
+                                onTransparencyGainChange = dspVm::setTransparencyGainDb,
+                                onTransparencyWindFilterChange = dspVm::setTransparencyWindFilter,
+                                onTransparencyMuteChange = dspVm::setTransparencyMuted,
+                                noiseCompensationState = noiseCompensationState,
+                                onStartVirtualAnc = {
+                                    onStartVirtualAncService()
+                                },
+                                onStopVirtualAnc = onStopVirtualAncService,
+                                onMaskingChange = dspVm::setMaskingSettings,
+                                onVoiceClarityChange = dspVm::setVoiceClarityCallMode,
+                                touchGuardTelemetry = touchGuardTelemetry,
+                                onTouchGuardEnabledChange = horusVm::setTouchGuardEnabled,
+                                onTouchGuardLockMediaChange = horusVm::setTouchGuardLockMedia,
+                                onTouchGuardDebounceChange = horusVm::setTouchGuardDebounceMs,
+                                onTouchGuardResetCounters = horusVm::resetTouchGuardCounters,
+                                onRequestMicPermission = {
+                                    dspVm.setPendingMicMode(ActiveMicMode.VIRTUAL_NOISE_SHIELD)
+                                    onRequestMicPermission()
+                                },
+                                onRequestTransparencyMicPermission = {
+                                    dspVm.setPendingMicMode(ActiveMicMode.TRANSPARENCY)
+                                    onRequestMicPermission()
+                                },
                                 onSelectLocatorMode = playerVm::selectLocatorMode,
                                 onSelectLocatorChannel = playerVm::selectLocatorChannel,
                                 onRefreshLocatorRoute = { playerVm.refreshLocatorRoute() },
@@ -372,6 +443,9 @@ fun HorusApp(
                                 onSelectDevice = horusVm::selectDevice,
                                 onRefreshMultipointLink = multipointVm::refreshObservedLink,
                                 onToggleCallPriority = multipointVm::toggleCallPriority,
+                                onToggleLanDiscovery = multipointVm::toggleLanDiscovery,
+                                onRequestAudioHandoff = multipointVm::requestAudioHandoff,
+                                onToggleAutoHandoffOnCall = multipointVm::setAutoHandoffOnCall,
                                 activeCodec = activeCodec,
                                 savedDeviceProfiles = savedDeviceProfiles,
                                 onRefreshCodec = horusVm::refreshActiveCodec,

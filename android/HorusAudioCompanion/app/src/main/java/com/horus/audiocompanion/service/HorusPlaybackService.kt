@@ -17,6 +17,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.horus.audiocompanion.ExternalAudioIntentResolver
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
+import com.horus.audiocompanion.touch.HorusTouchGuardController
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -31,6 +32,9 @@ class HorusPlaybackService : MediaSessionService() {
 
     @Inject
     lateinit var horusAudioProcessor: HorusMedia3AudioProcessor
+
+    @Inject
+    lateinit var touchGuardController: HorusTouchGuardController
 
     private var mediaSession: MediaSession? = null
     private var player: ExoPlayer? = null
@@ -65,6 +69,17 @@ class HorusPlaybackService : MediaSessionService() {
         player = exo
         mediaSession = MediaSession.Builder(this, exo)
             .setCallback(object : MediaSession.Callback {
+                override fun onMediaButtonEvent(
+                    session: MediaSession,
+                    controllerInfo: MediaSession.ControllerInfo,
+                    intent: Intent,
+                ): Boolean {
+                    if (touchGuardController.shouldInterceptMediaButtonIntent(intent)) {
+                        return true
+                    }
+                    return super.onMediaButtonEvent(session, controllerInfo, intent)
+                }
+
                 override fun onAddMediaItems(
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,

@@ -19,6 +19,7 @@ import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.horus.audiocompanion.audio.boost.BoostPolicyTier
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +29,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.math.max
+
+enum class RepeatMode {
+    OFF,
+    REPEAT_ALL,
+    REPEAT_ONE,
+}
 
 enum class SoundProfile(
     val displayName: String,
@@ -56,6 +63,7 @@ data class MusicPlayerUiState(
     val isPaused: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
     val repeatEnabled: Boolean = false,
     val shuffleEnabled: Boolean = false,
     val playbackSpeed: Float = 1.0f,
@@ -70,6 +78,11 @@ data class MusicPlayerUiState(
     val maxBoostEnabled: Boolean = false,
     val maxBoostPercent: Int = 0,
     val maxBoostGainDb: Float = 0.0f,
+    val policyTier: BoostPolicyTier = BoostPolicyTier.EXTENDED,
+    val preampDb: Float = 0.0f,
+    val bassStrength: Int = 0,
+    val nightModeEnabled: Boolean = false,
+    val systemMuted: Boolean = false,
     val errorMessage: String? = null,
     val dspScopeLabel: String = "HORUS PLAYER DSP (App-Local Audio)",
 )
@@ -347,19 +360,39 @@ class HorusMusicPlayer(
         eqUndoStack.addLast(cur.activeProfile to cur.customBandsDb.copyOf())
     }
 
-    fun setMaxBoost(enabled: Boolean, percent: Int) {
+    fun setMaxBoost(
+        enabled: Boolean,
+        percent: Int,
+        tier: BoostPolicyTier = _state.value.policyTier,
+    ) {
         val clampedPercent = percent.coerceIn(0, 100)
-        val gainDb = if (enabled && !_state.value.fullChainDryBypass) MaxBoostMath.sliderPercentToGainDb(clampedPercent) else 0.0f
+        val gainDb = if (enabled && !_state.value.fullChainDryBypass) MaxBoostMath.sliderPercentToGainDb(clampedPercent, tier) else 0.0f
         _state.value = _state.value.copy(
             maxBoostEnabled = enabled,
             maxBoostPercent = clampedPercent,
             maxBoostGainDb = gainDb,
+            policyTier = tier,
         )
         applyActiveDsp()
     }
 
     fun setFullChainDryBypass(dryBypass: Boolean) {
         _state.value = _state.value.copy(fullChainDryBypass = dryBypass)
+        applyActiveDsp()
+    }
+
+    fun setStudioToneControls(
+        preampDb: Float = _state.value.preampDb,
+        bassStrength: Int = _state.value.bassStrength,
+        nightModeEnabled: Boolean = _state.value.nightModeEnabled,
+        systemMuted: Boolean = _state.value.systemMuted,
+    ) {
+        _state.value = _state.value.copy(
+            preampDb = preampDb.coerceIn(-12.0f, 12.0f),
+            bassStrength = bassStrength.coerceIn(0, 1000),
+            nightModeEnabled = nightModeEnabled,
+            systemMuted = systemMuted,
+        )
         applyActiveDsp()
     }
 
@@ -409,20 +442,53 @@ class HorusMusicPlayer(
 
     private fun applyActiveDsp() {
         val s = _state.value
-        val boostDb = if (s.maxBoostEnabled && !s.fullChainDryBypass) MaxBoostMath.sliderPercentToGainDb(s.maxBoostPercent) else 0.0f
-        val eqBypass = s.abCompareOriginal || s.activeProfile.isBypass || s.fullChainDryBypass
-        if (eqBypass) {
-            val flat = FloatArray(10) { 0f }
-            processor.updateFilters(flat, preampDb = 0f, digitalGainDb = boostDb)
-            sharedMedia3Processor?.updateDsp(flat, 0f, boostDb, eqBypass = true, fullDryBypass = s.fullChainDryBypass)
+        val trim = if (s.systemMuted) 0.0f else 1.0f
+        processor.setOutputTrim(trim)
+        val boostDb = if (s.maxBoostEnabled && !s.fullChainDryBypass) {
+            MaxBoostMath.sliderPercentToGainDb(s.maxBoostPercent, s.policyTier)
         } else {
-            val bands = when (s.activeProfile) {
-                SoundProfile.CUSTOM -> s.customBandsDb
-                else -> s.activeProfile.preset?.bandsDb ?: HorusDspPreset.OPEN_FIT_BALANCED.bandsDb
+            0.0f
+        }
+        val baseEqOff = s.abCompareOriginal || s.activeProfile.isBypass || s.fullChainDryBypass
+        val hasStudioSculpt = !s.fullChainDryBypass && (s.bassStrength > 0 || s.nightModeEnabled)
+        if (baseEqOff && !hasStudioSculpt) {
+            val flat = FloatArray(10) { 0f }
+            val netGain = if (s.fullChainDryBypass) 0f else boostDb + s.preampDb
+            processor.updateFilters(flat, preampDb = 0f, digitalGainDb = netGain)
+            sharedMedia3Processor?.updateDsp(flat, 0f, netGain, eqBypass = true, fullDryBypass = s.fullChainDryBypass, outputTrim = trim)
+        } else {
+            val bands = if (baseEqOff) {
+                FloatArray(10) { 0f }
+            } else {
+                when (s.activeProfile) {
+                    SoundProfile.CUSTOM -> s.customBandsDb.copyOf()
+                    else -> (s.activeProfile.preset?.bandsDb ?: HorusDspPreset.OPEN_FIT_BALANCED.bandsDb).copyOf()
+                }
+            }
+            if (s.bassStrength > 0) {
+                val bassFrac = (s.bassStrength / 1000.0f).coerceIn(0.0f, 1.0f)
+                bands[0] = (bands[0] + 6.0f * bassFrac).coerceIn(-12.0f, 12.0f)
+                bands[1] = (bands[1] + 4.5f * bassFrac).coerceIn(-12.0f, 12.0f)
+                bands[2] = (bands[2] + 2.0f * bassFrac).coerceIn(-12.0f, 12.0f)
+            }
+            if (s.nightModeEnabled) {
+                bands[4] = (bands[4] + 2.5f).coerceIn(-12.0f, 12.0f)
+                bands[5] = (bands[5] + 3.0f).coerceIn(-12.0f, 12.0f)
+                bands[8] = (bands[8] - 2.5f).coerceIn(-12.0f, 12.0f)
+                bands[9] = (bands[9] - 5.0f).coerceIn(-12.0f, 12.0f)
             }
             val (_, safePreamp) = HorusDspMath.computeEqSafePreampDb(bands, headroomDb = 1.0f)
-            processor.updateFilters(bands, preampDb = safePreamp, digitalGainDb = boostDb)
-            sharedMedia3Processor?.updateDsp(bands, safePreamp, boostDb, eqBypass = false, fullDryBypass = s.fullChainDryBypass)
+            val nightMakeupDb = if (s.nightModeEnabled) 3.0f else 0.0f
+            val totalPreamp = safePreamp + s.preampDb
+            processor.updateFilters(bands, preampDb = totalPreamp, digitalGainDb = boostDb + nightMakeupDb)
+            sharedMedia3Processor?.updateDsp(
+                bands,
+                totalPreamp,
+                boostDb + nightMakeupDb,
+                eqBypass = false,
+                fullDryBypass = s.fullChainDryBypass,
+                outputTrim = trim,
+            )
         }
     }
 
@@ -491,7 +557,15 @@ class HorusMusicPlayer(
     }
 
     fun toggleRepeat() {
-        _state.value = _state.value.copy(repeatEnabled = !_state.value.repeatEnabled)
+        val next = when (_state.value.repeatMode) {
+            RepeatMode.OFF -> RepeatMode.REPEAT_ALL
+            RepeatMode.REPEAT_ALL -> RepeatMode.REPEAT_ONE
+            RepeatMode.REPEAT_ONE -> RepeatMode.OFF
+        }
+        _state.value = _state.value.copy(
+            repeatMode = next,
+            repeatEnabled = next != RepeatMode.OFF,
+        )
     }
 
     fun toggleShuffle() {
@@ -738,6 +812,7 @@ class HorusMusicPlayer(
                             applyActiveDsp()
                             runCatching { track?.stop(); track?.release() }
                             track = buildAudioTrack(sampleRate)
+                            activeTrack = track
                             track.play()
                         }
                     } else if (outIdx >= 0) {
@@ -851,10 +926,16 @@ class HorusMusicPlayer(
                     publishMediaSessionState(PlaybackState.STATE_STOPPED)
                     if (completedNaturally && !cancelFlag.get()) {
                         val cur = _state.value
-                        if (cur.repeatEnabled) {
-                            playIndex(cur.currentIndex)
-                        } else if (cur.playlist.size > 1) {
-                            nextTrack()
+                        when (cur.repeatMode) {
+                            RepeatMode.REPEAT_ONE -> playIndex(cur.currentIndex)
+                            RepeatMode.REPEAT_ALL -> nextTrack()
+                            RepeatMode.OFF -> {
+                                if (cur.repeatEnabled) {
+                                    playIndex(cur.currentIndex)
+                                } else if (cur.playlist.size > 1 && cur.currentIndex < cur.playlist.lastIndex) {
+                                    nextTrack()
+                                }
+                            }
                         }
                     }
                 }

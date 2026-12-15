@@ -27,6 +27,8 @@ import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
 import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import com.horus.audiocompanion.data.HorusPreferencesRepository
 import com.horus.audiocompanion.data.HorusSettingsSnapshot
+import com.horus.audiocompanion.touch.HorusTouchGuardController
+import com.horus.audiocompanion.touch.TouchGuardUiState
 import com.horus.audiocompanion.ui.theme.AppLanguage
 import com.horus.audiocompanion.ui.theme.ThemeMode
 import com.horus.audiocompanion.engine.BatteryEtaEstimate
@@ -73,6 +75,7 @@ class HorusViewModel @Inject constructor(
     private val prefs: HorusPreferencesRepository,
     private val authoritativeRepo: AuthoritativeDeviceRepository,
     val guardsRegistry: HorusGuardsRegistry,
+    val touchGuardController: HorusTouchGuardController,
 ) : ViewModel() {
     private val codecInspector = BluetoothCodecInspector(appContext)
     private val autoDetectMonitor = BluetoothAutoDetectMonitor(
@@ -125,6 +128,23 @@ class HorusViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = HorusSettingsSnapshot(),
     )
+    val touchGuardTelemetry: StateFlow<TouchGuardUiState> = touchGuardController.state
+
+    fun setTouchGuardEnabled(enabled: Boolean) {
+        touchGuardController.setGuardEnabled(enabled)
+    }
+
+    fun setTouchGuardLockMedia(locked: Boolean) {
+        touchGuardController.setLockMediaButtons(locked)
+    }
+
+    fun setTouchGuardDebounceMs(ms: Long) {
+        touchGuardController.setDebounceWindowMs(ms)
+    }
+
+    fun resetTouchGuardCounters() {
+        touchGuardController.resetCounters()
+    }
 
     fun manualRefresh(hasPermissions: Boolean) {
         if (!hasPermissions) {

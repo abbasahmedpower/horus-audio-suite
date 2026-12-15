@@ -158,6 +158,34 @@ object TruthProbeEvaluator {
         return ageMs in 0L..maxAgeMs
     }
 
+    /**
+     * Determines whether an automatic calibration pass should run for [currentKey].
+     * Prevents stale failed probes (e.g. saved before RECORD_AUDIO was granted, or while
+     * media was silent) from blocking Session-0 recovery for 7 days.
+     */
+    fun shouldReprobe(
+        record: DeviceTruthProbeRecord?,
+        currentKey: DeviceRouteKey,
+        hasRecordAudioPermission: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = MAX_PROBE_AGE_MS,
+        forceOnExplicitRequest: Boolean = false,
+    ): Boolean {
+        if (!isRecordFresh(record, currentKey, nowMs, maxAgeMs)) return true
+        val rec = record!!
+        if (forceOnExplicitRequest && !rec.sessionZeroVerified) return true
+        val reason = rec.globalSessionZeroLoudness.failureReason
+        if (reason == TruthProbeFailureReason.PERMISSION_RECORD_AUDIO_MISSING && hasRecordAudioPermission) {
+            return true
+        }
+        if (reason == TruthProbeFailureReason.NO_AUDIO_PLAYING ||
+            reason == TruthProbeFailureReason.ROUTE_CHANGED_RECALIBRATING
+        ) {
+            return true
+        }
+        return false
+    }
+
     fun evaluateMeasurement(
         effectName: String,
         sessionId: Int,

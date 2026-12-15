@@ -19,6 +19,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <!-- Local Music & Video Library (MediaStore, scoped strictly to audio/video, requested in-context only) -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -46,6 +47,8 @@
         android:theme="@style/Theme.Horus">
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:supportsPictureInPicture="true"
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/Theme.Horus.Splash">
@@ -72,6 +75,8 @@
 
         <activity
             android:name=".ExternalPlayerActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:supportsPictureInPicture="true"
             android:exported="true"
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
@@ -95,7 +100,7 @@
             android:name=".service.HorusBoosterForegroundService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="mediaPlayback|microphone" />
 
         <service
             android:name=".service.HorusPlaybackService"

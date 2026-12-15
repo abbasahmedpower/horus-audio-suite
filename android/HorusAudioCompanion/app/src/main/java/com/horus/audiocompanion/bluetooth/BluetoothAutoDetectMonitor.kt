@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
@@ -22,6 +23,10 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import com.horus.audiocompanion.engine.HorusLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 /**
  * Masks Bluetooth MAC addresses before writing to diagnostics/logs (`XX:XX:XX:XX:6B:DE`).
@@ -53,9 +58,26 @@ class BluetoothAutoDetectMonitor(
     private val catalogEntries by lazy { EarbudsCatalogParser.loadFromAssets(context).entries }
     private val resolver by lazy { EarbudsIdentityResolver(catalogEntries) }
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var started = false
     private var receiverRegistered = false
     private var audioCallbackRegistered = false
+    @Volatile private var a2dpProxy: BluetoothA2dp? = null
+
+    private val a2dpProfileListener = object : BluetoothProfile.ServiceListener {
+        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
+            if (profile == BluetoothProfile.A2DP) {
+                a2dpProxy = proxy as? BluetoothA2dp
+                inspectConnectedAudioRoutes(reason = "A2DP_PROXY_CONNECTED")
+            }
+        }
+
+        override fun onServiceDisconnected(profile: Int) {
+            if (profile == BluetoothProfile.A2DP) {
+                a2dpProxy = null
+            }
+        }
+    }
 
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -121,6 +143,9 @@ class BluetoothAutoDetectMonitor(
             audioManager?.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
             audioCallbackRegistered = true
         }
+        runCatching {
+            adapter?.getProfileProxy(context, a2dpProfileListener, BluetoothProfile.A2DP)
+        }
         inspectConnectedAudioRoutes(reason = "STARTUP")
     }
 
@@ -135,6 +160,11 @@ class BluetoothAutoDetectMonitor(
             runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
             audioCallbackRegistered = false
         }
+        a2dpProxy?.let { proxy ->
+            runCatching { adapter?.closeProfileProxy(BluetoothProfile.A2DP, proxy) }
+            a2dpProxy = null
+        }
+        scope.cancel()
     }
 
     @SuppressLint("MissingPermission")
@@ -142,7 +172,13 @@ class BluetoothAutoDetectMonitor(
         val btOutputs = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             ?.filter { isBluetoothAudioDevice(it) }
             .orEmpty()
-        if (btOutputs.isEmpty()) {
+        val connectedA2dp = if (hasConnectPermission()) {
+            runCatching { a2dpProxy?.connectedDevices }.getOrNull().orEmpty()
+                .filter { isAudioVideoBluetoothClass(it) }
+        } else {
+            emptyList()
+        }
+        if (btOutputs.isEmpty() && connectedA2dp.isEmpty()) {
             authoritativeRepo.updateSnapshot { snap ->
                 if (snap.connectionState == HorusConnectionState.CONNECTED) {
                     snap.copy(connectionState = HorusConnectionState.DISCONNECTED)
@@ -154,16 +190,19 @@ class BluetoothAutoDetectMonitor(
             return
         }
 
-        val activeRoute = btOutputs.first()
-        val routeName = activeRoute.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        val routeAddr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val activeRoute = btOutputs.firstOrNull()
+        val routeName = activeRoute?.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        val routeAddr = if (activeRoute != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             activeRoute.address?.takeIf { it.isNotBlank() && it != "00:00:00:00:00:00" }
         } else {
             null
         }
-        val matchedBonded = findBondedDevice(routeName, routeAddr)
-        val devName = matchedBonded?.let { safeDeviceName(it) } ?: routeName
-        val devAddr = matchedBonded?.address ?: routeAddr
+        val matchedA2dp = connectedA2dp.firstOrNull { d ->
+            (routeAddr != null && d.address.equals(routeAddr, ignoreCase = true)) ||
+                (routeName != null && safeDeviceName(d)?.equals(routeName, ignoreCase = true) == true)
+        } ?: connectedA2dp.firstOrNull()
+        val devName = matchedA2dp?.let { safeDeviceName(it) } ?: routeName
+        val devAddr = matchedA2dp?.address ?: routeAddr
         applyResolvedDevice(devName = devName, devAddr = devAddr, reason = reason)
     }
 
@@ -215,13 +254,10 @@ class BluetoothAutoDetectMonitor(
     }
 
     @SuppressLint("MissingPermission")
-    private fun findBondedDevice(routeName: String?, routeAddr: String?): BluetoothDevice? {
-        if (!hasConnectPermission()) return null
-        val bonded = runCatching { adapter?.bondedDevices }.getOrNull().orEmpty()
-        return bonded.firstOrNull { d ->
-            (routeAddr != null && d.address.equals(routeAddr, ignoreCase = true)) ||
-                (routeName != null && safeDeviceName(d)?.equals(routeName, ignoreCase = true) == true)
-        }
+    private fun isAudioVideoBluetoothClass(device: BluetoothDevice): Boolean {
+        if (!hasConnectPermission()) return true
+        val major = runCatching { device.bluetoothClass?.majorDeviceClass }.getOrNull() ?: return true
+        return major == BluetoothClass.Device.Major.AUDIO_VIDEO || major == BluetoothClass.Device.Major.UNCATEGORIZED
     }
 
     @SuppressLint("MissingPermission")

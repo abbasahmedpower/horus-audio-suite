@@ -2,11 +2,13 @@ package com.horus.audiocompanion.di
 
 import android.content.Context
 import com.horus.audiocompanion.audio.AcousticLocatorEngine
+import com.horus.audiocompanion.audio.ActiveMicCoordinator
 import com.horus.audiocompanion.audio.AndroidAudioInspector
 import com.horus.audiocompanion.audio.AudioSessionCoordinator
 import com.horus.audiocompanion.audio.HorusDspEngine
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
 import com.horus.audiocompanion.audio.HorusMusicPlayer
+import com.horus.audiocompanion.audio.HorusNoiseCompensationEngine
 import com.horus.audiocompanion.audio.HorusPcmPlayer
 import com.horus.audiocompanion.audio.HorusSessionBrain
 import com.horus.audiocompanion.audio.MaxBoostController
@@ -22,6 +24,7 @@ import com.horus.audiocompanion.data.HorusPreferencesRepository
 import com.horus.audiocompanion.data.LocalAudioLibraryRepository
 import com.horus.audiocompanion.multipoint.AndroidMultipointRepository
 import com.horus.audiocompanion.multipoint.MultipointStatusManager
+import com.horus.audiocompanion.touch.HorusTouchGuardController
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -145,4 +148,31 @@ object AppModule {
         HorusGuardsRegistry(
             sessionGuard = SessionGuard(ownPackageName = context.packageName),
         )
+
+    @Provides
+    @Singleton
+    fun provideHorusNoiseCompensationEngine(@ApplicationContext context: Context): HorusNoiseCompensationEngine =
+        HorusNoiseCompensationEngine(context)
+
+    @Provides
+    @Singleton
+    fun provideHorusTouchGuardController(@ApplicationContext context: Context): HorusTouchGuardController =
+        HorusTouchGuardController(context)
+
+    @Provides
+    @Singleton
+    fun provideActiveMicCoordinator(
+        transparencyMonitor: TransparencyMonitorEngine,
+        noiseCompensation: HorusNoiseCompensationEngine,
+    ): ActiveMicCoordinator = ActiveMicCoordinator(
+        onStopTransparency = { reason -> transparencyMonitor.stop(reason) },
+        onStartTransparency = { transparencyMonitor.start(userConsented = true) },
+        onStopVirtualShield = { noiseCompensation.stop() },
+        onStartVirtualShield = { noiseCompensation.start(userConsented = true) },
+        isTransparencyRunning = {
+            val st = transparencyMonitor.state.value
+            st.isEnabled || st.isSuspendedForInterruption
+        },
+        isVirtualShieldRunning = { noiseCompensation.state.value.isEnabled },
+    )
 }

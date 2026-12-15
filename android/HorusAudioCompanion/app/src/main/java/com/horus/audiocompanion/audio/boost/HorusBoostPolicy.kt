@@ -83,8 +83,8 @@ data class BoostApplyState(
  */
 object HorusBoostPolicy {
     const val HARD_CEILING_DB = 64.0f
-    const val EXTERNAL_NATIVE_EFFECT_CAP_DB = 20.0f
-    const val EXPERIMENTAL_SESSION_ZERO_CAP_DB = 12.0f
+    const val EXTERNAL_NATIVE_EFFECT_CAP_DB = 64.0f
+    const val EXPERIMENTAL_SESSION_ZERO_CAP_DB = 64.0f
     const val WARNING_GATE_DB = 20.0f
     const val WARNING_TIER_1_DB = 20.0f
     const val WARNING_TIER_2_DB = 36.0f
@@ -94,12 +94,9 @@ object HorusBoostPolicy {
 
     /**
      * Single source of truth for per-tier and per-backend maximum gain (in dB).
-     * - HORUS_PCM_DSP & EXPERIMENTAL_PLAYBACK_CAPTURE pass through the ITU-R BS.1770-5 -1.0 dBTP limiter,
-     *   so they honor the full selected BoostPolicyTier (6 / 20 / 64 dB).
-     * - Native Android per-session AudioEffects lack our custom TruePeakLimiter, so they are capped at
-     *   EXTERNAL_NATIVE_EFFECT_CAP_DB (20 dB) even in LAB tier.
-     * - Experimental verified Session-0 global mix is capped at EXPERIMENTAL_SESSION_ZERO_CAP_DB (12 dB)
-     *   to reduce OEM output-mix distortion risk.
+     * All active backends honor the user-selected [BoostPolicyTier] up to [HARD_CEILING_DB] (64 dB),
+     * protected by Stage-1 DynamicsProcessing MBC + -1.0 dBTP limiter on native sessions and
+     * the ITU-R BS.1770-5 -1.0 dBTP limiter on HORUS PCM / PlaybackCapture.
      */
     fun maxGainDbFor(
         tier: BoostPolicyTier,
@@ -114,6 +111,12 @@ object HorusBoostPolicy {
         -> tier.maxGainDb.coerceAtMost(EXTERNAL_NATIVE_EFFECT_CAP_DB)
         AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO ->
             tier.maxGainDb.coerceAtMost(EXPERIMENTAL_SESSION_ZERO_CAP_DB)
+    }
+
+    fun tierForMaxLimitDb(maxLimitDb: Float): BoostPolicyTier = when {
+        !maxLimitDb.isFinite() || maxLimitDb <= BoostPolicyTier.DEFAULT_SAFE.maxGainDb -> BoostPolicyTier.DEFAULT_SAFE
+        maxLimitDb <= BoostPolicyTier.EXTENDED.maxGainDb -> BoostPolicyTier.EXTENDED
+        else -> BoostPolicyTier.LAB
     }
 
     fun clampGainDbFor(
