@@ -1,6 +1,7 @@
 package com.horus.audiocompanion.service
 
 import android.app.ActivityManager
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -23,6 +24,7 @@ import com.horus.audiocompanion.audio.HorusSessionBrain
 import com.horus.audiocompanion.audio.MaxBoostController
 import com.horus.audiocompanion.audio.MaxBoostDspState
 import com.horus.audiocompanion.audio.MaxBoostUiState
+import com.horus.audiocompanion.audio.NoiseCompensationBypassReason
 import com.horus.audiocompanion.audio.NoiseCompensationUiState
 import com.horus.audiocompanion.audio.SessionBrainUiState
 import com.horus.audiocompanion.audio.TransparencyMonitorEngine
@@ -45,6 +47,123 @@ enum class ActiveMicOwner {
     NONE,
     TRANSPARENCY,
     VIRTUAL_NOISE_SHIELD,
+}
+
+/**
+ * Result of attempting to promote [HorusBoosterForegroundService] into foreground state.
+ * Keeps actual granted FGS state separate from requested state so mic capture never starts
+ * unless `FOREGROUND_SERVICE_TYPE_MICROPHONE` was genuinely acquired.
+ */
+internal data class FgsPromotionResult(
+    val foregroundStarted: Boolean,
+    val micFgsAcquired: Boolean,
+    val failureReason: String? = null,
+)
+
+/**
+ * Pure JVM-testable Android 14-16 foreground-service microphone eligibility and fallback policy (H2).
+ * - Never requests MICROPHONE FGS on `START_STICKY` (`intent == null`) system restarts.
+ * - Never requests MICROPHONE FGS without runtime `RECORD_AUDIO` permission.
+ * - Requires visible foreground UI (`IMPORTANCE_FOREGROUND` or `IMPORTANCE_VISIBLE`) for a *new*
+ *   microphone FGS start; excludes background `IMPORTANCE_FOREGROUND_SERVICE` unless already holding mic FGS.
+ * - Catches `SecurityException` and `ForegroundServiceStartNotAllowedException`, falling back cleanly
+ *   to `FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK` with `micFgsAcquired = false`.
+ */
+internal object BoosterFgsMicLifecyclePolicy {
+    const val FGS_TYPE_NONE = 0
+    const val FGS_TYPE_MEDIA_PLAYBACK = 2 // ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+    const val FGS_TYPE_MICROPHONE = 128 // ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+    const val IMPORTANCE_FOREGROUND_VALUE = 100
+    const val IMPORTANCE_VISIBLE_VALUE = 200
+
+    fun isEligibleForNewMicFgs(processImportance: Int): Boolean =
+        processImportance == IMPORTANCE_FOREGROUND_VALUE || processImportance == IMPORTANCE_VISIBLE_VALUE
+
+    fun shouldAttemptMicFgs(
+        includeMic: Boolean,
+        hasMicPermission: Boolean,
+        isStickyNullIntent: Boolean,
+        processImportance: Int,
+        alreadyHoldingMicFgs: Boolean,
+    ): Boolean {
+        if (!includeMic || !hasMicPermission || isStickyNullIntent) return false
+        return alreadyHoldingMicFgs || isEligibleForNewMicFgs(processImportance)
+    }
+
+    fun promoteWithFallback(
+        sdkInt: Int,
+        includeMic: Boolean,
+        hasMicPermission: Boolean,
+        isStickyNullIntent: Boolean,
+        processImportance: Int,
+        alreadyHoldingMicFgs: Boolean,
+        startForegroundWithType: (fgsType: Int) -> Unit,
+        onFallbackNotify: () -> Unit,
+        onWarn: (String, Throwable) -> Unit = { _, _ -> },
+    ): FgsPromotionResult {
+        val canUseMicFgs = shouldAttemptMicFgs(
+            includeMic = includeMic,
+            hasMicPermission = hasMicPermission,
+            isStickyNullIntent = isStickyNullIntent,
+            processImportance = processImportance,
+            alreadyHoldingMicFgs = alreadyHoldingMicFgs,
+        )
+        val primaryType = when {
+            sdkInt >= Build.VERSION_CODES.R -> {
+                if (canUseMicFgs) FGS_TYPE_MEDIA_PLAYBACK or FGS_TYPE_MICROPHONE else FGS_TYPE_MEDIA_PLAYBACK
+            }
+            sdkInt >= Build.VERSION_CODES.Q -> FGS_TYPE_MEDIA_PLAYBACK
+            else -> FGS_TYPE_NONE
+        }
+        try {
+            startForegroundWithType(primaryType)
+            return FgsPromotionResult(
+                foregroundStarted = true,
+                micFgsAcquired = canUseMicFgs,
+                failureReason = if (includeMic && !canUseMicFgs) {
+                    when {
+                        isStickyNullIntent -> "Microphone capture paused after system restart — reopen HORUS to resume"
+                        !hasMicPermission -> "Microphone permission required"
+                        else -> "Microphone foreground-service type unavailable in background — keep HORUS visible and retry"
+                    }
+                } else {
+                    null
+                },
+            )
+        } catch (t: Throwable) {
+            val isExpectedFgsError = t is SecurityException ||
+                (sdkInt >= Build.VERSION_CODES.S && t is ForegroundServiceStartNotAllowedException) ||
+                t is IllegalStateException
+            onWarn(
+                "startForeground(includeMic=$canUseMicFgs, expected=$isExpectedFgsError) failed, falling back to mediaPlayback",
+                t,
+            )
+            if (canUseMicFgs && sdkInt >= Build.VERSION_CODES.R) {
+                return try {
+                    startForegroundWithType(FGS_TYPE_MEDIA_PLAYBACK)
+                    FgsPromotionResult(
+                        foregroundStarted = true,
+                        micFgsAcquired = false,
+                        failureReason = "Microphone foreground-service blocked (${t.javaClass.simpleName}) — keep HORUS visible and retry",
+                    )
+                } catch (fallbackErr: Throwable) {
+                    onWarn("Fallback mediaPlayback startForeground also failed", fallbackErr)
+                    runCatching { onFallbackNotify() }
+                    FgsPromotionResult(
+                        foregroundStarted = false,
+                        micFgsAcquired = false,
+                        failureReason = "Foreground service start blocked (${fallbackErr.javaClass.simpleName})",
+                    )
+                }
+            }
+            runCatching { onFallbackNotify() }
+            return FgsPromotionResult(
+                foregroundStarted = false,
+                micFgsAcquired = false,
+                failureReason = "Foreground service start blocked (${t.javaClass.simpleName})",
+            )
+        }
+    }
 }
 
 /**
@@ -216,21 +335,39 @@ class HorusBoosterForegroundService : Service() {
                 sessionBrain.onAudioFocusOrServiceRestored("fgs_start")
             }
             null -> {
+                // H2: Android 14-16 strictly forbids starting/resuming MICROPHONE FGS on START_STICKY
+                // null-intent system restarts, and mic capture must never resume silently without consent.
+                if (activeMicCoordinator.mode.value != ActiveMicMode.OFF ||
+                    transparencyMonitor.state.value.isEnabled ||
+                    transparencyMonitor.state.value.isSuspendedForInterruption ||
+                    noiseCompensation.state.value.isEnabled
+                ) {
+                    activeMicCoordinator.switchToAsync(
+                        ActiveMicMode.OFF,
+                        "Service restarted by system — reopen HORUS to re-enable microphone mode",
+                    )
+                }
                 val restored = maxBoostController.state.value
                 sessionBrain.syncBoostParameters(restored.volumeBoostEnabled, restored.volumeBoostPercent, restored.policyTier)
                 sessionBrain.onAudioFocusOrServiceRestored("fgs_sticky_restart")
+                if (!hasAnyNonMicActiveFeature()) {
+                    stopServiceCleanly(isStickyNullIntent = true)
+                    return START_NOT_STICKY
+                }
             }
             else -> {
                 sessionBrain.onAudioFocusOrServiceRestored("fgs_start")
             }
         }
 
+        val isStickyNullRestart = intent == null
         val boostState = maxBoostController.state.value
         val brainState = sessionBrain.state.value
         val transpState = transparencyMonitor.state.value
         val noiseCompState = noiseCompensation.state.value
         val notif = buildNotification(boostState, brainState, transpState, noiseCompState)
-        promoteForeground(notif, needsMicrophoneType(transpState, noiseCompState) || micTransitionInProgress)
+        val wantMicFgs = !isStickyNullRestart && (needsMicrophoneType(transpState, noiseCompState) || micTransitionInProgress)
+        promoteForeground(notif, includeMic = wantMicFgs, isStickyNullIntent = isStickyNullRestart)
         observeStateForNotification()
         return START_STICKY
     }
@@ -279,13 +416,14 @@ class HorusBoosterForegroundService : Service() {
             noiseCompensation.state.value,
         )
         // Promote with MICROPHONE FGS type synchronously on Main thread BEFORE background handover.
-        promoteForeground(notif, includeMic = true)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && lastForegroundMicActive != true) {
+        val promo = promoteForeground(notif, includeMic = true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !promo.micFgsAcquired) {
             micTransitionInProgress = false
             transparencyMonitor.reportStartRefused(
-                "Microphone foreground-service type unavailable — keep HORUS visible and retry",
+                promo.failureReason
+                    ?: "Microphone foreground-service type unavailable — keep HORUS visible and retry",
             )
-            runCatching { Log.e(TAG, "Refusing Transparency: mic FGS type not acquired (importance gate / OEM)") }
+            runCatching { Log.e(TAG, "Refusing Transparency: mic FGS type not acquired (${promo.failureReason})") }
             if (!hasAnyActiveFeature()) stopServiceCleanly()
             return
         }
@@ -304,7 +442,7 @@ class HorusBoosterForegroundService : Service() {
     private fun startVirtualAncFromService() {
         noiseCompensation.refreshPermission()
         if (!noiseCompensation.hasMicPermission()) {
-            noiseCompensation.stop()
+            noiseCompensation.stop(NoiseCompensationBypassReason.PERMISSION_MISSING)
             if (!hasAnyActiveFeature()) stopServiceCleanly()
             return
         }
@@ -315,7 +453,14 @@ class HorusBoosterForegroundService : Service() {
             transparencyMonitor.state.value,
             noiseCompensation.state.value,
         )
-        promoteForeground(notif, includeMic = true)
+        val promo = promoteForeground(notif, includeMic = true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !promo.micFgsAcquired) {
+            micTransitionInProgress = false
+            noiseCompensation.stop(NoiseCompensationBypassReason.PERMISSION_MISSING)
+            runCatching { Log.e(TAG, "Refusing Virtual ANC: mic FGS type not acquired (${promo.failureReason})") }
+            if (!hasAnyActiveFeature()) stopServiceCleanly()
+            return
+        }
         activeMicCoordinator.switchToAsync(ActiveMicMode.VIRTUAL_NOISE_SHIELD) {
             serviceScope.launch {
                 micTransitionInProgress = false
@@ -328,7 +473,7 @@ class HorusBoosterForegroundService : Service() {
         }
     }
 
-    private fun stopServiceCleanly() {
+    private fun stopServiceCleanly(isStickyNullIntent: Boolean = false) {
         if (!isForegroundStarted) {
             val notif = buildNotification(
                 maxBoostController.state.value,
@@ -336,80 +481,79 @@ class HorusBoosterForegroundService : Service() {
                 transparencyMonitor.state.value,
                 noiseCompensation.state.value,
             )
-            promoteForeground(notif, includeMic = false)
+            promoteForeground(notif, includeMic = false, isStickyNullIntent = isStickyNullIntent)
         }
         notificationObserverJob?.cancel()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (isForegroundStarted) {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        }
         isForegroundStarted = false
         lastForegroundMicActive = null
         stopSelf()
     }
 
-    private fun hasAnyActiveFeature(): Boolean {
+    private fun hasAnyNonMicActiveFeature(): Boolean {
         val boost = maxBoostController.state.value
         val brain = sessionBrain.state.value
-        val transp = transparencyMonitor.state.value
-        val noiseComp = noiseCompensation.state.value
         return boost.volumeBoostEnabled ||
-            transp.isEnabled ||
-            transp.isSuspendedForInterruption ||
-            noiseComp.isEnabled ||
             brain.nightModeEnabled ||
             brain.systemMuted ||
             brain.bassStrength > 0 ||
             (!brain.eqBypass && (kotlin.math.abs(brain.preampDb) > 0.05f || brain.eqBandsDb.any { kotlin.math.abs(it) > 0.05f }))
     }
 
+    private fun hasAnyActiveFeature(): Boolean {
+        val transp = transparencyMonitor.state.value
+        val noiseComp = noiseCompensation.state.value
+        return hasAnyNonMicActiveFeature() ||
+            transp.isEnabled ||
+            transp.isSuspendedForInterruption ||
+            noiseComp.isEnabled
+    }
+
     private fun hasAnyMicPermission(): Boolean =
         transparencyMonitor.hasMicPermission() || noiseCompensation.hasMicPermission()
 
-    private fun isAppInEligibleForegroundState(): Boolean {
-        val am = getSystemService(ActivityManager::class.java) ?: return false
+    private fun currentProcessImportance(): Int {
+        val am = getSystemService(ActivityManager::class.java) ?: return ActivityManager.RunningAppProcessInfo.IMPORTANCE_GONE
         val pid = Process.myPid()
-        val proc = am.runningAppProcesses?.firstOrNull { it.pid == pid } ?: return false
-        // IMPORTANCE_FOREGROUND(100) is too strict: visible UI / existing FGS are 125–200 and are
-        // still eligible to start a microphone FGS while the user is interacting with the app.
-        return proc.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+        return am.runningAppProcesses?.firstOrNull { it.pid == pid }?.importance
+            ?: ActivityManager.RunningAppProcessInfo.IMPORTANCE_GONE
     }
 
     private fun needsMicrophoneType(transp: TransparencyUiState, noiseComp: NoiseCompensationUiState): Boolean =
         ((transp.isEnabled || transp.isSuspendedForInterruption) && transparencyMonitor.hasMicPermission()) ||
             (noiseComp.isEnabled && noiseCompensation.hasMicPermission())
 
-    private fun promoteForeground(notif: Notification, includeMic: Boolean) {
-        val canUseMicFgs = includeMic &&
-            hasAnyMicPermission() &&
-            (isAppInEligibleForegroundState() || lastForegroundMicActive == true)
-        lastForegroundMicActive = canUseMicFgs
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val fgsType = if (canUseMicFgs) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+    private fun promoteForeground(
+        notif: Notification,
+        includeMic: Boolean,
+        isStickyNullIntent: Boolean = false,
+    ): FgsPromotionResult {
+        val result = BoosterFgsMicLifecyclePolicy.promoteWithFallback(
+            sdkInt = Build.VERSION.SDK_INT,
+            includeMic = includeMic,
+            hasMicPermission = hasAnyMicPermission(),
+            isStickyNullIntent = isStickyNullIntent,
+            processImportance = currentProcessImportance(),
+            alreadyHoldingMicFgs = lastForegroundMicActive == true,
+            startForegroundWithType = { fgsType ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && fgsType != BoosterFgsMicLifecyclePolicy.FGS_TYPE_NONE) {
+                    startForeground(NOTIFICATION_ID, notif, fgsType)
                 } else {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    startForeground(NOTIFICATION_ID, notif)
                 }
-                startForeground(NOTIFICATION_ID, notif, fgsType)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-            } else {
-                startForeground(NOTIFICATION_ID, notif)
-            }
-            isForegroundStarted = true
-        } catch (t: Throwable) {
-            runCatching { Log.w(TAG, "startForeground(includeMic=$canUseMicFgs) failed, falling back to mediaPlayback", t) }
-            if (canUseMicFgs && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                lastForegroundMicActive = false
-                runCatching {
-                    startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-                    isForegroundStarted = true
-                }.onFailure {
-                    getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notif)
-                }
-            } else {
+            },
+            onFallbackNotify = {
                 getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notif)
-            }
-        }
+            },
+            onWarn = { msg, err ->
+                runCatching { Log.w(TAG, msg, err) }
+            },
+        )
+        isForegroundStarted = result.foregroundStarted
+        lastForegroundMicActive = if (result.foregroundStarted) result.micFgsAcquired else null
+        return result
     }
 
     private fun observeStateForNotification() {
@@ -427,6 +571,16 @@ class HorusBoosterForegroundService : Service() {
                 val brain = list[1] as SessionBrainUiState
                 val transp = list[2] as TransparencyUiState
                 val noiseComp = list[3] as NoiseCompensationUiState
+                // H2: Detect runtime RECORD_AUDIO revocation while mic mode is active and tear down safely.
+                val micFeatureActive = transp.isEnabled || transp.isSuspendedForInterruption || noiseComp.isEnabled
+                if (micFeatureActive && !hasAnyMicPermission()) {
+                    transparencyMonitor.refreshPermission()
+                    noiseCompensation.refreshPermission()
+                    activeMicCoordinator.switchToAsync(ActiveMicMode.OFF, "Microphone permission revoked")
+                    if (transp.isEnabled || transp.isSuspendedForInterruption) {
+                        transparencyMonitor.reportMicPermissionDenied()
+                    }
+                }
                 if (noiseComp.isEnabled) {
                     sessionBrain.setVirtualNoiseCompensation(
                         speechBoostDb = noiseComp.speechBandBoostDb,
@@ -438,7 +592,16 @@ class HorusBoosterForegroundService : Service() {
                 val notif = buildNotification(boost, brain, transp, noiseComp)
                 val needsMic = needsMicrophoneType(transp, noiseComp) || micTransitionInProgress
                 if (lastForegroundMicActive != needsMic) {
-                    promoteForeground(notif, needsMic)
+                    val promo = promoteForeground(notif, needsMic)
+                    if (needsMic && !micTransitionInProgress &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                        !promo.micFgsAcquired
+                    ) {
+                        activeMicCoordinator.switchToAsync(
+                            ActiveMicMode.OFF,
+                            promo.failureReason ?: "Microphone foreground service lost",
+                        )
+                    }
                 } else {
                     getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notif)
                 }
@@ -447,6 +610,9 @@ class HorusBoosterForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeMicCoordinator.mode.value != ActiveMicMode.OFF) {
+            activeMicCoordinator.switchToAsync(ActiveMicMode.OFF, "Foreground service destroyed")
+        }
         notificationObserverJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()

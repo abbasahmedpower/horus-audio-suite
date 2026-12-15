@@ -220,6 +220,8 @@ class MainActivity : ComponentActivity() {
                     err.message?.takeIf { it.isNotBlank() }
                         ?: "Failed to start Transparency foreground service",
                 )
+            } else if (action == HorusBoosterForegroundService.ACTION_START_VIRTUAL_ANC) {
+                dspVm.reportVirtualAncStartRefused()
             }
         }
     }
@@ -391,7 +393,8 @@ class MainActivity : ComponentActivity() {
                                 sessionBrainState.systemMuted ||
                                 sessionBrainState.bassStrength > 0 ||
                                 dspVm.transparencyState.value.isEnabled ||
-                                dspVm.transparencyState.value.isSuspendedForInterruption
+                                dspVm.transparencyState.value.isSuspendedForInterruption ||
+                                dspVm.noiseCompensationState.value.isEnabled
                             setBoosterServiceRunning(keepAlive)
                         },
                         onEnsureBoosterServiceRunning = { setBoosterServiceRunning(true) },

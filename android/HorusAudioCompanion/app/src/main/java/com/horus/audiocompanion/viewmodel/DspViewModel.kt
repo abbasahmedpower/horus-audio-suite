@@ -156,12 +156,20 @@ class DspViewModel @Inject constructor(
     }
 
     fun onMicPermissionDenied() {
+        val deniedMode = pendingMicMode
         pendingMicMode = ActiveMicMode.OFF
         transparencyMonitor.reportMicPermissionDenied()
+        if (deniedMode == ActiveMicMode.VIRTUAL_NOISE_SHIELD || noiseCompensation.state.value.isEnabled) {
+            noiseCompensation.stop(NoiseCompensationBypassReason.PERMISSION_MISSING)
+        }
     }
 
     fun reportTransparencyStartRefused(reason: String) {
         transparencyMonitor.reportStartRefused(reason)
+    }
+
+    fun reportVirtualAncStartRefused() {
+        noiseCompensation.stop(NoiseCompensationBypassReason.PERMISSION_MISSING)
     }
     companion object {
         private const val KEY_PRESET = "dsp_preset"
