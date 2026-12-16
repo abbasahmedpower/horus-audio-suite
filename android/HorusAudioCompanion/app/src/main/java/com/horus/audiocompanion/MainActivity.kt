@@ -223,8 +223,8 @@ class MainActivity : ComponentActivity() {
                 action == HorusBoosterForegroundService.ACTION_TOGGLE_TRANSPARENCY
             ) {
                 dspVm.reportTransparencyStartRefused(
-                    err.message?.takeIf { it.isNotBlank() }
-                        ?: "Failed to start Transparency foreground service",
+                    HorusLog.redactSecrets(err.message?.takeIf { it.isNotBlank() }
+                        ?: "Failed to start Transparency foreground service"),
                 )
             } else if (action == HorusBoosterForegroundService.ACTION_START_VIRTUAL_ANC) {
                 dspVm.reportVirtualAncStartRefused()
@@ -286,8 +286,8 @@ class MainActivity : ComponentActivity() {
                     android.util.Log.e("HorusMain", "Failed to start booster FGS action=START_TRANSPARENCY: $safeMsg")
                 }
                 dspVm.reportTransparencyStartRefused(
-                    err.message?.takeIf { it.isNotBlank() }
-                        ?: "Failed to start Transparency foreground service",
+                    HorusLog.redactSecrets(err.message?.takeIf { it.isNotBlank() }
+                        ?: "Failed to start Transparency foreground service"),
                 )
             }
         }

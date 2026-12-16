@@ -9,6 +9,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlinx.coroutines.runBlocking
+import kotlin.concurrent.thread
 
 /**
  * Task 4 Security Audit Test:
@@ -79,6 +84,92 @@ class HorusSecurityAuditTest {
             "file:// redirect must be rejected",
             IptvNetworkHelper.resolveSafeRedirect("https://iptv.local/old.m3u", "file:///etc/hosts") == null,
         )
+    }
+
+    private class LoopbackHttpServer(private val responder: (String) -> String) : AutoCloseable {
+        private val socket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        private val worker = thread(isDaemon = true, name = "horus-test-http") {
+            while (!socket.isClosed) {
+                runCatching {
+                    socket.accept().use { client ->
+                        val reader = client.getInputStream().bufferedReader()
+                        val request = reader.readLine().orEmpty()
+                        while (reader.readLine()?.isNotEmpty() == true) { }
+                        client.getOutputStream().use { out ->
+                            out.write(responder(request).toByteArray(Charsets.UTF_8))
+                            out.flush()
+                        }
+                    }
+                }
+            }
+        }
+
+        fun url(path: String): String = "http://127.0.0.1:${socket.localPort}$path"
+
+        override fun close() {
+            socket.close()
+            worker.join(1_000L)
+        }
+    }
+
+    @Test
+    fun iptvLocalHttpServers_enforceRedirectOriginHopStatusAndSizePolicies() {
+        val target = LoopbackHttpServer {
+            val body = "#EXTM3U\n"
+            "HTTP/1.1 200 OK\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
+        }
+        val redirector = LoopbackHttpServer {
+            "HTTP/1.1 302 Found\r\nLocation: ${target.url("/target")}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        }
+        try {
+            assertEquals(null, IptvNetworkHelper.resolveSafeRedirect(redirector.url("/cross?username=alice&password=secret"), target.url("/target")))
+            assertTrue(runCatching { runBlocking { IptvNetworkHelper.fetchM3uText(redirector.url("/cross"), "test") } }.isFailure)
+        } finally {
+            redirector.close()
+            target.close()
+        }
+
+        val local = LoopbackHttpServer { request ->
+            val path = request.substringAfter(" ").substringBefore(" ")
+            when {
+                path.startsWith("/hop") -> {
+                    val hop = path.removePrefix("/hop").toIntOrNull() ?: 0
+                    if (hop < 4) {
+                        "HTTP/1.1 302 Found\r\nLocation: /hop${hop + 1}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    } else {
+                        "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    }
+                }
+                path == "/status" -> "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                path == "/large" -> {
+                    val body = "x".repeat(16 * 1024 * 1024 + 1)
+                    "HTTP/1.1 200 OK\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
+                }
+                else -> "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            }
+        }
+        try {
+            assertTrue(runCatching { runBlocking { IptvNetworkHelper.fetchM3uText(local.url("/hop0"), "test") } }.isFailure)
+            assertTrue(runCatching { runBlocking { IptvNetworkHelper.fetchM3uText(local.url("/status"), "test") } }.isFailure)
+            assertTrue(runCatching { runBlocking { IptvNetworkHelper.fetchM3uText(local.url("/large"), "test") } }.isFailure)
+            assertTrue(runCatching { runBlocking { IptvNetworkHelper.fetchM3uText("http://127.0.0.1:1/unreachable", "test") } }.isFailure)
+        } finally {
+            local.close()
+        }
+    }
+
+    @Test
+    fun horusLog_redactsRuntimeEncodedCredentialAndBearerExceptions() {
+        val synthetic = IOException(
+            "GET https://alice%40tenant:Top%3ASecret@127.0.0.1/live/alice%2Fuser/pa%3Ass/1.ts?username=alice%40tenant&password=Top%3ASecret&token=abc%2Edef Bearer eyJhbGciOiJIUzI1NiJ9",
+        )
+        val safe = HorusLog.redactSecrets(synthetic.message.orEmpty())
+        assertFalse(safe.contains("Top%3ASecret"))
+        assertFalse(safe.contains("alice%40tenant"))
+        assertFalse(safe.contains("pa%3Ass"))
+        assertFalse(safe.contains("abc%2Edef"))
+        assertFalse(safe.contains("eyJhbGciOiJIUzI1NiJ9"))
+        assertTrue(safe.contains("[REDACTED]"))
     }
 
     @Test

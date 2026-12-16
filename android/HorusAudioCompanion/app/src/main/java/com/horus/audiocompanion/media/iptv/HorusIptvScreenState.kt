@@ -161,7 +161,28 @@ internal object IptvNetworkHelper {
         if (currentUrl.startsWith("https://", ignoreCase = true) && resolved.startsWith("http://", ignoreCase = true)) {
             return null
         }
+        val current = runCatching { URL(currentUrl) }.getOrNull() ?: return null
+        val next = runCatching { URL(resolved) }.getOrNull() ?: return null
+        // Redirects are deliberately same-origin only: this prevents credential-bearing
+        // Xtream query/path components from being forwarded to another origin.
+        if (!sameOrigin(current, next)) return null
+        if (!next.userInfo.isNullOrBlank() || containsCredentialComponent(next)) return null
         return resolved
+    }
+
+    private fun sameOrigin(a: URL, b: URL): Boolean =
+        a.protocol.equals(b.protocol, ignoreCase = true) &&
+            a.host.equals(b.host, ignoreCase = true) &&
+            effectivePort(a) == effectivePort(b)
+
+    private fun effectivePort(url: URL): Int = if (url.port >= 0) url.port else url.defaultPort
+
+    private fun containsCredentialComponent(url: URL): Boolean {
+        val query = url.query.orEmpty()
+        if (Regex("(?i)(^|&)(username|user|password|passwd|pass|pwd|token|auth|api[_-]?key|key|secret)=").containsMatchIn(query)) {
+            return true
+        }
+        return Regex("(?i)/(?:live|movie|series)/[^/]+/[^/]+/").containsMatchIn(url.path)
     }
 
     suspend fun fetchM3uText(url: String, userAgent: String): String = withContext(Dispatchers.IO) {
