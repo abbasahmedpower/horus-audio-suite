@@ -168,8 +168,8 @@ class HorusEnvironmentAnalyzerP1Test {
         host.start()
         try {
             val chunk = sineFrame(1031.25, 48_000, peak = 0.25f, n = 512)
-            // Warm up JIT, class loading, and JDK MethodHandle LambdaForm compilation
-            repeat(2_000) {
+            // Warm up JIT (past C2 tiered threshold), class loading, and JDK MethodHandle LambdaForm compilation
+            repeat(10_000) {
                 host.submitFromAudioThread(chunk, chunk.size)
             }
             @Suppress("DEPRECATION")

@@ -44,6 +44,8 @@ data class EnvironmentBandSnapshot(
     val profile: BandEnergyProfile = BandEnergyProfile.QUIET_OR_IDLE,
     val framesProcessed: Long = 0L,
     val droppedSamplesFromAudioThread: Long = 0L,
+    val clippedSampleCount: Int = 0,
+    val clippingDetected: Boolean = false,
     val absoluteSplStatus: String = "UNVERIFIED",
 )
 
@@ -130,9 +132,16 @@ class EnvironmentBandAnalyzer(
     ): EnvironmentBandSnapshot {
         val n = FFT_SIZE
         val copyLen = minOf(frame.size, n)
+        var clippedCount = 0
         for (i in 0 until copyLen) {
             val s = frame[i]
-            fftRe[i] = if (s.isFinite()) s * hann[i] else 0.0f
+            if (s.isFinite()) {
+                if (kotlin.math.abs(s) >= 0.99f) clippedCount++
+                fftRe[i] = s * hann[i]
+            } else {
+                clippedCount++
+                fftRe[i] = 0.0f
+            }
             fftIm[i] = 0.0f
         }
         for (i in copyLen until n) {
@@ -226,6 +235,8 @@ class EnvironmentBandAnalyzer(
             profile = profile,
             framesProcessed = framesProcessed,
             droppedSamplesFromAudioThread = droppedSamples,
+            clippedSampleCount = clippedCount,
+            clippingDetected = clippedCount > 0,
             absoluteSplStatus = "UNVERIFIED",
         )
     }
