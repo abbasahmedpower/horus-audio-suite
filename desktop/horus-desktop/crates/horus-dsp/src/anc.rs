@@ -17,6 +17,8 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
 pub const MAX_ANC_TAPS: usize = 128;
 pub const MAX_SECONDARY_TAPS: usize = 64;
+const ANC_RING_MASK: usize = MAX_ANC_TAPS - 1;
+const SEC_RING_MASK: usize = MAX_SECONDARY_TAPS - 1;
 /// Mandatory -1.0 dBTP ceiling (10^(-1/20) = 0.89125094).
 pub const ANC_OUTPUT_LIMIT_LINEAR: f32 = 0.891_250_94;
 pub const BROADBAND_CAUSAL_LIMIT_MS: f32 = 1.5;
@@ -170,6 +172,7 @@ pub struct SecondaryPathEstimator {
     mu: f32,
     weights: [f32; MAX_SECONDARY_TAPS],
     exc_history: [f32; MAX_SECONDARY_TAPS],
+    exc_head: usize,
     updates: u64,
 }
 
@@ -180,30 +183,38 @@ impl SecondaryPathEstimator {
             mu: mu.clamp(1e-4, 0.5),
             weights: [0.0; MAX_SECONDARY_TAPS],
             exc_history: [0.0; MAX_SECONDARY_TAPS],
+            exc_head: 0,
             updates: 0,
         }
+    }
+
+    pub fn reset(&mut self) {
+        self.weights.fill(0.0);
+        self.exc_history.fill(0.0);
+        self.exc_head = 0;
+        self.updates = 0;
     }
 
     pub fn update_sample(&mut self, excitation: f32, mic_response: f32) -> f32 {
         if !excitation.is_finite() || !mic_response.is_finite() {
             return 0.0;
         }
-        for k in (1..self.taps).rev() {
-            self.exc_history[k] = self.exc_history[k - 1];
-        }
-        self.exc_history[0] = excitation;
+        let head = self.exc_head.wrapping_sub(1) & SEC_RING_MASK;
+        self.exc_head = head;
+        self.exc_history[head] = excitation;
 
         let mut pred = 0.0_f32;
         let mut energy = 1e-4_f32;
         for k in 0..self.taps {
-            let x = self.exc_history[k];
+            let x = self.exc_history[(head + k) & SEC_RING_MASK];
             pred += self.weights[k] * x;
             energy += x * x;
         }
         let err = mic_response - pred;
         let step = (self.mu * err) / energy;
         for k in 0..self.taps {
-            self.weights[k] += step * self.exc_history[k];
+            let x = self.exc_history[(head + k) & SEC_RING_MASK];
+            self.weights[k] += step * x;
         }
         self.updates += 1;
         err
@@ -240,9 +251,12 @@ pub struct FxLmsAncController {
     calibration_phase_error_deg: f32,
     weights: [f32; MAX_ANC_TAPS],
     ref_history: [f32; MAX_ANC_TAPS],
+    ref_head: usize,
     filtered_ref_history: [f32; MAX_ANC_TAPS],
+    filtered_ref_head: usize,
     secondary_path: [f32; MAX_SECONDARY_TAPS],
     music_history: [f32; MAX_SECONDARY_TAPS],
+    music_head: usize,
     dc_prev_in: f32,
     dc_prev_out: f32,
     // Sample-based residual-energy divergence guard with 2-sub-window transient-impulse hysteresis
@@ -274,9 +288,12 @@ impl FxLmsAncController {
             calibration_phase_error_deg: 0.0,
             weights: [0.0_f32; MAX_ANC_TAPS],
             ref_history: [0.0_f32; MAX_ANC_TAPS],
+            ref_head: 0,
             filtered_ref_history: [0.0_f32; MAX_ANC_TAPS],
+            filtered_ref_head: 0,
             secondary_path: sec,
             music_history: [0.0_f32; MAX_SECONDARY_TAPS],
+            music_head: 0,
             dc_prev_in: 0.0,
             dc_prev_out: 0.0,
             baseline_err_energy: 0.0,
@@ -405,8 +422,11 @@ impl FxLmsAncController {
     fn clear_runtime_state(&mut self) {
         self.weights.fill(0.0);
         self.ref_history.fill(0.0);
+        self.ref_head = 0;
         self.filtered_ref_history.fill(0.0);
+        self.filtered_ref_head = 0;
         self.music_history.fill(0.0);
+        self.music_head = 0;
         self.dc_prev_in = 0.0;
         self.dc_prev_out = 0.0;
         self.baseline_err_energy = 0.0;
@@ -427,13 +447,12 @@ impl FxLmsAncController {
         } else {
             0.0
         };
-        for k in (1..self.sec_taps).rev() {
-            self.music_history[k] = self.music_history[k - 1];
-        }
-        self.music_history[0] = clean_music;
+        let head = self.music_head.wrapping_sub(1) & SEC_RING_MASK;
+        self.music_head = head;
+        self.music_history[head] = clean_music;
         let mut music_at_err = 0.0_f32;
         for m in 0..self.sec_taps {
-            music_at_err += self.secondary_path[m] * self.music_history[m];
+            music_at_err += self.secondary_path[m] * self.music_history[(head + m) & SEC_RING_MASK];
         }
         err_sample - music_at_err
     }
@@ -500,24 +519,21 @@ impl FxLmsAncController {
             return 0.0;
         }
 
-        let ref_span = self.taps.max(self.sec_taps).min(MAX_ANC_TAPS);
-        for k in (1..ref_span).rev() {
-            self.ref_history[k] = self.ref_history[k - 1];
-        }
-        self.ref_history[0] = ref_sample;
+        let r_head = self.ref_head.wrapping_sub(1) & ANC_RING_MASK;
+        self.ref_head = r_head;
+        self.ref_history[r_head] = ref_sample;
 
         let mut x_filt = 0.0_f32;
-        for m in 0..self.sec_taps.min(ref_span) {
-            x_filt += self.secondary_path[m] * self.ref_history[m];
+        for m in 0..self.sec_taps {
+            x_filt += self.secondary_path[m] * self.ref_history[(r_head + m) & ANC_RING_MASK];
         }
-        for k in (1..self.taps).rev() {
-            self.filtered_ref_history[k] = self.filtered_ref_history[k - 1];
-        }
-        self.filtered_ref_history[0] = flush_subnormal(x_filt);
+        let xf_head = self.filtered_ref_head.wrapping_sub(1) & ANC_RING_MASK;
+        self.filtered_ref_head = xf_head;
+        self.filtered_ref_history[xf_head] = flush_subnormal(x_filt);
 
         let mut y = 0.0_f32;
         for k in 0..self.taps {
-            y -= self.weights[k] * self.ref_history[k];
+            y -= self.weights[k] * self.ref_history[(r_head + k) & ANC_RING_MASK];
         }
         // 1-pole DC blocker on anti-noise output (y_hp[n] = y[n] - y[n-1] + 0.995 * y_hp[n-1])
         let y_dc_free = flush_subnormal(y - self.dc_prev_in + 0.995 * self.dc_prev_out);
@@ -554,19 +570,18 @@ impl FxLmsAncController {
             };
         }
 
+        let xf_head = self.filtered_ref_head;
         let mut energy = 1e-4_f32;
         for k in 0..self.taps {
-            let xf = self.filtered_ref_history[k];
+            let xf = self.filtered_ref_history[(xf_head + k) & ANC_RING_MASK];
             energy += xf * xf;
         }
 
         let norm_step = self.step_size_mu / energy;
         let mut norm_sq = 0.0_f32;
         for k in 0..self.taps {
-            let next_w = flush_subnormal(
-                self.weights[k] * self.leakage
-                    + norm_step * err_sample * self.filtered_ref_history[k],
-            );
+            let xf = self.filtered_ref_history[(xf_head + k) & ANC_RING_MASK];
+            let next_w = flush_subnormal(self.weights[k] * self.leakage + norm_step * err_sample * xf);
             self.weights[k] = next_w;
             norm_sq += next_w * next_w;
         }
@@ -1314,6 +1329,206 @@ mod tests {
         assert_eq!(notch.phase_rad(), 0.0);
         assert_eq!(notch.weights(), (0.0, 0.0));
         assert!(!notch.is_frozen());
+    }
+
+    #[test]
+    #[ignore = "Run explicitly in --release mode with -- --ignored --nocapture for R3 timing"]
+    fn bench_r3_fxlms_and_secondary_path_release() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        fn summarize_ns(samples: &mut [f64]) -> (f64, f64) {
+            samples.sort_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));
+            let n = samples.len();
+            let median = samples[n / 2];
+            let q25 = samples[n / 4];
+            let q75 = samples[(3 * n) / 4];
+            (median, q75 - q25)
+        }
+
+        let n_samples = 48_000usize;
+        let runs = 15usize;
+        let mut ref_sig = Vec::with_capacity(n_samples);
+        let mut err_sig = Vec::with_capacity(n_samples);
+        let mut music_sig = Vec::with_capacity(n_samples);
+        for i in 0..n_samples {
+            let t = (i as f32) / 48_000.0;
+            ref_sig.push(0.25 * (TAU * 180.0 * t).sin() + 0.15 * (TAU * 430.0 * t).cos());
+            err_sig.push(0.10 * (TAU * 180.0 * t + 0.3).sin());
+            music_sig.push(0.20 * (TAU * 1000.0 * t).sin());
+        }
+
+        for &(w_taps, s_taps) in &[(16usize, 8usize), (64, 32), (128, 64)] {
+            let mut sec = vec![0.0_f32; s_taps];
+            sec[0] = 0.8;
+            sec[1] = 0.2;
+            let mut anc = FxLmsAncController::new(w_taps, 0.05, 1.5);
+            anc.set_secondary_path(&sec);
+            anc.update_measured_telemetry(Some(0.5), true);
+
+            // Warmup
+            for i in 0..4096 {
+                let cleaned = anc.subtract_music_reference(err_sig[i], music_sig[i]);
+                let out = anc.process_sample(ref_sig[i], cleaned);
+                black_box(out.anti_noise_sample);
+            }
+
+            let mut ns_per_sample = Vec::with_capacity(runs);
+            for _ in 0..runs {
+                anc.reset();
+                let t0 = Instant::now();
+                let mut acc = 0.0_f32;
+                for i in 0..n_samples {
+                    let cleaned = anc.subtract_music_reference(err_sig[i], music_sig[i]);
+                    let out = anc.process_sample(ref_sig[i], cleaned);
+                    acc += out.anti_noise_sample;
+                }
+                black_box(acc);
+                let dt_ns = t0.elapsed().as_nanos() as f64;
+                ns_per_sample.push(dt_ns / (n_samples as f64));
+            }
+            let (med, iqr) = summarize_ns(&mut ns_per_sample);
+            let throughput_msps = 1_000.0 / med;
+            println!(
+                "BENCH_R3 FxLms(W={w_taps},S={s_taps}): median={med:.2} ns/sample, IQR={iqr:.2} ns/sample, throughput={throughput_msps:.2} MSamples/s"
+            );
+        }
+
+        // SecondaryPathEstimator(64)
+        let mut est = SecondaryPathEstimator::new(64, 0.2);
+        for i in 0..4096 {
+            black_box(est.update_sample(ref_sig[i], err_sig[i]));
+        }
+        let mut est_ns = Vec::with_capacity(runs);
+        for _ in 0..runs {
+            let mut e = SecondaryPathEstimator::new(64, 0.2);
+            let t0 = Instant::now();
+            let mut acc = 0.0_f32;
+            for i in 0..n_samples {
+                acc += e.update_sample(ref_sig[i], err_sig[i]);
+            }
+            black_box(acc);
+            est_ns.push((t0.elapsed().as_nanos() as f64) / (n_samples as f64));
+        }
+        let (med, iqr) = summarize_ns(&mut est_ns);
+        println!(
+            "BENCH_R3 SecondaryPathEstimator(S=64): median={med:.2} ns/sample, IQR={iqr:.2} ns/sample, throughput={:.2} MSamples/s",
+            1_000.0 / med
+        );
+    }
+
+    #[test]
+    fn circular_buffer_datapath_is_bit_equivalent_to_shift_reference_across_wraparounds() {
+        // Explicit O(N) shift-array reference implementation to prove bit-exact (0.0 error)
+        // mathematical equivalence of our O(1) bitmask circular buffers across 2048 samples
+        // (16..128 full buffer wraparounds) for short (16), medium (64), and long (128) filters.
+        for &(w_taps, s_taps) in &[(16usize, 8usize), (64, 32), (128, 64)] {
+            let mut sec = vec![0.0_f32; s_taps];
+            sec[0] = 0.75;
+            sec[1] = -0.20;
+            sec[s_taps - 1] = 0.05;
+
+            let mut anc = FxLmsAncController::new(w_taps, 0.002, 1.5);
+            anc.set_secondary_path(&sec);
+            anc.update_measured_telemetry(Some(0.5), true);
+
+            // Shift-array reference state
+            let mut ref_w = vec![0.0_f32; w_taps];
+            let mut ref_x = vec![0.0_f32; w_taps.max(s_taps)];
+            let mut ref_xf = vec![0.0_f32; w_taps];
+            let mut ref_m = vec![0.0_f32; s_taps];
+            let mut dc_in = 0.0_f32;
+            let mut dc_out = 0.0_f32;
+
+            let mut max_abs_y_err = 0.0_f32;
+            let mut max_abs_m_err = 0.0_f32;
+            for n in 0..2048 {
+                let t = (n as f32) / 48_000.0;
+                let x = 0.25 * (TAU * 180.0 * t).sin() + 0.15 * (TAU * 430.0 * t).cos();
+                let e = 0.12 * (TAU * 180.0 * t + 0.5).sin();
+                let m = 0.18 * (TAU * 900.0 * t).sin();
+
+                // Music subtraction equivalence
+                let got_m = anc.subtract_music_reference(e, m);
+                for k in (1..s_taps).rev() {
+                    ref_m[k] = ref_m[k - 1];
+                }
+                ref_m[0] = m;
+                let mut m_at_e = 0.0_f32;
+                for k in 0..s_taps {
+                    m_at_e += sec[k] * ref_m[k];
+                }
+                let exp_m = e - m_at_e;
+                max_abs_m_err = max_abs_m_err.max((got_m - exp_m).abs());
+
+                // FxNLMS predict + adapt equivalence
+                let got_y = anc.predict_anti_noise(x);
+                let out = anc.adapt_with_error(got_m);
+                assert!(!out.bypassed, "Unexpected bypass {:?} at n={n}", out.bypass_reason);
+
+                for k in (1..ref_x.len()).rev() {
+                    ref_x[k] = ref_x[k - 1];
+                }
+                ref_x[0] = x;
+                let mut xf = 0.0_f32;
+                for k in 0..s_taps {
+                    xf += sec[k] * ref_x[k];
+                }
+                for k in (1..w_taps).rev() {
+                    ref_xf[k] = ref_xf[k - 1];
+                }
+                ref_xf[0] = flush_subnormal(xf);
+                let mut y = 0.0_f32;
+                for k in 0..w_taps {
+                    y -= ref_w[k] * ref_x[k];
+                }
+                let y_hp = flush_subnormal(y - dc_in + 0.995 * dc_out);
+                dc_in = flush_subnormal(y);
+                dc_out = y_hp;
+                let exp_y = y_hp.clamp(-ANC_OUTPUT_LIMIT_LINEAR, ANC_OUTPUT_LIMIT_LINEAR);
+                max_abs_y_err = max_abs_y_err.max((got_y - exp_y).abs());
+
+                let mut energy = 1e-4_f32;
+                for k in 0..w_taps {
+                    energy += ref_xf[k] * ref_xf[k];
+                }
+                let step = 0.002_f32 / energy;
+                for k in 0..w_taps {
+                    ref_w[k] = flush_subnormal(ref_w[k] * 0.99999 + step * exp_m * ref_xf[k]);
+                }
+            }
+            assert_eq!(max_abs_m_err, 0.0, "Music subtraction mismatch for W={w_taps},S={s_taps}");
+            assert_eq!(max_abs_y_err, 0.0, "FxNLMS output mismatch for W={w_taps},S={s_taps}");
+            assert_eq!(anc.weights(), &ref_w[..]);
+        }
+
+        // SecondaryPathEstimator(S=64) bit-exact equivalence over 1024 samples (16 wraparounds)
+        let mut est = SecondaryPathEstimator::new(64, 0.2);
+        let mut ref_w = [0.0_f32; 64];
+        let mut ref_h = [0.0_f32; 64];
+        for n in 0..1024 {
+            let exc = 0.2 * (TAU * 310.0 * (n as f32) / 48_000.0).sin();
+            let resp = 0.15 * (TAU * 310.0 * (n as f32) / 48_000.0 + 0.2).sin();
+            let got_err = est.update_sample(exc, resp);
+
+            for k in (1..64).rev() {
+                ref_h[k] = ref_h[k - 1];
+            }
+            ref_h[0] = exc;
+            let mut pred = 0.0_f32;
+            let mut energy = 1e-4_f32;
+            for k in 0..64 {
+                pred += ref_w[k] * ref_h[k];
+                energy += ref_h[k] * ref_h[k];
+            }
+            let exp_err = resp - pred;
+            let step = (0.2_f32 * exp_err) / energy;
+            for k in 0..64 {
+                ref_w[k] += step * ref_h[k];
+            }
+            assert_eq!(got_err, exp_err);
+        }
+        assert_eq!(est.impulse_response(), &ref_w[..]);
     }
 }
 
