@@ -30,6 +30,38 @@ enum class AudioRouteKind(val displayName: String) {
     BLUETOOTH_LE_AUDIO("Bluetooth LE Audio"),
 }
 
+enum class LoopbackRejectionReason {
+    NONE,
+    SILENCE,
+    CLIPPING_DETECTED,
+    LOW_SNR_OR_NOISE_ONLY,
+    MULTIPATH_AMBIGUITY,
+    INVALID_INPUT,
+}
+
+enum class PercentileConfidenceStatus {
+    UNVERIFIED,
+    PRELIMINARY,
+    VERIFIED,
+}
+
+object LoopbackMeasurementIdentity {
+    /**
+     * Explicit Phase 3 identity for Bluetooth A2DP earbud-speaker-to-phone-mic acoustic loopback.
+     * NEVER represents mic-to-ear latency, earbud internal transparency latency, or human-perceived latency.
+     */
+    const val A2DP_SPEAKER_TO_PHONE_MIC = "A2DP_SPEAKER_TO_PHONE_MIC_ACOUSTIC_LOOPBACK_LATENCY"
+    const val GENERIC_SPEAKER_TO_PHONE_MIC = "SPEAKER_TO_PHONE_MIC_ACOUSTIC_LOOPBACK_LATENCY"
+
+    fun forRoute(routeKind: AudioRouteKind): String = when (routeKind) {
+        AudioRouteKind.BLUETOOTH_A2DP,
+        AudioRouteKind.BLUETOOTH_HFP_SCO,
+        AudioRouteKind.BLUETOOTH_LE_AUDIO,
+        -> A2DP_SPEAKER_TO_PHONE_MIC
+        else -> GENERIC_SPEAKER_TO_PHONE_MIC
+    }
+}
+
 data class LatencyLabRecord(
     val deviceManufacturer: String,
     val deviceModel: String,
@@ -53,6 +85,13 @@ data class LatencyLabRecord(
     val grantedLowLatency: Boolean = false,
     val actualRoutedDeviceName: String? = null,
     val trialCount: Int = 1,
+    val measurementIdentity: String = LoopbackMeasurementIdentity.forRoute(routeKind),
+    val madMs: Float? = null,
+    val iqrMs: Float? = null,
+    val p95RoundTripMs: Float? = null,
+    val p95Status: PercentileConfidenceStatus = PercentileConfidenceStatus.UNVERIFIED,
+    val estimatedClockDriftPpm: Float? = null,
+    val absoluteSplStatus: String = "UNVERIFIED",
 ) {
     val storageKey: String
         get() = "${deviceManufacturer}_${deviceModel}_API${androidSdk}_${routeKind.name}".replace(' ', '_').uppercase(Locale.US)
@@ -83,6 +122,11 @@ data class ImpulseDelayEstimate(
     val roundTripMs: Float?,
     val correlationPeak: Float,
     val valid: Boolean,
+    val fractionalLagSamples: Double? = lagSamples?.toDouble(),
+    val peakToSidelobeRatio: Float = 0.0f,
+    val secondPeakRatio: Float = 0.0f,
+    val clippedSampleCount: Int = 0,
+    val rejectionReason: LoopbackRejectionReason = if (valid) LoopbackRejectionReason.NONE else LoopbackRejectionReason.LOW_SNR_OR_NOISE_ONLY,
 )
 
 data class MultiPulseAggregate(
@@ -91,17 +135,40 @@ data class MultiPulseAggregate(
     val medianRoundTripUs: Long?,
     val jitterMs: Float?,
     val medianCorrelationPeak: Float,
+    val madMs: Float? = null,
+    val iqrMs: Float? = null,
+    val p95RoundTripMs: Float? = null,
+    val ci95HalfWidthMs: Float? = null,
+    val p95Status: PercentileConfidenceStatus = PercentileConfidenceStatus.UNVERIFIED,
+    val estimatedClockDriftPpm: Float? = null,
+    val rejectedTrials: Int = 0,
+    val percentileMethod: String = "LINEAR_INTERPOLATION_TYPE7",
 )
 
 /**
- * Pure JVM-testable loopback impulse / chirp generator & normalized cross-correlation estimator.
- * Strictly bounded at -18 dBFS (~0.125 linear) so acoustic playback is safe and non-startling.
+ * Pure JVM-testable loopback impulse / chirp generator & normalized cross-correlation estimator (P0 / A3).
+ * - Conservative default probe amplitude `-18 dBFS` (`0.125f` linear) for off-ear measurement safety.
+ * - Parabolic sub-sample interpolation around integer peak (`fractionalLagSamples`).
+ * - Peak-to-sidelobe ratio (PSR), multipath secondary-peak ambiguity rejection, silence & clipping rejection.
+ * - Robust multi-pulse statistics (`median`, `MAD`, `IQR`, Type-7 `P95` with minimum-sample gating, clock drift PPM).
  */
 object CrossCorrelationDelayEstimator {
     const val MIN_VALID_CORRELATION = 0.25f
+    const val MIN_PEAK_TO_SIDELOBE_RATIO = 1.60f
+    const val MAX_MULTIPATH_SECOND_PEAK_RATIO = 0.85f
+    const val MAIN_LOBE_EXCLUSION_SAMPLES = 32
+    const val CLIP_THRESHOLD_LINEAR = 0.99f
+    const val SILENCE_RMS_THRESHOLD = 1e-4
+    const val CONSERVATIVE_PROBE_PEAK_LINEAR = 0.125f // -18.06 dBFS
+    const val MIN_PRELIMINARY_P95_TRIALS = 3
+    const val MIN_VERIFIED_P95_TRIALS = 5
 
-    /** Generates a short low-level broadband Hann-windowed chirp pulse (-18 dBFS peak). */
-    fun generateProbePulse(sampleRateHz: Int, pulseLengthSamples: Int = 2048, peakLinear: Float = 0.35f): FloatArray {
+    /** Generates a short low-level broadband Hann-windowed chirp pulse (default conservative -18 dBFS peak). */
+    fun generateProbePulse(
+        sampleRateHz: Int,
+        pulseLengthSamples: Int = 2048,
+        peakLinear: Float = CONSERVATIVE_PROBE_PEAK_LINEAR,
+    ): FloatArray {
         val n = pulseLengthSamples.coerceIn(64, 4096)
         val safePeak = peakLinear.coerceIn(0.01f, 0.50f)
         val out = FloatArray(n)
@@ -120,6 +187,8 @@ object CrossCorrelationDelayEstimator {
     /**
      * Finds the positive lag in `minLagSamples..maxLagSamples` maximizing normalized cross-correlation
      * between [referencePulse] (emitted starting at index `emitOffsetSamples`) and [recorded].
+     * Enforces silence, clipping, peak-to-sidelobe SNR, and multipath multi-peak ambiguity rejection,
+     * plus 3-point parabolic fractional-sample delay estimation.
      */
     fun estimateLag(
         referencePulse: FloatArray,
@@ -129,19 +198,90 @@ object CrossCorrelationDelayEstimator {
         minLagSamples: Int = 1,
         maxLagSamples: Int = (sampleRateHz * 0.45).toInt(),
     ): ImpulseDelayEstimate {
-        if (referencePulse.isEmpty() || recorded.size <= emitOffsetSamples + referencePulse.size) {
-            return ImpulseDelayEstimate(null, null, 0.0f, false)
+        if (referencePulse.isEmpty() || sampleRateHz <= 0 || emitOffsetSamples < 0 ||
+            recorded.size <= emitOffsetSamples + referencePulse.size
+        ) {
+            return ImpulseDelayEstimate(
+                lagSamples = null,
+                roundTripMs = null,
+                correlationPeak = 0.0f,
+                valid = false,
+                rejectionReason = LoopbackRejectionReason.INVALID_INPUT,
+            )
         }
         var refEnergy = 0.0
         for (v in referencePulse) refEnergy += v.toDouble() * v.toDouble()
-        if (refEnergy <= 1e-12) return ImpulseDelayEstimate(null, null, 0.0f, false)
+        if (refEnergy <= 1e-12) {
+            return ImpulseDelayEstimate(
+                lagSamples = null,
+                roundTripMs = null,
+                correlationPeak = 0.0f,
+                valid = false,
+                rejectionReason = LoopbackRejectionReason.INVALID_INPUT,
+            )
+        }
 
         val upperLag = minOf(maxLagSamples, recorded.size - emitOffsetSamples - referencePulse.size)
-        if (upperLag < minLagSamples) return ImpulseDelayEstimate(null, null, 0.0f, false)
+        if (upperLag < minLagSamples) {
+            return ImpulseDelayEstimate(
+                lagSamples = null,
+                roundTripMs = null,
+                correlationPeak = 0.0f,
+                valid = false,
+                rejectionReason = LoopbackRejectionReason.INVALID_INPUT,
+            )
+        }
 
-        var bestLag = -1
+        // Pre-check search window for silence & clipping (reject corrupted/saturated captures immediately)
+        val winStart = emitOffsetSamples + minLagSamples
+        val winEnd = emitOffsetSamples + upperLag + referencePulse.size
+        var winSumSq = 0.0
+        var clippedCount = 0
+        val winLen = (winEnd - winStart).coerceAtLeast(1)
+        for (idx in winStart until winEnd) {
+            val s = recorded[idx]
+            if (!s.isFinite()) {
+                return ImpulseDelayEstimate(
+                    lagSamples = null,
+                    roundTripMs = null,
+                    correlationPeak = 0.0f,
+                    valid = false,
+                    rejectionReason = LoopbackRejectionReason.INVALID_INPUT,
+                )
+            }
+            val a = abs(s)
+            if (a >= CLIP_THRESHOLD_LINEAR) clippedCount++
+            winSumSq += s.toDouble() * s.toDouble()
+        }
+        val winRms = sqrt(winSumSq / winLen.toDouble())
+        if (winRms < SILENCE_RMS_THRESHOLD) {
+            return ImpulseDelayEstimate(
+                lagSamples = null,
+                roundTripMs = null,
+                correlationPeak = 0.0f,
+                valid = false,
+                rejectionReason = LoopbackRejectionReason.SILENCE,
+            )
+        }
+        val maxAllowedClips = (referencePulse.size / 100).coerceAtLeast(4)
+        if (clippedCount >= maxAllowedClips) {
+            return ImpulseDelayEstimate(
+                lagSamples = null,
+                roundTripMs = null,
+                correlationPeak = 0.0f,
+                valid = false,
+                clippedSampleCount = clippedCount,
+                rejectionReason = LoopbackRejectionReason.CLIPPING_DETECTED,
+            )
+        }
+
+        val lagCount = upperLag - minLagSamples + 1
+        val corrCurve = FloatArray(lagCount)
+        var bestIdx = -1
         var bestCorr = 0.0f
-        for (lag in minLagSamples..upperLag) {
+
+        for (i in 0 until lagCount) {
+            val lag = minLagSamples + i
             val start = emitOffsetSamples + lag
             var sumSig = 0.0
             for (k in referencePulse.indices) {
@@ -155,33 +295,130 @@ object CrossCorrelationDelayEstimator {
                 dot += referencePulse[k].toDouble() * s
                 sigEnergy += s * s
             }
-            if (sigEnergy > 1e-12) {
-                val corr = abs(dot / sqrt(refEnergy * sigEnergy)).toFloat()
-                if (corr > bestCorr) {
-                    bestCorr = corr
-                    bestLag = lag
-                }
+            val corr = if (sigEnergy > 1e-12) {
+                abs(dot / sqrt(refEnergy * sigEnergy)).toFloat()
+            } else {
+                0.0f
+            }
+            corrCurve[i] = corr
+            if (corr > bestCorr) {
+                bestCorr = corr
+                bestIdx = i
             }
         }
 
-        val valid = bestLag >= minLagSamples && bestCorr >= MIN_VALID_CORRELATION
-        val ms = if (valid) (bestLag.toFloat() * 1000.0f / sampleRateHz.toFloat()) else null
+        if (bestIdx < 0 || bestCorr < MIN_VALID_CORRELATION) {
+            return ImpulseDelayEstimate(
+                lagSamples = null,
+                roundTripMs = null,
+                correlationPeak = bestCorr,
+                valid = false,
+                clippedSampleCount = clippedCount,
+                rejectionReason = LoopbackRejectionReason.LOW_SNR_OR_NOISE_ONLY,
+            )
+        }
+
+        // Compute sidelobe RMS floor & strongest competing secondary peak outside main-lobe exclusion window
+        val excl = minOf(MAIN_LOBE_EXCLUSION_SAMPLES, (referencePulse.size / 4).coerceAtLeast(8))
+        var sidelobeSumSq = 0.0
+        var sidelobeCount = 0
+        var secondPeak = 0.0f
+        for (i in 0 until lagCount) {
+            if (abs(i - bestIdx) > excl) {
+                val c = corrCurve[i]
+                if (c > secondPeak) secondPeak = c
+                sidelobeSumSq += c.toDouble() * c.toDouble()
+                sidelobeCount++
+            }
+        }
+        val sidelobeRms = if (sidelobeCount > 0) sqrt(sidelobeSumSq / sidelobeCount.toDouble()).toFloat() else 0.0f
+        val psr = if (sidelobeRms > 1e-6f) bestCorr / sidelobeRms else 999.0f
+        val secondRatio = if (bestCorr > 1e-6f) secondPeak / bestCorr else 1.0f
+
+        if (sidelobeCount > 0 && secondRatio >= MAX_MULTIPATH_SECOND_PEAK_RATIO) {
+            return ImpulseDelayEstimate(
+                lagSamples = null,
+                roundTripMs = null,
+                correlationPeak = bestCorr,
+                valid = false,
+                peakToSidelobeRatio = psr,
+                secondPeakRatio = secondRatio,
+                clippedSampleCount = clippedCount,
+                rejectionReason = LoopbackRejectionReason.MULTIPATH_AMBIGUITY,
+            )
+        }
+        if (sidelobeCount > 0 && psr < MIN_PEAK_TO_SIDELOBE_RATIO) {
+            return ImpulseDelayEstimate(
+                lagSamples = null,
+                roundTripMs = null,
+                correlationPeak = bestCorr,
+                valid = false,
+                peakToSidelobeRatio = psr,
+                secondPeakRatio = secondRatio,
+                clippedSampleCount = clippedCount,
+                rejectionReason = LoopbackRejectionReason.LOW_SNR_OR_NOISE_ONLY,
+            )
+        }
+
+        // 3-point parabolic fractional-sample delay interpolation around bestIdx
+        val bestLag = minLagSamples + bestIdx
+        val fracDelta = if (bestIdx in 1 until (lagCount - 1)) {
+            val yPrev = corrCurve[bestIdx - 1].toDouble()
+            val yMid = corrCurve[bestIdx].toDouble()
+            val yNext = corrCurve[bestIdx + 1].toDouble()
+            val denom = yPrev - 2.0 * yMid + yNext
+            if (abs(denom) > 1e-12) {
+                (0.5 * (yPrev - yNext) / denom).coerceIn(-0.5, 0.5)
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        }
+        val fracLag = bestLag.toDouble() + fracDelta
+        val ms = (fracLag * 1000.0 / sampleRateHz.toDouble()).toFloat()
+
         return ImpulseDelayEstimate(
-            lagSamples = if (valid) bestLag else null,
+            lagSamples = bestLag,
             roundTripMs = ms,
             correlationPeak = bestCorr,
-            valid = valid,
+            valid = true,
+            fractionalLagSamples = fracLag,
+            peakToSidelobeRatio = psr,
+            secondPeakRatio = secondRatio,
+            clippedSampleCount = clippedCount,
+            rejectionReason = LoopbackRejectionReason.NONE,
         )
     }
 
     /**
-     * Aggregates multiple sequential loopback pulse estimates into median RTT (ms & us)
-     * and real inter-pulse latency jitter (standard deviation in ms).
+     * Type-7 linear interpolation percentile (matches NumPy/R default `method='linear'`).
+     * Requires non-empty ascending-sorted list.
      */
-    fun aggregateMultiPulseTrials(estimates: List<ImpulseDelayEstimate>): MultiPulseAggregate {
+    fun percentileLinear(sorted: List<Float>, p: Double): Float {
+        require(sorted.isNotEmpty()) { "Cannot compute percentile of empty list" }
+        if (sorted.size == 1) return sorted[0]
+        val clampedP = p.coerceIn(0.0, 1.0)
+        val pos = clampedP * (sorted.size - 1)
+        val lo = pos.toInt().coerceIn(0, sorted.size - 1)
+        val hi = (lo + 1).coerceIn(0, sorted.size - 1)
+        val frac = (pos - lo).toFloat()
+        return sorted[lo] + frac * (sorted[hi] - sorted[lo])
+    }
+
+    /**
+     * Aggregates multiple sequential loopback pulse estimates into robust statistics:
+     * median RTT (ms & us), std-dev jitter, MAD, IQR, Type-7 P95 gated by minimum valid trials,
+     * robust 95% confidence half-width, and optional multi-pulse clock drift (PPM).
+     */
+    fun aggregateMultiPulseTrials(
+        estimates: List<ImpulseDelayEstimate>,
+        emitOffsetsSamples: IntArray? = null,
+    ): MultiPulseAggregate {
         val validRts = estimates.mapNotNull { if (it.valid) it.roundTripMs else null }.sorted()
+        val rejectedCount = estimates.count { !it.valid }
         val corrs = estimates.map { it.correlationPeak }.sorted()
-        val medCorr = if (corrs.isEmpty()) 0.0f else corrs[corrs.size / 2]
+        val medCorr = if (corrs.isEmpty()) 0.0f else percentileLinear(corrs, 0.50)
         if (validRts.isEmpty()) {
             return MultiPulseAggregate(
                 validTrials = 0,
@@ -189,13 +426,11 @@ object CrossCorrelationDelayEstimator {
                 medianRoundTripUs = null,
                 jitterMs = null,
                 medianCorrelationPeak = medCorr,
+                p95Status = PercentileConfidenceStatus.UNVERIFIED,
+                rejectedTrials = rejectedCount,
             )
         }
-        val medianMs = if (validRts.size % 2 == 1) {
-            validRts[validRts.size / 2]
-        } else {
-            (validRts[validRts.size / 2 - 1] + validRts[validRts.size / 2]) * 0.5f
-        }
+        val medianMs = percentileLinear(validRts, 0.50)
         val jitterMs = if (validRts.size >= 2) {
             val mean = validRts.sum() / validRts.size.toFloat()
             val variance = validRts.fold(0.0) { acc, v ->
@@ -206,12 +441,64 @@ object CrossCorrelationDelayEstimator {
         } else {
             0.0f
         }
+        val absDevs = validRts.map { abs(it - medianMs) }.sorted()
+        val madMs = percentileLinear(absDevs, 0.50)
+        val q1 = percentileLinear(validRts, 0.25)
+        val q3 = percentileLinear(validRts, 0.75)
+        val iqrMs = (q3 - q1).coerceAtLeast(0.0f)
+
+        val p95Status = when {
+            validRts.size >= MIN_VERIFIED_P95_TRIALS -> PercentileConfidenceStatus.VERIFIED
+            validRts.size >= MIN_PRELIMINARY_P95_TRIALS -> PercentileConfidenceStatus.PRELIMINARY
+            else -> PercentileConfidenceStatus.UNVERIFIED
+        }
+        val p95Ms = if (p95Status != PercentileConfidenceStatus.UNVERIFIED) {
+            percentileLinear(validRts, 0.95)
+        } else {
+            null
+        }
+        val ci95Half = if (validRts.size >= MIN_PRELIMINARY_P95_TRIALS) {
+            // Robust normal-equivalent scale (1.4826 * MAD) / sqrt(n) * 1.96
+            (1.96 * 1.4826 * madMs.toDouble() / sqrt(validRts.size.toDouble())).toFloat()
+        } else {
+            null
+        }
+
+        // Sample-clock drift check from first to last valid pulse lag spacing (when emitOffsets provided)
+        val driftPpm = if (emitOffsetsSamples != null && emitOffsetsSamples.size == estimates.size) {
+            val validIndexed = estimates.mapIndexedNotNull { idx, e ->
+                val lag = e.fractionalLagSamples
+                if (e.valid && lag != null) idx to lag else null
+            }
+            if (validIndexed.size >= 2) {
+                val (firstIdx, firstLag) = validIndexed.first()
+                val (lastIdx, lastLag) = validIndexed.last()
+                val deltaEmit = (emitOffsetsSamples[lastIdx] - emitOffsetsSamples[firstIdx]).toDouble()
+                if (deltaEmit > 0.0) {
+                    (((lastLag - firstLag) / deltaEmit) * 1_000_000.0).toFloat()
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+
         return MultiPulseAggregate(
             validTrials = validRts.size,
             medianRoundTripMs = medianMs,
             medianRoundTripUs = (medianMs * 1000.0f).toLong(),
             jitterMs = jitterMs,
             medianCorrelationPeak = medCorr,
+            madMs = madMs,
+            iqrMs = iqrMs,
+            p95RoundTripMs = p95Ms,
+            ci95HalfWidthMs = ci95Half,
+            p95Status = p95Status,
+            estimatedClockDriftPpm = driftPpm,
+            rejectedTrials = rejectedCount,
         )
     }
 }
@@ -228,8 +515,12 @@ object LatencyLabStoreCodec {
             val outJson = r.measuredOutputBufferMs?.let { "%.3f".format(Locale.US, it) } ?: "null"
             val dspJson = r.measuredDspBlockMs?.let { "%.3f".format(Locale.US, it) } ?: "null"
             val jitJson = r.jitterMs?.let { "%.3f".format(Locale.US, it) } ?: "null"
+            val madJson = r.madMs?.let { "%.3f".format(Locale.US, it) } ?: "null"
+            val iqrJson = r.iqrMs?.let { "%.3f".format(Locale.US, it) } ?: "null"
+            val p95Json = r.p95RoundTripMs?.let { "%.3f".format(Locale.US, it) } ?: "null"
+            val driftJson = r.estimatedClockDriftPpm?.let { "%.2f".format(Locale.US, it) } ?: "null"
             val routedJson = r.actualRoutedDeviceName?.let { "\"${esc(it)}\"" } ?: "null"
-            """{"mfg":"${esc(r.deviceManufacturer)}","model":"${esc(r.deviceModel)}","sdk":${r.androidSdk},"route_kind":"${r.routeKind.name}","route_name":"${esc(r.routeDisplayName)}","rt_ms":$rtJson,"rt_us":$rtUsJson,"in_ms":$inJson,"out_ms":$outJson,"dsp_ms":$dspJson,"jitter_ms":$jitJson,"corr":${"%.3f".format(Locale.US, r.correlationPeak)},"hfp_drop":${r.hfpDroppedA2dp},"sr":${r.sampleRateHz},"granted_sr":${r.grantedSampleRateHz},"granted_ll":${r.grantedLowLatency},"xruns":${r.xrunCount},"trials":${r.trialCount},"routed_dev":$routedJson,"ts":${r.measuredAtEpochMs},"verdict":"${r.verdict.name}","summary":"${esc(r.honestySummary)}"}"""
+            """{"mfg":"${esc(r.deviceManufacturer)}","model":"${esc(r.deviceModel)}","sdk":${r.androidSdk},"route_kind":"${r.routeKind.name}","route_name":"${esc(r.routeDisplayName)}","identity":"${esc(r.measurementIdentity)}","rt_ms":$rtJson,"rt_us":$rtUsJson,"in_ms":$inJson,"out_ms":$outJson,"dsp_ms":$dspJson,"jitter_ms":$jitJson,"mad_ms":$madJson,"iqr_ms":$iqrJson,"p95_ms":$p95Json,"p95_status":"${r.p95Status.name}","drift_ppm":$driftJson,"spl_status":"${esc(r.absoluteSplStatus)}","corr":${"%.3f".format(Locale.US, r.correlationPeak)},"hfp_drop":${r.hfpDroppedA2dp},"sr":${r.sampleRateHz},"granted_sr":${r.grantedSampleRateHz},"granted_ll":${r.grantedLowLatency},"xruns":${r.xrunCount},"trials":${r.trialCount},"routed_dev":$routedJson,"ts":${r.measuredAtEpochMs},"verdict":"${r.verdict.name}","summary":"${esc(r.honestySummary)}"}"""
         }
         return """{"schema_version":$SCHEMA_VERSION,"records":[$items]}"""
     }
@@ -269,6 +560,16 @@ object LatencyLabStoreCodec {
                 grantedLowLatency = (o["granted_ll"] as? Boolean) ?: false,
                 actualRoutedDeviceName = o["routed_dev"]?.toString()?.takeIf { it.isNotBlank() && it != "null" },
                 trialCount = (o["trials"] as? Number)?.toInt() ?: 1,
+                measurementIdentity = o["identity"]?.toString()?.takeIf { it.isNotBlank() }
+                    ?: LoopbackMeasurementIdentity.forRoute(rk),
+                madMs = (o["mad_ms"] as? Number)?.toFloat(),
+                iqrMs = (o["iqr_ms"] as? Number)?.toFloat(),
+                p95RoundTripMs = (o["p95_ms"] as? Number)?.toFloat(),
+                p95Status = o["p95_status"]?.toString()?.let {
+                    runCatching { PercentileConfidenceStatus.valueOf(it) }.getOrNull()
+                } ?: PercentileConfidenceStatus.UNVERIFIED,
+                estimatedClockDriftPpm = (o["drift_ppm"] as? Number)?.toFloat(),
+                absoluteSplStatus = o["spl_status"]?.toString()?.takeIf { it.isNotBlank() } ?: "UNVERIFIED",
             )
             out[rec.storageKey] = rec
         }
@@ -305,21 +606,30 @@ class HorusLatencyLabMeasurer(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun measureActiveRouteLoopback(sampleRateHz: Int = 48_000): LatencyLabRecord {
+    fun measureActiveRouteLoopback(
+        sampleRateHz: Int = 48_000,
+        pulsePeakLinear: Float = CrossCorrelationDelayEstimator.CONSERVATIVE_PROBE_PEAK_LINEAR,
+        requestLowLatencyOnBluetooth: Boolean = false,
+    ): LatencyLabRecord {
         val (routeKind, routeName) = detectActiveRouteKind()
+        val identity = LoopbackMeasurementIdentity.forRoute(routeKind)
         val nowMs = System.currentTimeMillis()
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "RECORD_AUDIO permission required for Latency Lab loopback.")
         }
 
-        val pulse = CrossCorrelationDelayEstimator.generateProbePulse(sampleRateHz, 2048, peakLinear = 0.35f)
-        // P0 Multi-Pulse Loopback (3 spaced chirp trials across a 1.8 s capture window) for real RTT + jitter + XRun telemetry
+        // Conservative off-ear amplitude (-18 dBFS default, hard-capped <= 0.25f) and 5 spaced chirp trials
+        // so valid multi-pulse runs can reach VERIFIED P95/MAD/IQR/drift statistics.
+        val safePeak = pulsePeakLinear.coerceIn(0.02f, 0.25f)
+        val pulse = CrossCorrelationDelayEstimator.generateProbePulse(sampleRateHz, 1024, peakLinear = safePeak)
         val pulseOffsets = intArrayOf(
-            (sampleRateHz * 0.18).toInt(),
-            (sampleRateHz * 0.72).toInt(),
-            (sampleRateHz * 1.26).toInt(),
+            (sampleRateHz * 0.15).toInt(),
+            (sampleRateHz * 0.70).toInt(),
+            (sampleRateHz * 1.25).toInt(),
+            (sampleRateHz * 1.80).toInt(),
+            (sampleRateHz * 2.35).toInt(),
         )
-        val totalSamples = (sampleRateHz * 1.85).toInt()
+        val totalSamples = (sampleRateHz * 2.95).toInt()
         val txBuf = FloatArray(totalSamples)
         for (off in pulseOffsets) {
             pulse.copyInto(txBuf, destinationOffset = off)
@@ -329,8 +639,13 @@ class HorusLatencyLabMeasurer(private val context: Context) {
         val minIn = AudioRecord.getMinBufferSize(sampleRateHz, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         val minOut = AudioTrack.getMinBufferSize(sampleRateHz, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         if (minIn <= 0 || minOut <= 0) {
-            return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Audio hardware rejected float 48kHz buffer query.")
+            return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Audio hardware rejected float ${sampleRateHz}Hz buffer query.")
         }
+
+        val isBtRoute = routeKind == AudioRouteKind.BLUETOOTH_A2DP ||
+            routeKind == AudioRouteKind.BLUETOOTH_LE_AUDIO ||
+            routeKind == AudioRouteKind.BLUETOOTH_HFP_SCO
+        val requestLowLat = if (isBtRoute) requestLowLatencyOnBluetooth else true
 
         var rec: AudioRecord? = null
         var trk: AudioTrack? = null
@@ -339,7 +654,7 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                 ?: return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Failed to initialize loopback AudioRecord.")
             rec = localRec
 
-            trk = AudioTrack.Builder()
+            val trkBuilder = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -355,8 +670,10 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                 )
                 .setBufferSizeInBytes(minOut * 2)
                 .setTransferMode(AudioTrack.MODE_STREAM)
-                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                .build()
+            if (requestLowLat && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                trkBuilder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            }
+            trk = trkBuilder.build()
 
             if (rec.state != AudioRecord.STATE_INITIALIZED || trk.state != AudioTrack.STATE_INITIALIZED) {
                 return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Failed to initialize loopback AudioRecord/AudioTrack.")
@@ -391,7 +708,8 @@ class HorusLatencyLabMeasurer(private val context: Context) {
             rec.startRecording()
             trk.play()
 
-            val tDspStart = System.nanoTime()
+            // Monotonic clock reference around synchronized TX submit & RX capture (volatile RAM only; zero disk write)
+            val tMonoStartNs = System.nanoTime()
             val txThread = Thread {
                 var off = 0
                 while (off < txBuf.size) {
@@ -408,8 +726,8 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                 if (r <= 0) break
                 rxOff += r
             }
-            txThread.join(2500L)
-            val dspEstimateMs = ((System.nanoTime() - tDspStart) / 1_000_000.0f) / (totalSamples / 512.0f)
+            txThread.join(3500L)
+            val dspEstimateMs = ((System.nanoTime() - tMonoStartNs) / 1_000_000.0f) / (totalSamples / 512.0f)
 
             val xrunsAfter = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 runCatching { trk.underrunCount }.getOrDefault(xrunsBefore)
@@ -427,7 +745,7 @@ class HorusLatencyLabMeasurer(private val context: Context) {
             val outputsAfter = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrDefault(emptyArray())
             val hfpDrop = hadA2dp && outputsAfter.none { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
 
-            val maxLagPerPulse = (grantedSr * 0.40).toInt()
+            val maxLagPerPulse = (grantedSr * 0.45).toInt()
             val estimates = pulseOffsets.map { off ->
                 CrossCorrelationDelayEstimator.estimateLag(
                     referencePulse = pulse,
@@ -438,11 +756,12 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                     maxLagSamples = maxLagPerPulse,
                 )
             }
-            val agg = CrossCorrelationDelayEstimator.aggregateMultiPulseTrials(estimates)
+            val agg = CrossCorrelationDelayEstimator.aggregateMultiPulseTrials(estimates, pulseOffsets)
             if (agg.validTrials == 0 || agg.medianRoundTripMs == null) {
+                val reasons = estimates.map { it.rejectionReason.name }.distinct().joinToString(",")
                 return unmeasuredRecord(
                     routeKind, routeName, grantedSr, nowMs,
-                    "UNMEASURED: Acoustic loopback correlation peak (${"%.2f".format(agg.medianCorrelationPeak)}) below ${CrossCorrelationDelayEstimator.MIN_VALID_CORRELATION} threshold (ensure mic can hear output pulse).",
+                    "UNMEASURED [$identity]: 0/${pulseOffsets.size} valid pulses (corr=${"%.2f".format(agg.medianCorrelationPeak)}, reasons=$reasons; SPL=UNVERIFIED).",
                     corrPeak = agg.medianCorrelationPeak,
                     hfpDrop = hfpDrop,
                 )
@@ -460,7 +779,9 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                 provenance = LatencyMeasurementProvenance.LOOPBACK_IMPULSE_MEASURED,
             )
             val verdict = DualMicrophoneAcquisitionEvaluator.classifyVerdict(breakdown, isBtA2dp, isWiredOrUsb, hfpDrop)
-            val summary = "Measured loopback RT=${"%.2f".format(agg.medianRoundTripMs)} ms (${agg.medianRoundTripUs} us, jitter=${"%.2f".format(agg.jitterMs ?: 0f)} ms, trials=${agg.validTrials}/${pulseOffsets.size}, xruns=$xrunDelta, sr=$grantedSr, lowLat=$grantedLowLatency, routed=${routedName ?: routeName}, corr=${"%.2f".format(agg.medianCorrelationPeak)}) -> ${verdict.name}"
+            val p95Text = agg.p95RoundTripMs?.let { "${"%.2f".format(Locale.US, it)} ms (${agg.p95Status.name})" } ?: agg.p95Status.name
+            val driftText = agg.estimatedClockDriftPpm?.let { "${"%.1f".format(Locale.US, it)} ppm" } ?: "UNVERIFIED"
+            val summary = "$identity: median=${"%.2f".format(Locale.US, agg.medianRoundTripMs)} ms (${agg.medianRoundTripUs} us, MAD=${"%.2f".format(Locale.US, agg.madMs ?: 0f)} ms, IQR=${"%.2f".format(Locale.US, agg.iqrMs ?: 0f)} ms, P95=$p95Text, drift=$driftText, trials=${agg.validTrials}/${pulseOffsets.size}, xruns=$xrunDelta, reqSr=$sampleRateHz, grantedSr=$grantedSr, lowLat=$grantedLowLatency, routed=${routedName ?: routeName}, corr=${"%.2f".format(Locale.US, agg.medianCorrelationPeak)}, SPL=UNVERIFIED) -> ${verdict.name}"
             HorusLog.log("HorusLatencyLab", "$routeName: $summary")
 
             return LatencyLabRecord(
@@ -486,10 +807,19 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                 grantedLowLatency = grantedLowLatency,
                 actualRoutedDeviceName = routedName,
                 trialCount = agg.validTrials,
+                measurementIdentity = identity,
+                madMs = agg.madMs,
+                iqrMs = agg.iqrMs,
+                p95RoundTripMs = agg.p95RoundTripMs,
+                p95Status = agg.p95Status,
+                estimatedClockDriftPpm = agg.estimatedClockDriftPpm,
+                absoluteSplStatus = "UNVERIFIED",
             )
         } catch (t: Throwable) {
-            return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Loopback measurement error: ${t.message}")
+            return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Loopback measurement error: ${HorusLog.redactSecrets(t.message ?: t.javaClass.simpleName)}")
         } finally {
+            // Scrub volatile RAM mic capture buffer immediately (never persisted to disk)
+            rxBuf.fill(0.0f)
             runCatching { rec?.stop(); rec?.release() }
             runCatching { trk?.pause(); trk?.flush(); trk?.stop(); trk?.release() }
         }
