@@ -466,11 +466,12 @@ pub struct PredictiveTonalAncEngine {
     calibration_passed: bool,
     phase_error_deg: f32,
     adaptation_frozen: bool,
-    // < 5 ms residual-energy divergence guard
-    base_energy: f32,
-    res_energy: f32,
+    // Sample-based residual-energy divergence guard with 2-sub-window transient hysteresis
+    base_energy: f64,
+    res_energy: f64,
     div_count: u32,
     div_limit: u32,
+    consecutive_div_windows: u8,
     bypassed: bool,
     bypass_reason: AncBypassReason,
 }
@@ -496,7 +497,8 @@ impl PredictiveTonalAncEngine {
             base_energy: 0.0,
             res_energy: 0.0,
             div_count: 0,
-            div_limit: ((sr * 0.004) as u32).clamp(16, 240), // 4.0 ms (< 5 ms)
+            div_limit: ((sr * 0.004) as u32).clamp(16, 240), // 2 x sub-window = 4.0 ms @ 48 kHz
+            consecutive_div_windows: 0,
             bypassed: true,
             bypass_reason: AncBypassReason::SecondaryPathUncalibrated,
         }
@@ -600,6 +602,7 @@ impl PredictiveTonalAncEngine {
         self.base_energy = 0.0;
         self.res_energy = 0.0;
         self.div_count = 0;
+        self.consecutive_div_windows = 0;
     }
 
     /// Predicts phase-compensated anti-noise at `t + tau_total` bounded by `-1.0 dBTP`.
@@ -635,18 +638,30 @@ impl PredictiveTonalAncEngine {
                 self.trigger_bypass(AncBypassReason::NonFiniteSignal);
                 return;
             }
-            self.base_energy += base * base;
-            self.res_energy += err_sample * err_sample;
+            let b_f64 = base as f64;
+            let e_f64 = err_sample as f64;
+            self.base_energy += b_f64 * b_f64;
+            self.res_energy += e_f64 * e_f64;
             self.div_count += 1;
-            if self.div_count >= self.div_limit {
+            let sub_limit = (self.div_limit / 2).max(8);
+            if self.div_count >= sub_limit {
                 let b = self.base_energy.max(1e-6);
                 let r = self.res_energy;
                 self.base_energy = 0.0;
                 self.res_energy = 0.0;
                 self.div_count = 0;
-                if r > b * 1.41 && r > 1e-4 {
+                if r > b * 16.0 && r > 1e-2 {
                     self.trigger_bypass(AncBypassReason::FilterDiverged);
                     return;
+                }
+                if r > b * 1.41 && r > 1e-4 {
+                    self.consecutive_div_windows = self.consecutive_div_windows.saturating_add(1);
+                    if self.consecutive_div_windows >= 2 {
+                        self.trigger_bypass(AncBypassReason::FilterDiverged);
+                        return;
+                    }
+                } else {
+                    self.consecutive_div_windows = 0;
                 }
             }
         }
@@ -684,8 +699,9 @@ pub struct AcousticSafetyController {
     max_xrun_burst: u32,
     window_limit: u32,
     window_samples: u32,
-    baseline_energy: f32,
-    residual_energy: f32,
+    baseline_energy: f64,
+    residual_energy: f64,
+    consecutive_div_windows: u8,
     pub bypassed: bool,
     pub reason: AncBypassReason,
     pub limited_samples: u64,
@@ -704,6 +720,7 @@ impl AcousticSafetyController {
             window_samples: 0,
             baseline_energy: 0.0,
             residual_energy: 0.0,
+            consecutive_div_windows: 0,
             bypassed: false,
             reason: AncBypassReason::None,
             limited_samples: 0,
@@ -742,18 +759,30 @@ impl AcousticSafetyController {
             self.trip(AncBypassReason::NonFiniteSignal);
             return 0.0;
         }
-        self.baseline_energy += baseline_sample * baseline_sample;
-        self.residual_energy += residual_sample * residual_sample;
+        let b_f64 = baseline_sample as f64;
+        let r_f64 = residual_sample as f64;
+        self.baseline_energy += b_f64 * b_f64;
+        self.residual_energy += r_f64 * r_f64;
         self.window_samples += 1;
-        if self.window_samples >= self.window_limit {
+        let sub_limit = (self.window_limit / 2).max(8);
+        if self.window_samples >= sub_limit {
             let b = self.baseline_energy.max(1e-6);
             let r = self.residual_energy;
             self.baseline_energy = 0.0;
             self.residual_energy = 0.0;
             self.window_samples = 0;
-            if r > b * 1.41 && r > 1e-4 {
+            if r > b * 16.0 && r > 1e-2 {
                 self.trip(AncBypassReason::FilterDiverged);
                 return 0.0;
+            }
+            if r > b * 1.41 && r > 1e-4 {
+                self.consecutive_div_windows = self.consecutive_div_windows.saturating_add(1);
+                if self.consecutive_div_windows >= 2 {
+                    self.trip(AncBypassReason::FilterDiverged);
+                    return 0.0;
+                }
+            } else {
+                self.consecutive_div_windows = 0;
             }
         }
         if anti_noise_out.abs() > ANC_OUTPUT_LIMIT_LINEAR {
@@ -770,6 +799,7 @@ impl AcousticSafetyController {
         self.baseline_energy = 0.0;
         self.residual_energy = 0.0;
         self.window_samples = 0;
+        self.consecutive_div_windows = 0;
     }
 
     pub fn reset_safe(&mut self) {
@@ -778,6 +808,7 @@ impl AcousticSafetyController {
         self.baseline_energy = 0.0;
         self.residual_energy = 0.0;
         self.window_samples = 0;
+        self.consecutive_div_windows = 0;
     }
 }
 

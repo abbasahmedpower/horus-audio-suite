@@ -23,6 +23,15 @@ pub const BROADBAND_CAUSAL_LIMIT_MS: f32 = 1.5;
 /// Maximum allowed secondary-path calibration phase error (degrees) before anti-noise gate unlocks.
 pub const MAX_CALIBRATION_PHASE_ERROR_DEG: f32 = 25.0;
 
+#[inline]
+fn flush_subnormal(v: f32) -> f32 {
+    if v.abs() < 1e-30 {
+        0.0
+    } else {
+        v
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AncFeatureClass {
     NativeHardwareAnc,
@@ -236,11 +245,13 @@ pub struct FxLmsAncController {
     music_history: [f32; MAX_SECONDARY_TAPS],
     dc_prev_in: f32,
     dc_prev_out: f32,
-    // < 5 ms residual-energy divergence guard (192 samples = 4.0 ms @ 48 kHz)
-    baseline_err_energy: f32,
-    residual_err_energy: f32,
+    // Sample-based residual-energy divergence guard with 2-sub-window transient-impulse hysteresis
+    // (default 192 samples total = 2 x 96-sample sub-windows = 4.0 ms @ 48 kHz)
+    baseline_err_energy: f64,
+    residual_err_energy: f64,
     div_window_samples: u32,
     div_window_limit: u32,
+    consecutive_div_windows: u8,
     bypassed: bool,
     bypass_reason: AncBypassReason,
 }
@@ -271,7 +282,8 @@ impl FxLmsAncController {
             baseline_err_energy: 0.0,
             residual_err_energy: 0.0,
             div_window_samples: 0,
-            div_window_limit: 192, // 4.0 ms @ 48 kHz (< 5 ms requirement)
+            div_window_limit: 192, // 2 x 96-sample sub-windows = 4.0 ms @ 48 kHz
+            consecutive_div_windows: 0,
             bypassed: true,
             bypass_reason: AncBypassReason::LatencyUnmeasured,
         }
@@ -378,10 +390,33 @@ impl FxLmsAncController {
     pub fn trigger_bypass(&mut self, reason: AncBypassReason) {
         self.bypassed = true;
         self.bypass_reason = reason;
+        self.clear_runtime_state();
+    }
+
+    /// Deterministically clears runtime filter/history/DC-blocker/divergence state while
+    /// preserving calibration and telemetry configuration (re-evaluates bypass gates).
+    pub fn reset(&mut self) {
+        self.clear_runtime_state();
+        let lat = self.measured_loop_latency_ms;
+        let dual = self.dual_mic_verified;
+        self.update_measured_telemetry(lat, dual);
+    }
+
+    fn clear_runtime_state(&mut self) {
         self.weights.fill(0.0);
+        self.ref_history.fill(0.0);
+        self.filtered_ref_history.fill(0.0);
+        self.music_history.fill(0.0);
+        self.dc_prev_in = 0.0;
+        self.dc_prev_out = 0.0;
         self.baseline_err_energy = 0.0;
         self.residual_err_energy = 0.0;
         self.div_window_samples = 0;
+        self.consecutive_div_windows = 0;
+    }
+
+    pub fn weights(&self) -> &[f32] {
+        &self.weights[..self.taps]
     }
 
     /// Subtracts known playback music reference filtered through S_hat(z) from the error mic
@@ -403,9 +438,11 @@ impl FxLmsAncController {
         err_sample - music_at_err
     }
 
-    /// Evaluates residual error energy vs baseline disturbance energy over < 5 ms (default 4 ms).
-    /// If residual energy rises significantly above baseline while anti-noise is active, zeroes
-    /// weights and triggers immediate safe bypass so the loop can never howl or amplify noise.
+    /// Evaluates residual error energy vs baseline disturbance energy over sample-based
+    /// sub-windows with transient-impulse hysteresis (default 2 x 96 = 192 samples = 4.0 ms @ 48 kHz).
+    /// - Single brief impulse in 1 sub-window does not false-trip.
+    /// - Sustained residual growth (> 1.41x baseline across 2 consecutive sub-windows) or
+    ///   catastrophic blow-up (> 16x baseline in 1 sub-window) zeroes weights and triggers safe bypass.
     pub fn observe_divergence_guard(&mut self, baseline_sample: f32, residual_sample: f32) -> bool {
         if self.bypassed {
             return true;
@@ -414,19 +451,31 @@ impl FxLmsAncController {
             self.trigger_bypass(AncBypassReason::NonFiniteSignal);
             return true;
         }
-        self.baseline_err_energy += baseline_sample * baseline_sample;
-        self.residual_err_energy += residual_sample * residual_sample;
+        let b_f64 = baseline_sample as f64;
+        let r_f64 = residual_sample as f64;
+        self.baseline_err_energy += b_f64 * b_f64;
+        self.residual_err_energy += r_f64 * r_f64;
         self.div_window_samples += 1;
-        if self.div_window_samples >= self.div_window_limit {
+        let sub_limit = (self.div_window_limit / 2).max(8);
+        if self.div_window_samples >= sub_limit {
             let base = self.baseline_err_energy.max(1e-6);
             let res = self.residual_err_energy;
             self.baseline_err_energy = 0.0;
             self.residual_err_energy = 0.0;
             self.div_window_samples = 0;
-            // Residual energy increased > +1.5 dB (~1.41x) over baseline -> immediate safe bypass!
-            if res > base * 1.41 && res > 1e-4 {
+            // Catastrophic blow-up trips immediately; moderate growth requires 2 consecutive sub-windows.
+            if res > base * 16.0 && res > 1e-2 {
                 self.trigger_bypass(AncBypassReason::FilterDiverged);
                 return true;
+            }
+            if res > base * 1.41 && res > 1e-4 {
+                self.consecutive_div_windows = self.consecutive_div_windows.saturating_add(1);
+                if self.consecutive_div_windows >= 2 {
+                    self.trigger_bypass(AncBypassReason::FilterDiverged);
+                    return true;
+                }
+            } else {
+                self.consecutive_div_windows = 0;
             }
         }
         false
@@ -451,27 +500,28 @@ impl FxLmsAncController {
             return 0.0;
         }
 
-        for k in (1..self.taps).rev() {
+        let ref_span = self.taps.max(self.sec_taps).min(MAX_ANC_TAPS);
+        for k in (1..ref_span).rev() {
             self.ref_history[k] = self.ref_history[k - 1];
         }
         self.ref_history[0] = ref_sample;
 
         let mut x_filt = 0.0_f32;
-        for m in 0..self.sec_taps.min(self.taps) {
+        for m in 0..self.sec_taps.min(ref_span) {
             x_filt += self.secondary_path[m] * self.ref_history[m];
         }
         for k in (1..self.taps).rev() {
             self.filtered_ref_history[k] = self.filtered_ref_history[k - 1];
         }
-        self.filtered_ref_history[0] = x_filt;
+        self.filtered_ref_history[0] = flush_subnormal(x_filt);
 
         let mut y = 0.0_f32;
         for k in 0..self.taps {
             y -= self.weights[k] * self.ref_history[k];
         }
         // 1-pole DC blocker on anti-noise output (y_hp[n] = y[n] - y[n-1] + 0.995 * y_hp[n-1])
-        let y_dc_free = y - self.dc_prev_in + 0.995 * self.dc_prev_out;
-        self.dc_prev_in = y;
+        let y_dc_free = flush_subnormal(y - self.dc_prev_in + 0.995 * self.dc_prev_out);
+        self.dc_prev_in = flush_subnormal(y);
         self.dc_prev_out = y_dc_free;
         if !y_dc_free.is_finite() || y_dc_free.abs() > 1.25 {
             self.trigger_bypass(AncBypassReason::OutputClipped);
@@ -513,8 +563,10 @@ impl FxLmsAncController {
         let norm_step = self.step_size_mu / energy;
         let mut norm_sq = 0.0_f32;
         for k in 0..self.taps {
-            let next_w = self.weights[k] * self.leakage
-                + norm_step * err_sample * self.filtered_ref_history[k];
+            let next_w = flush_subnormal(
+                self.weights[k] * self.leakage
+                    + norm_step * err_sample * self.filtered_ref_history[k],
+            );
             self.weights[k] = next_w;
             norm_sq += next_w * next_w;
         }
@@ -897,6 +949,193 @@ mod tests {
         assert_eq!(mon.ref_missing_frames, 0);
         assert_eq!(mon.err_missing_frames, 48);
         assert!(mon.estimated_drift_ppm.abs() > 10.0);
+    }
+
+    #[test]
+    fn fxlms_hand_calculated_step_and_sign_direction_match_exact_math() {
+        // Exact Leaky FxNLMS hand verification:
+        // taps=4, mu=0.25, S_hat=[0.5, 0.25], x[0]=0.8, e[0]=0.4
+        // Step 0 predict: x_f[0] = 0.5 * 0.8 = 0.4; w=[0,0,0,0] -> y[0] = 0.0
+        // Step 0 adapt: energy = 1e-4 + 0.4^2 = 0.1601;
+        //   w_0[1] = 0*0.99999 + (0.25 / 0.1601) * 0.4 * 0.4 = 0.24984385
+        // Step 1 predict (x[1]=0.8):
+        //   raw y[1] = -w_0[1] * 0.8 = -0.19987508 (negative sign cancels positive e[0]!)
+        //   1-pole DC blocker: y_hp[1] = y[1] - 0.0 + 0.995 * 0.0 = -0.19987508
+        let mut anc = FxLmsAncController::new(4, 0.25, 1.5);
+        anc.set_secondary_path(&[0.5, 0.25]);
+        anc.update_measured_telemetry(Some(0.6), true);
+
+        let y0 = anc.predict_anti_noise(0.8);
+        assert_eq!(y0, 0.0);
+        let out0 = anc.adapt_with_error(0.4);
+        assert!(!out0.bypassed);
+
+        let expected_w0 = (0.25_f32 / (1e-4_f32 + 0.4_f32 * 0.4_f32)) * 0.4_f32 * 0.4_f32;
+        assert!(
+            (anc.weights()[0] - expected_w0).abs() < 1e-6,
+            "w0 mismatch: got {}, expected {}",
+            anc.weights()[0],
+            expected_w0
+        );
+        assert_eq!(anc.weights()[1], 0.0);
+
+        let y1 = anc.predict_anti_noise(0.8);
+        let expected_y1 = -expected_w0 * 0.8_f32;
+        assert!(
+            (y1 - expected_y1).abs() < 1e-6,
+            "y1 mismatch: got {y1}, expected {expected_y1}"
+        );
+        // Verify descent sign: positive error drives negative anti-noise so e[1] = d + S*y decreases.
+        assert!(y1 < 0.0);
+    }
+
+    #[test]
+    fn fxlms_synthetic_offline_simulation_converges_on_delayed_attenuated_plant() {
+        // SYNTHETIC_OFFLINE_SIMULATION (NOT real-world acoustic ANC):
+        // Primary path P(z): 3-sample delay + attenuation [0, 0, 0, 0.65, -0.25]
+        // Secondary path S(z): 1-sample delay + attenuation [0.0, 0.75, 0.15]
+        let sec = [0.0_f32, 0.75, 0.15];
+        let mut anc = FxLmsAncController::new(32, 0.18, 1.5);
+        anc.set_secondary_path(&sec);
+        anc.update_measured_telemetry(Some(0.5), true);
+
+        let mut x_hist = [0.0_f32; 5];
+        let mut y_hist = [0.0_f32; 3];
+        let mut early_sq = 0.0_f64;
+        let mut late_sq = 0.0_f64;
+
+        for n in 0..4000 {
+            let x = 0.30 * (TAU * 180.0 * (n as f32) / 16_000.0).sin()
+                + 0.20 * (TAU * 410.0 * (n as f32) / 16_000.0).cos();
+            x_hist.rotate_right(1);
+            x_hist[0] = x;
+            let y = anc.predict_anti_noise(x);
+            y_hist.rotate_right(1);
+            y_hist[0] = y;
+            let primary = 0.65 * x_hist[3] - 0.25 * x_hist[4];
+            let sec_out = sec[0] * y_hist[0] + sec[1] * y_hist[1] + sec[2] * y_hist[2];
+            let e = primary + sec_out;
+            let out = anc.adapt_with_error(e);
+            assert!(!out.bypassed);
+            if (20..220).contains(&n) {
+                early_sq += (e as f64) * (e as f64);
+            }
+            if (3500..3900).contains(&n) {
+                late_sq += (e as f64) * (e as f64);
+            }
+        }
+        let reduction_db = 10.0 * ((early_sq / 200.0) / (late_sq / 400.0).max(1e-12)).log10();
+        assert!(
+            reduction_db > 15.0,
+            "SYNTHETIC_OFFLINE_SIMULATION expected > 15 dB convergence, got {reduction_db:.2} dB"
+        );
+    }
+
+    #[test]
+    fn fxlms_handles_zero_near_zero_denormals_nan_inf_and_weight_explosion() {
+        let mut anc = FxLmsAncController::new(8, 0.2, 1.5);
+        anc.set_secondary_path(&[1.0]);
+        anc.update_measured_telemetry(Some(0.5), true);
+
+        // Zero & near-zero input: no NaN, no divide-by-zero, subnormals flush cleanly to 0
+        for _ in 0..32 {
+            let y = anc.predict_anti_noise(0.0);
+            assert_eq!(y, 0.0);
+            let out = anc.adapt_with_error(0.0);
+            assert!(!out.bypassed);
+            assert_eq!(out.weight_l2_norm, 0.0);
+        }
+        let y_sub = anc.predict_anti_noise(1e-35_f32);
+        assert_eq!(y_sub, 0.0);
+
+        // Inf input -> immediate NonFiniteSignal bypass
+        let y_inf = anc.predict_anti_noise(f32::INFINITY);
+        assert_eq!(y_inf, 0.0);
+        assert!(anc.is_bypassed());
+        assert_eq!(anc.bypass_reason(), AncBypassReason::NonFiniteSignal);
+
+        // Reset recovers cleanly, then huge error explodes weight norm -> FilterDiverged & zeroed weights
+        anc.reset();
+        assert!(!anc.is_bypassed());
+        let _ = anc.predict_anti_noise(0.01);
+        let out_exp = anc.adapt_with_error(1e4);
+        assert!(out_exp.bypassed);
+        assert_eq!(out_exp.bypass_reason, AncBypassReason::FilterDiverged);
+        assert!(anc.weights().iter().all(|&w| w == 0.0));
+    }
+
+    #[test]
+    fn fxlms_divergence_guard_resists_transient_impulse_and_trips_on_sustained_growth() {
+        let mut anc = FxLmsAncController::new(16, 0.1, 1.5);
+        anc.set_secondary_path(&[1.0]);
+        anc.update_measured_telemetry(Some(0.5), true);
+        anc.set_divergence_window_samples(192); // 2 x 96-sample sub-windows
+
+        // Sub-window 1: 4-sample transient impulse (res > base*1.41 in sub-window 1, NOT catastrophic)
+        for n in 0..96 {
+            let (b, r) = if n < 4 { (0.10, 0.35) } else { (0.10, 0.08) };
+            assert!(!anc.observe_divergence_guard(b, r));
+        }
+        // Sub-window 2: healthy signal -> hysteresis resets cleanly, zero false trip!
+        for _ in 0..96 {
+            assert!(!anc.observe_divergence_guard(0.10, 0.06));
+        }
+        assert!(!anc.is_bypassed());
+
+        // Sustained divergence across 2 consecutive sub-windows -> trips at sample 192
+        let mut tripped_at = None;
+        for n in 0..200 {
+            if anc.observe_divergence_guard(0.10, 0.25) {
+                tripped_at = Some(n + 1);
+                break;
+            }
+        }
+        assert_eq!(tripped_at, Some(192));
+        assert!(anc.is_bypassed());
+        assert_eq!(anc.bypass_reason(), AncBypassReason::FilterDiverged);
+
+        // Reset restores bounded operation cleanly
+        anc.reset();
+        assert!(!anc.is_bypassed());
+    }
+
+    #[test]
+    fn fxlms_block_continuity_and_reset_reproducibility() {
+        let mut a = FxLmsAncController::new(16, 0.15, 1.5);
+        let mut b = FxLmsAncController::new(16, 0.15, 1.5);
+        a.set_secondary_path(&[0.8, 0.2]);
+        b.set_secondary_path(&[0.8, 0.2]);
+        a.update_measured_telemetry(Some(0.6), true);
+        b.update_measured_telemetry(Some(0.6), true);
+
+        let mut seq_a = [0.0_f32; 256];
+        let mut seq_b = [0.0_f32; 256];
+
+        // Process A sample-by-sample, B in 4 x 64-sample blocks
+        for n in 0..256 {
+            let x = 0.3 * (TAU * 220.0 * (n as f32) / 16_000.0).sin();
+            let e = 0.2 * (TAU * 220.0 * (n as f32) / 16_000.0 + 0.4).sin();
+            seq_a[n] = a.process_sample(x, e).anti_noise_sample;
+        }
+        for blk in 0..4 {
+            for i in 0..64 {
+                let n = blk * 64 + i;
+                let x = 0.3 * (TAU * 220.0 * (n as f32) / 16_000.0).sin();
+                let e = 0.2 * (TAU * 220.0 * (n as f32) / 16_000.0 + 0.4).sin();
+                seq_b[n] = b.process_sample(x, e).anti_noise_sample;
+            }
+        }
+        assert_eq!(seq_a, seq_b);
+
+        // Reset A and re-run -> must reproduce bit-identical output
+        a.reset();
+        let mut seq_a_replay = [0.0_f32; 256];
+        for n in 0..256 {
+            let x = 0.3 * (TAU * 220.0 * (n as f32) / 16_000.0).sin();
+            let e = 0.2 * (TAU * 220.0 * (n as f32) / 16_000.0 + 0.4).sin();
+            seq_a_replay[n] = a.process_sample(x, e).anti_noise_sample;
+        }
+        assert_eq!(seq_a, seq_a_replay);
     }
 }
 
