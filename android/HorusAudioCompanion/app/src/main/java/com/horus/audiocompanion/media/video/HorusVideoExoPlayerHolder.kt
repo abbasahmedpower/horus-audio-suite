@@ -28,8 +28,11 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.horus.audiocompanion.ExternalAudioIntentResolver
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
+import com.horus.audiocompanion.engine.HorusLog
 import com.horus.audiocompanion.media.iptv.FailoverAction
+import com.horus.audiocompanion.media.iptv.HorusIptvParser
 import com.horus.audiocompanion.media.iptv.HorusIptvRepository
 import com.horus.audiocompanion.media.iptv.IptvPlaybackPolicy
 import com.horus.audiocompanion.media.iptv.IptvStreamConnectionState
@@ -37,6 +40,41 @@ import com.horus.audiocompanion.media.iptv.StreamFailoverCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/**
+ * Pure JVM-testable URI validator and error-notice secret redactor for Video & IPTV playback.
+ * Enforces Phase 2 S1/S2 invariants:
+ * - Blocks private app storage (`file:///data/data/...`, `/proc/`, `/sys/`) and `..` traversal.
+ * - Requires valid `http://` or `https://` host syntax for network streams & failover backups.
+ * - Redacts Xtream credentials, URL userinfo, Bearer tokens, and MACs from player error banners.
+ */
+object HorusVideoUriValidator {
+    private val BEARER_TOKEN_RE = Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+""")
+
+    fun isSafeNetworkStreamUrl(url: String?): Boolean {
+        val raw = url?.trim().orEmpty()
+        return raw.isNotEmpty() && HorusIptvParser.isSafeStreamUrl(raw)
+    }
+
+    fun isSafePlaybackUri(uriString: String?): Boolean {
+        val raw = uriString?.trim().orEmpty()
+        if (!ExternalAudioIntentResolver.isSafeMediaUri(raw)) return false
+        val scheme = raw.substringBefore(':', missingDelimiterValue = "").lowercase()
+        return if (scheme == "http" || scheme == "https") {
+            HorusIptvParser.isSafeStreamUrl(raw)
+        } else {
+            true
+        }
+    }
+
+    fun sanitizePlayerErrorNotice(errorCodeName: String, rawDetail: String?): String {
+        val detail = rawDetail?.trim().orEmpty()
+        val combined = if (detail.isEmpty()) errorCodeName else "$errorCodeName: $detail"
+        // Pre-redact multi-token `Bearer <jwt>` before `Authorization:` header key-value redaction consumes `Bearer`.
+        val preRedacted = BEARER_TOKEN_RE.replace(combined, "Bearer_[REDACTED]")
+        return HorusLog.redactSecrets(preRedacted)
+    }
+}
 
 @OptIn(UnstableApi::class)
 internal object HorusVideoExoPlayerFactory {
@@ -66,6 +104,7 @@ internal object HorusVideoExoPlayerFactory {
         }.setMediaCodecSelector(codecSelector)
             .setEnableDecoderFallback(true)
         val httpFactory = IptvPlaybackPolicy.createHttpDataSourceFactory(customUserAgent)
+            .setAllowCrossProtocolRedirects(false)
         return ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory)))
             .setLoadControl(IptvPlaybackPolicy.createLiveLoadControl())
@@ -133,19 +172,28 @@ internal object HorusVideoExoPlayerFactory {
                         }
                     }
                     is FailoverAction.SwitchToBackup -> {
-                        HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.RECONNECTING, error.errorCodeName)
-                        exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(action.backupUrl)))
-                        exoPlayer.prepare()
-                        exoPlayer.playWhenReady = true
+                        if (HorusVideoUriValidator.isSafeNetworkStreamUrl(action.backupUrl)) {
+                            HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.RECONNECTING, error.errorCodeName)
+                            exoPlayer.setMediaItem(MediaItem.fromUri(Uri.parse(action.backupUrl.trim())))
+                            exoPlayer.prepare()
+                            exoPlayer.playWhenReady = true
+                        } else {
+                            val failText = HorusVideoUriValidator.sanitizePlayerErrorNotice(
+                                error.errorCodeName,
+                                "Rejected unsafe backup stream URL",
+                            )
+                            HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.FAILED, failText)
+                            onErrorNotice(failText)
+                        }
                     }
                     is FailoverAction.Exhausted -> {
-                        val failText = "${error.errorCodeName}: ${action.reason}"
+                        val failText = HorusVideoUriValidator.sanitizePlayerErrorNotice(error.errorCodeName, action.reason)
                         HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.FAILED, failText)
                         onErrorNotice(failText)
                     }
                 }
             } else {
-                onErrorNotice("${error.errorCodeName}: ${error.localizedMessage.orEmpty()}")
+                onErrorNotice(HorusVideoUriValidator.sanitizePlayerErrorNotice(error.errorCodeName, error.localizedMessage))
             }
         }
     }

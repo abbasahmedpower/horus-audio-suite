@@ -1,6 +1,7 @@
 package com.horus.audiocompanion.service
 
 import android.content.Intent
+import android.os.Process
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -20,6 +21,33 @@ import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
 import com.horus.audiocompanion.touch.HorusTouchGuardController
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+
+enum class MediaControllerTrustTier {
+    OWN_APP_OR_NOTIFICATION,
+    SYSTEM_TRANSPORT_ONLY,
+    REJECTED,
+}
+
+/**
+ * Pure JVM-testable access-control policy for exported [HorusPlaybackService].
+ * Prevents arbitrary third-party UIDs from connecting or injecting media URIs while
+ * preserving own-app UI, Media3 notification controls, SystemUI, and Bluetooth AVRCP transport.
+ */
+object HorusMediaSessionAccessPolicy {
+    fun classifyController(
+        controllerUid: Int,
+        appUid: Int,
+        isMediaNotificationController: Boolean,
+        isPlatformTrusted: Boolean,
+        isAutomotiveOrCompanion: Boolean,
+    ): MediaControllerTrustTier = when {
+        isMediaNotificationController || (appUid > 0 && controllerUid == appUid) ->
+            MediaControllerTrustTier.OWN_APP_OR_NOTIFICATION
+        controllerUid == Process.SYSTEM_UID || isPlatformTrusted || isAutomotiveOrCompanion ->
+            MediaControllerTrustTier.SYSTEM_TRANSPORT_ONLY
+        else -> MediaControllerTrustTier.REJECTED
+    }
+}
 
 /**
  * M3: Media3 MediaSessionService backing HORUS audio/video playback.
@@ -69,6 +97,34 @@ class HorusPlaybackService : MediaSessionService() {
         player = exo
         mediaSession = MediaSession.Builder(this, exo)
             .setCallback(object : MediaSession.Callback {
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): MediaSession.ConnectionResult {
+                    val tier = HorusMediaSessionAccessPolicy.classifyController(
+                        controllerUid = controller.uid,
+                        appUid = applicationInfo.uid,
+                        isMediaNotificationController = session.isMediaNotificationController(controller),
+                        isPlatformTrusted = controller.isTrusted,
+                        isAutomotiveOrCompanion = session.isAutomotiveController(controller) ||
+                            session.isAutoCompanionController(controller),
+                    )
+                    return when (tier) {
+                        MediaControllerTrustTier.OWN_APP_OR_NOTIFICATION -> super.onConnect(session, controller)
+                        MediaControllerTrustTier.SYSTEM_TRANSPORT_ONLY -> {
+                            val transportCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+                                .buildUpon()
+                                .removeAll(Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                                .build()
+                            MediaSession.ConnectionResult.accept(
+                                MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS,
+                                transportCommands,
+                            )
+                        }
+                        MediaControllerTrustTier.REJECTED -> MediaSession.ConnectionResult.reject()
+                    }
+                }
+
                 override fun onMediaButtonEvent(
                     session: MediaSession,
                     controllerInfo: MediaSession.ControllerInfo,
@@ -85,6 +141,17 @@ class HorusPlaybackService : MediaSessionService() {
                     controller: MediaSession.ControllerInfo,
                     mediaItems: MutableList<MediaItem>,
                 ): ListenableFuture<MutableList<MediaItem>> {
+                    val tier = HorusMediaSessionAccessPolicy.classifyController(
+                        controllerUid = controller.uid,
+                        appUid = applicationInfo.uid,
+                        isMediaNotificationController = mediaSession.isMediaNotificationController(controller),
+                        isPlatformTrusted = controller.isTrusted,
+                        isAutomotiveOrCompanion = mediaSession.isAutomotiveController(controller) ||
+                            mediaSession.isAutoCompanionController(controller),
+                    )
+                    if (tier != MediaControllerTrustTier.OWN_APP_OR_NOTIFICATION) {
+                        return Futures.immediateFuture(mutableListOf())
+                    }
                     val resolved = mediaItems.mapNotNull { item ->
                         val candidateUri = item.localConfiguration?.uri ?: item.requestMetadata.mediaUri
                         if (candidateUri != null && !ExternalAudioIntentResolver.isSafeMediaUri(candidateUri.toString())) {

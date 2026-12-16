@@ -145,13 +145,21 @@ fun HorusVideoPlayerScreen(
 
     LaunchedEffect(videoUri) {
         if (videoUri != null) {
-            errorMsg = null
-            HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.CONNECTING, null)
-            exoPlayer.setMediaItem(MediaItem.fromUri(videoUri))
-            exoPlayer.prepare()
-            val savedPos = resumePositions[videoUri.toString()] ?: 0L
-            if (savedPos > 1000L) exoPlayer.seekTo(savedPos)
-            exoPlayer.playWhenReady = true
+            if (!HorusVideoUriValidator.isSafePlaybackUri(videoUri.toString())) {
+                exoPlayer.stop()
+                isPlaying = false
+                val refusal = "Blocked unsafe media URI scheme or restricted path"
+                errorMsg = refusal
+                HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.FAILED, refusal)
+            } else {
+                errorMsg = null
+                HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.CONNECTING, null)
+                exoPlayer.setMediaItem(MediaItem.fromUri(videoUri))
+                exoPlayer.prepare()
+                val savedPos = resumePositions[videoUri.toString()] ?: 0L
+                if (savedPos > 1000L) exoPlayer.seekTo(savedPos)
+                exoPlayer.playWhenReady = true
+            }
         } else {
             exoPlayer.stop()
             isPlaying = false

@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.horus.audiocompanion.R
+import com.horus.audiocompanion.media.video.HorusVideoUriValidator
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 
 @Composable
@@ -129,8 +130,10 @@ internal fun IptvM3uChannelListOrGrid(
                     isFavorite = ch.isFavorite,
                     logoUrl = ch.tvgLogo,
                     onPlay = {
-                        HorusIptvRepository.selectActiveChannel(ch)
-                        onPlayStreamUri(Uri.parse(ch.streamUrl))
+                        if (HorusVideoUriValidator.isSafeNetworkStreamUrl(ch.streamUrl)) {
+                            HorusIptvRepository.selectActiveChannel(ch)
+                            onPlayStreamUri(Uri.parse(ch.streamUrl.trim()))
+                        }
                     },
                     onToggleFavorite = { HorusIptvRepository.toggleFavorite(ch.id) },
                 )
@@ -148,8 +151,10 @@ internal fun IptvM3uChannelListOrGrid(
                     isFavorite = ch.isFavorite,
                     logoUrl = ch.tvgLogo,
                     onPlay = {
-                        HorusIptvRepository.selectActiveChannel(ch)
-                        onPlayStreamUri(Uri.parse(ch.streamUrl))
+                        if (HorusVideoUriValidator.isSafeNetworkStreamUrl(ch.streamUrl)) {
+                            HorusIptvRepository.selectActiveChannel(ch)
+                            onPlayStreamUri(Uri.parse(ch.streamUrl.trim()))
+                        }
                     },
                     onToggleFavorite = { HorusIptvRepository.toggleFavorite(ch.id) },
                 )
