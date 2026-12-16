@@ -11,6 +11,11 @@ pub const MAX_CHANNELS: usize = 50_000;
 pub const MAX_EPG_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_EPG_PROGRAMS: usize = 100_000;
 pub const MAX_URL_LEN: usize = 2048;
+const MAX_FFI_INPUT_BYTES: usize = MAX_PLAYLIST_BYTES;
+
+fn valid_ffi_bytes(ptr: *const u8, len: usize, cap: usize) -> bool {
+    len <= cap && crate::ffi_range_is_valid(ptr, len)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IptvChannel {
@@ -593,10 +598,12 @@ pub fn find_current_and_next_program<'a>(
 /// `0` if unsafe, or `-1` on invalid pointer / non-UTF8 input.
 ///
 /// # Safety
-/// `url_ptr` must be valid for reading `url_len` bytes.
+/// `url_ptr` must be valid for reading `url_len` bytes and remain live for the duration of the call.
+/// Runtime checks enforce non-nullness, address bounds, and the 2048-byte URL cap; allocation
+/// validity and lifetime remain caller contracts.
 #[no_mangle]
 pub unsafe extern "C" fn horus_iptv_is_safe_stream_url(url_ptr: *const u8, url_len: usize) -> i32 {
-    if url_ptr.is_null() {
+    if !valid_ffi_bytes(url_ptr, url_len, MAX_URL_LEN) {
         return -1;
     }
     let bytes = slice::from_raw_parts(url_ptr, url_len);
@@ -610,10 +617,12 @@ pub unsafe extern "C" fn horus_iptv_is_safe_stream_url(url_ptr: *const u8, url_l
 /// or a negative error code on invalid pointers / UTF-8.
 ///
 /// # Safety
-/// `data_ptr` must be valid for reading `data_len` bytes.
+/// `data_ptr` must be valid for reading `data_len` bytes and remain live for the duration of the call.
+/// Runtime checks enforce non-nullness, address bounds, and the 16 MiB input cap; allocation
+/// validity and lifetime remain caller contracts.
 #[no_mangle]
 pub unsafe extern "C" fn horus_iptv_parse_m3u_count(data_ptr: *const u8, data_len: usize) -> i32 {
-    if data_ptr.is_null() {
+    if !valid_ffi_bytes(data_ptr, data_len, MAX_FFI_INPUT_BYTES) {
         return -1;
     }
     let bytes = slice::from_raw_parts(data_ptr, data_len);
@@ -623,7 +632,7 @@ pub unsafe extern "C" fn horus_iptv_parse_m3u_count(data_ptr: *const u8, data_le
     }
 }
 
-/// Computes exponential reconnect backoff delay in milliseconds.
+/// Computes exponential reconnect backoff delay in milliseconds without pointer or ownership contracts.
 #[no_mangle]
 pub extern "C" fn horus_iptv_next_backoff_ms(attempt: u32, base_ms: u32, max_ms: u32) -> u32 {
     compute_backoff_delay_ms(attempt, base_ms, max_ms)
@@ -633,7 +642,9 @@ pub extern "C" fn horus_iptv_next_backoff_ms(attempt: u32, base_ms: u32, max_ms:
 /// Returns number of bytes written, `-1` for null pointers, `-2` for invalid UTF-8, or `-3` if `out_cap` is too small.
 ///
 /// # Safety
-/// `in_ptr` must be readable for `in_len` bytes; `out_ptr` must be writable for `out_cap` bytes.
+/// `in_ptr` must be readable for `in_len` bytes; `out_ptr` must be writable for `out_cap` bytes
+/// and both allocations must remain live for the duration of the call. Runtime checks enforce
+/// non-nullness, alignment, address bounds, and a 16 MiB cap; aliasing remains a caller contract.
 #[no_mangle]
 pub unsafe extern "C" fn horus_iptv_normalize_query(
     in_ptr: *const u8,
@@ -641,7 +652,9 @@ pub unsafe extern "C" fn horus_iptv_normalize_query(
     out_ptr: *mut u8,
     out_cap: usize,
 ) -> i32 {
-    if in_ptr.is_null() || out_ptr.is_null() {
+    if !valid_ffi_bytes(in_ptr, in_len, MAX_FFI_INPUT_BYTES)
+        || !valid_ffi_bytes(out_ptr, out_cap, MAX_FFI_INPUT_BYTES)
+    {
         return -1;
     }
     let in_bytes = slice::from_raw_parts(in_ptr, in_len);
@@ -661,6 +674,52 @@ pub unsafe extern "C" fn horus_iptv_normalize_query(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ffi_rejects_null_zero_and_oversized_byte_ranges() {
+        assert_eq!(
+            unsafe { horus_iptv_is_safe_stream_url(core::ptr::null(), 0) },
+            -1
+        );
+        assert_eq!(
+            unsafe { horus_iptv_parse_m3u_count(core::ptr::null(), 0) },
+            -1
+        );
+        assert_eq!(
+            unsafe { horus_iptv_normalize_query(core::ptr::null(), 0, core::ptr::null_mut(), 0) },
+            -1
+        );
+
+        let dangling = core::ptr::NonNull::<u8>::dangling().as_ptr();
+        assert_eq!(
+            unsafe { horus_iptv_is_safe_stream_url(dangling, MAX_URL_LEN + 1) },
+            -1
+        );
+        assert_eq!(
+            unsafe { horus_iptv_parse_m3u_count(dangling, MAX_FFI_INPUT_BYTES + 1) },
+            -1
+        );
+        assert_eq!(
+            unsafe { horus_iptv_parse_m3u_count(dangling, (isize::MAX as usize) + 1) },
+            -1
+        );
+    }
+
+    #[test]
+    fn ffi_normalize_query_handles_zero_capacity_without_null_slices() {
+        let input = b"abc";
+        let mut output = [0_u8; 3];
+        assert_eq!(
+            unsafe {
+                horus_iptv_normalize_query(input.as_ptr(), input.len(), output.as_mut_ptr(), 0)
+            },
+            -3
+        );
+        assert_eq!(
+            unsafe { horus_iptv_normalize_query(input.as_ptr(), 0, output.as_mut_ptr(), 0) },
+            0
+        );
+    }
 
     #[test]
     fn parses_m3u_deduplicates_and_rejects_malformed_or_unsafe_urls() {

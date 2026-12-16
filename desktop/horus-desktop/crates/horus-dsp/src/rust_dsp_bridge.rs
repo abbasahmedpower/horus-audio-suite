@@ -275,6 +275,7 @@ impl HorusDspHandle {
 }
 
 /// Allocates a new DSP instance (called once during stream setup, never on the audio thread).
+/// Ownership transfers to the caller and must be released exactly once with `horus_dsp_destroy`.
 #[no_mangle]
 pub extern "C" fn horus_dsp_create(sample_rate: u32, channels: u32) -> *mut HorusDspHandle {
     Box::into_raw(Box::new(HorusDspHandle::new(sample_rate, channels)))
@@ -283,7 +284,9 @@ pub extern "C" fn horus_dsp_create(sample_rate: u32, channels: u32) -> *mut Horu
 /// Lock-free C ABI parameter setter. Safe to call from UI/control thread concurrently with audio.
 ///
 /// # Safety
-/// `handle` must be a valid pointer returned by `horus_dsp_create` and not yet destroyed.
+/// `handle` must be a valid live pointer returned by `horus_dsp_create` and not yet destroyed;
+/// runtime checks validate nullness/alignment, while allocation validity and lifetime remain
+/// caller contracts.
 #[no_mangle]
 pub unsafe extern "C" fn horus_dsp_set_params(
     handle: *const HorusDspHandle,
@@ -307,7 +310,10 @@ pub unsafe extern "C" fn horus_dsp_set_params(
 ///
 /// # Safety
 /// `handle` must be a valid live pointer from `horus_dsp_create`; `pcm_ptr` must point to at least
-/// `frame_count * channels` valid writable `f32` elements; `out_telemetry` if non-null must be writable.
+/// `frame_count * channels` valid writable `f32` elements; `out_telemetry` if non-null must be
+/// writable. Runtime checks validate nullness, alignment, multiplication overflow, address bounds,
+/// and re-entrancy; allocation validity, lifetime, aliasing, and thread exclusivity remain caller
+/// contracts.
 #[no_mangle]
 pub unsafe extern "C" fn horus_dsp_process_f32(
     handle: *const HorusDspHandle,
@@ -318,15 +324,14 @@ pub unsafe extern "C" fn horus_dsp_process_f32(
     if handle.is_null() || !handle.is_aligned() || pcm_ptr.is_null() || !pcm_ptr.is_aligned() {
         return -1;
     }
-    if !out_telemetry.is_null() && !out_telemetry.is_aligned() {
+    if !out_telemetry.is_null() && !crate::ffi_range_is_valid(out_telemetry, 1) {
         return -1;
     }
     let dsp = &*handle;
     // Read immutable channel count safely.
     let channels = (*dsp.audio_state.get()).channels;
-    let max_elems = (isize::MAX as usize) / core::mem::size_of::<f32>();
     let total_samples = match frame_count.checked_mul(channels) {
-        Some(n) if n > 0 && n <= max_elems => n,
+        Some(n) if n > 0 && crate::ffi_range_is_valid(pcm_ptr, n) => n,
         _ => return -2,
     };
 

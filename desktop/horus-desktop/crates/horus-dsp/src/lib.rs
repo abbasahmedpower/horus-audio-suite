@@ -23,6 +23,39 @@ use core::cell::UnsafeCell;
 use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+/// Runtime guards shared by the C-ABI entry points before constructing Rust slices.
+/// Allocation validity, lifetime, and aliasing remain caller-side contracts.
+pub(crate) fn ffi_range_is_valid<T>(ptr: *const T, count: usize) -> bool {
+    if ptr.is_null() || !ptr.is_aligned() {
+        return false;
+    }
+    let Some(byte_len) = count.checked_mul(core::mem::size_of::<T>()) else {
+        return false;
+    };
+    byte_len <= isize::MAX as usize && (ptr as usize).checked_add(byte_len).is_some()
+}
+
+pub(crate) fn ffi_mut_ranges_overlap<T, U>(
+    a_ptr: *const T,
+    a_count: usize,
+    b_ptr: *const U,
+    b_count: usize,
+) -> bool {
+    let Some(a_bytes) = a_count.checked_mul(core::mem::size_of::<T>()) else {
+        return true;
+    };
+    let Some(b_bytes) = b_count.checked_mul(core::mem::size_of::<U>()) else {
+        return true;
+    };
+    let Some(a_end) = (a_ptr as usize).checked_add(a_bytes) else {
+        return true;
+    };
+    let Some(b_end) = (b_ptr as usize).checked_add(b_bytes) else {
+        return true;
+    };
+    (a_ptr as usize) < b_end && (b_ptr as usize) < a_end
+}
+
 use crate::biquad::{BiquadBank, MAX_BANDS, MAX_CHANNELS, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE};
 use crate::error::DspError;
 use crate::gain::{db_to_linear, linear_to_db, sanitize_sample, GainCurveConfig};
@@ -365,6 +398,7 @@ impl HorusAtomicDspBridge {
 
 // ------------------------- C ABI FFI Exports (Android JNI / Desktop) -------------------------
 
+/// Converts a percentage/ceiling pair to millibels without pointer or ownership contracts.
 #[no_mangle]
 pub extern "C" fn horus_dsp_percent_to_millibels(percent: f32, ceiling_db: f32) -> i32 {
     GainCurveConfig::new(ceiling_db)
@@ -372,6 +406,7 @@ pub extern "C" fn horus_dsp_percent_to_millibels(percent: f32, ceiling_db: f32) 
         .unwrap_or(-1)
 }
 
+/// Allocates a bridge; the returned ownership handle must be destroyed exactly once by the caller.
 #[no_mangle]
 pub extern "C" fn horus_dsp_bridge_create(
     sample_rate: u32,
@@ -395,7 +430,9 @@ pub unsafe extern "C" fn horus_dsp_bridge_destroy(handle: *mut HorusAtomicDspBri
 }
 
 /// # Safety
-/// `handle` must be null or a valid pointer previously returned by `horus_dsp_bridge_create`.
+/// `handle` must be null or a valid live pointer previously returned by
+/// `horus_dsp_bridge_create`; it must not be concurrently destroyed. Runtime checks cover
+/// nullness and alignment, while lifetime and allocation validity remain caller contracts.
 #[no_mangle]
 pub unsafe extern "C" fn horus_dsp_bridge_set_params(
     handle: *const HorusAtomicDspBridge,
@@ -409,8 +446,10 @@ pub unsafe extern "C" fn horus_dsp_bridge_set_params(
 }
 
 /// # Safety
-/// `handle` must be a valid pointer from `horus_dsp_bridge_create`, `data` must point to at least
-/// `len` writable `f32` samples when non-null, and `out_telemetry` must be null or valid for writes.
+/// `handle` must be a valid live pointer from `horus_dsp_bridge_create`, `data` must point to at
+/// least `len` writable `f32` samples when non-null, and `out_telemetry` must be null or valid
+/// for writes. Runtime checks validate nullness, alignment, bounds, and address overflow;
+/// allocation validity, lifetime, aliasing, and thread exclusivity remain caller contracts.
 #[no_mangle]
 pub unsafe extern "C" fn horus_dsp_bridge_process_f32(
     handle: *const HorusAtomicDspBridge,
@@ -427,11 +466,10 @@ pub unsafe extern "C" fn horus_dsp_bridge_process_f32(
     if data.is_null() || len == 0 {
         return 0;
     }
-    let max_elems = (isize::MAX as usize) / core::mem::size_of::<f32>();
-    if !data.is_aligned() || len > max_elems {
+    if !ffi_range_is_valid(data, len) {
         return -1;
     }
-    if !out_telemetry.is_null() && !out_telemetry.is_aligned() {
+    if !out_telemetry.is_null() && !ffi_range_is_valid(out_telemetry, 1) {
         return -1;
     }
     let buf = slice::from_raw_parts_mut(data, len);
@@ -449,7 +487,73 @@ pub unsafe extern "C" fn horus_dsp_bridge_process_f32(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rust_dsp_bridge::{horus_dsp_create, horus_dsp_destroy, horus_dsp_process_f32};
     use core::f32::consts::PI;
+
+    #[test]
+    fn ffi_dsp_process_rejects_null_misaligned_and_overflow_ranges() {
+        let handle = horus_dsp_create(48_000, 2);
+        assert_eq!(
+            unsafe {
+                horus_dsp_process_f32(handle, core::ptr::null_mut(), 0, core::ptr::null_mut())
+            },
+            -1
+        );
+        let mut misaligned = [0_u8; 16];
+        assert_eq!(
+            unsafe {
+                horus_dsp_process_f32(
+                    handle,
+                    misaligned.as_mut_ptr().add(1) as *mut f32,
+                    1,
+                    core::ptr::null_mut(),
+                )
+            },
+            -1
+        );
+        let dangling = core::ptr::NonNull::<f32>::dangling().as_ptr();
+        assert_eq!(
+            unsafe {
+                horus_dsp_process_f32(
+                    handle,
+                    dangling,
+                    (isize::MAX as usize) + 1,
+                    core::ptr::null_mut(),
+                )
+            },
+            -2
+        );
+        unsafe { horus_dsp_destroy(handle) };
+    }
+
+    #[test]
+    fn ffi_atomic_bridge_rejects_invalid_ranges() {
+        let handle = horus_dsp_bridge_create(48_000, 2, 5);
+        assert_eq!(
+            unsafe {
+                horus_dsp_bridge_process_f32(
+                    handle,
+                    core::ptr::null_mut(),
+                    0,
+                    core::ptr::null_mut(),
+                )
+            },
+            0
+        );
+        let mut misaligned = [0_u8; 16];
+        assert_eq!(
+            unsafe {
+                horus_dsp_bridge_process_f32(
+                    handle,
+                    misaligned.as_mut_ptr().add(1) as *mut f32,
+                    1,
+                    core::ptr::null_mut(),
+                )
+            },
+            -1
+        );
+        unsafe { horus_dsp_bridge_destroy(handle) };
+    }
     use std::sync::Arc;
     use std::thread;
 

@@ -289,6 +289,7 @@ pub fn decode_fast_pair_bytes(data: &[u8]) -> FastPairDecoded {
 
 // --- C-ABI / UniFFI-compatible FFI entrypoints (callable from Kotlin JNI, Python ctypes, Swift FFI) ---
 
+/// Pure-value C ABI policy function; no pointer, allocation, or ownership contract.
 #[no_mangle]
 pub extern "C" fn horus_policy_clamp_gain_db(
     requested_db: f32,
@@ -311,6 +312,7 @@ pub extern "C" fn horus_policy_clamp_gain_db(
     clamp_gain_db_for(requested_db, tier, backend)
 }
 
+/// Pure-value C ABI policy function; no pointer, allocation, or ownership contract.
 #[no_mangle]
 pub extern "C" fn horus_policy_intensity_to_db(percent: i32, tier_code: u32) -> f32 {
     let tier = match tier_code {
@@ -321,6 +323,7 @@ pub extern "C" fn horus_policy_intensity_to_db(percent: i32, tier_code: u32) -> 
     intensity_to_target_gain_db(percent, tier)
 }
 
+/// Pure-value C ABI limiter function; no pointer, allocation, or ownership contract.
 #[no_mangle]
 pub extern "C" fn horus_limiter_apply_ceiling(sample: f32, ceiling_dbtp: f32) -> f32 {
     apply_peak_ceiling(sample, ceiling_dbtp)

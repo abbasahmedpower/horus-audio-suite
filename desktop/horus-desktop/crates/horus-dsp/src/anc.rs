@@ -987,7 +987,14 @@ impl MaskingNoiseGenerator {
                 self.b3 = 0.86650 * self.b3 + white * 0.3104856;
                 self.b4 = 0.55000 * self.b4 + white * 0.5329522;
                 self.b5 = -0.7616 * self.b5 - white * 0.0168980;
-                let pink = self.b0 + self.b1 + self.b2 + self.b3 + self.b4 + self.b5 + self.b6 + white * 0.5362;
+                let pink = self.b0
+                    + self.b1
+                    + self.b2
+                    + self.b3
+                    + self.b4
+                    + self.b5
+                    + self.b6
+                    + white * 0.5362;
                 self.b6 = white * 0.115926;
                 (pink * 0.14).clamp(-1.0, 1.0)
             }
@@ -1056,7 +1063,11 @@ impl LockFreeAdaptiveAncBridge {
     pub fn set_secondary_path(&self, ir: &[f32]) {
         let n = ir.len().min(MAX_SECONDARY_TAPS);
         for (i, slot) in self.sec_path_bits.iter().enumerate() {
-            let v = if i < n && ir[i].is_finite() { ir[i] } else { 0.0 };
+            let v = if i < n && ir[i].is_finite() {
+                ir[i]
+            } else {
+                0.0
+            };
             slot.store(v.to_bits(), Ordering::Release);
         }
         self.sec_path_len.store(n as u32, Ordering::Release);
@@ -1072,7 +1083,8 @@ impl LockFreeAdaptiveAncBridge {
         dual_mic_verified: bool,
     ) {
         self.enabled.store(enabled, Ordering::Release);
-        self.masking_kind.store(masking_kind as u8, Ordering::Release);
+        self.masking_kind
+            .store(masking_kind as u8, Ordering::Release);
         let safe_level = if masking_level.is_finite() {
             masking_level.clamp(0.0, 0.35)
         } else {
@@ -1163,6 +1175,9 @@ impl LockFreeAdaptiveAncBridge {
     }
 }
 
+/// Creates an ANC bridge and transfers ownership to the caller.
+///
+/// The returned handle must later be passed exactly once to `horus_virtual_anc_free`.
 #[no_mangle]
 pub extern "C" fn horus_virtual_anc_new(
     taps: u32,
@@ -1186,7 +1201,9 @@ pub unsafe extern "C" fn horus_virtual_anc_free(ptr: *mut LockFreeAdaptiveAncBri
 }
 
 /// # Safety
-/// `ptr` must be a valid `LockFreeAdaptiveAncBridge` pointer.
+/// `ptr` must be null or a valid live `LockFreeAdaptiveAncBridge` returned by
+/// `horus_virtual_anc_new`; it must not be concurrently destroyed. Runtime checks validate
+/// nullness and alignment, but allocation validity and lifetime remain caller contracts.
 #[no_mangle]
 pub unsafe extern "C" fn horus_virtual_anc_set_params(
     ptr: *const LockFreeAdaptiveAncBridge,
@@ -1213,7 +1230,10 @@ pub unsafe extern "C" fn horus_virtual_anc_set_params(
 }
 
 /// # Safety
-/// Pointers `ref_mic`, `err_mic`, and `out_buf` must each point to at least `frames` readable/writable `f32` elements.
+/// Pointers `ref_mic` and `err_mic` must point to `frames` readable `f32` elements and
+/// `out_buf` to `frames` writable elements for the duration of the call. Runtime checks validate
+/// nullness, alignment, length/address overflow, and input/output overlap. Allocation validity,
+/// lifetime, and concurrent access remain caller-side contracts.
 #[no_mangle]
 pub unsafe extern "C" fn horus_virtual_anc_process_f32(
     ptr: *const LockFreeAdaptiveAncBridge,
@@ -1228,15 +1248,12 @@ pub unsafe extern "C" fn horus_virtual_anc_process_f32(
     let Some(bridge) = ptr.as_ref() else {
         return AncBypassReason::RouteChanged as u8;
     };
-    let max_elems = (isize::MAX as usize) / core::mem::size_of::<f32>();
-    if ref_mic.is_null()
-        || err_mic.is_null()
-        || out_buf.is_null()
-        || frames == 0
-        || frames > max_elems
-        || !ref_mic.is_aligned()
-        || !err_mic.is_aligned()
-        || !out_buf.is_aligned()
+    if frames == 0
+        || !crate::ffi_range_is_valid(ref_mic, frames)
+        || !crate::ffi_range_is_valid(err_mic, frames)
+        || !crate::ffi_range_is_valid(out_buf, frames)
+        || crate::ffi_mut_ranges_overlap(ref_mic, frames, out_buf, frames)
+        || crate::ffi_mut_ranges_overlap(err_mic, frames, out_buf, frames)
     {
         return AncBypassReason::MicStreamLost as u8;
     }
@@ -1266,6 +1283,57 @@ mod bridge_tests {
     }
 
     #[test]
+    fn ffi_rejects_null_zero_oversized_misaligned_and_overlapping_buffers() {
+        let bridge = Box::into_raw(Box::new(LockFreeAdaptiveAncBridge::new(16, 0.1, 1.5)));
+        let null_result = unsafe {
+            horus_virtual_anc_process_f32(
+                bridge,
+                core::ptr::null(),
+                core::ptr::null(),
+                core::ptr::null_mut(),
+                0,
+            )
+        };
+        assert_eq!(null_result, AncBypassReason::MicStreamLost as u8);
+
+        let huge_result = unsafe {
+            horus_virtual_anc_process_f32(
+                bridge,
+                core::ptr::NonNull::<f32>::dangling().as_ptr(),
+                core::ptr::NonNull::<f32>::dangling().as_ptr(),
+                core::ptr::NonNull::<f32>::dangling().as_ptr(),
+                (isize::MAX as usize) + 1,
+            )
+        };
+        assert_eq!(huge_result, AncBypassReason::MicStreamLost as u8);
+
+        let misaligned = [0_u8; 16];
+        let misaligned_result = unsafe {
+            horus_virtual_anc_process_f32(
+                bridge,
+                misaligned.as_ptr().add(1) as *const f32,
+                misaligned.as_ptr().add(1) as *const f32,
+                misaligned.as_ptr().add(1) as *mut f32,
+                1,
+            )
+        };
+        assert_eq!(misaligned_result, AncBypassReason::MicStreamLost as u8);
+
+        let mut samples = [0.0_f32; 8];
+        let overlap_result = unsafe {
+            horus_virtual_anc_process_f32(
+                bridge,
+                samples.as_ptr(),
+                samples.as_ptr(),
+                samples.as_mut_ptr(),
+                samples.len(),
+            )
+        };
+        assert_eq!(overlap_result, AncBypassReason::MicStreamLost as u8);
+        unsafe { horus_virtual_anc_free(bridge) };
+    }
+
+    #[test]
     fn bridge_bypasses_when_secondary_path_uncalibrated() {
         let bridge = LockFreeAdaptiveAncBridge::new(16, 0.1, 1.5);
         bridge.set_params(true, MaskingNoiseKind::Off, 0.0, Some(0.9), true);
@@ -1290,7 +1358,9 @@ mod bridge_tests {
         let reason = bridge.process_block(&ref_mic, &err_mic, &mut out);
         assert_eq!(reason, AncBypassReason::None);
         assert!(out.iter().any(|&s| s.abs() > 1e-4));
-        assert!(out.iter().all(|&s| s.abs() <= ANC_OUTPUT_LIMIT_LINEAR + 1e-6));
+        assert!(out
+            .iter()
+            .all(|&s| s.abs() <= ANC_OUTPUT_LIMIT_LINEAR + 1e-6));
     }
 
     #[test]
