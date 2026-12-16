@@ -18,24 +18,11 @@
 -keep class com.horus.audiocompanion.widget.HorusBudsWidgetReceiver { <init>(); }
 
 # ------------------------------------------------------------------------------
-# 2. JNI / Rust FFI Rules (`libhorus_dsp.so` — horus-dsp crate)
-#    Preserves native method descriptors, C-ABI bridge classes, and UniFFI/JNA
-#    callback/struct signatures for:
-#      horus_dsp_percent_to_millibels
-#      horus_dsp_bridge_create
-#      horus_dsp_bridge_destroy
-#      horus_dsp_bridge_set_params
-#      horus_dsp_bridge_process_f32
+# 2. Standard Native Method Descriptor Preservation
+#    (Phase 6 JNI NO-GO: stale pre-S3 libhorus_dsp.so & dead horus_dsp keep rules removed)
 # ------------------------------------------------------------------------------
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
-}
--keep class com.horus.audiocompanion.audio.HorusNativeDsp** { *; }
--keep class com.horus.audiocompanion.audio.ProcessTelemetry** { *; }
--keep class uniffi.horus_dsp.** { *; }
--keepclassmembers class com.horus.audiocompanion.audio.** {
-    native <methods>;
-    *** horus_dsp_*(...);
 }
 
 # ------------------------------------------------------------------------------
