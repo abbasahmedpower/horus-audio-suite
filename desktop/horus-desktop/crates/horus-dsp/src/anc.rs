@@ -680,14 +680,28 @@ impl NarrowbandAdaptiveNotchAnc {
     }
 
     /// Updates oscillator frequency smoothly without resetting `phase_rad` (phase-continuous).
-    /// Rejects non-finite, DC (`<= 0`), or `>= 0.49 * Fs` (near-Nyquist) frequencies.
+    /// Rejects non-finite, DC (`<= 0`), or `>= 0.49 * Fs` (near-Nyquist) frequencies without
+    /// altering existing calibration or state. When the active frequency actually changes,
+    /// invalidates stale secondary-path response `S(e^{jw0})` and triggers safe bypass
+    /// (`SecondaryPathUncalibrated`) until `calibrate_secondary_path()` is re-run.
     pub fn set_frequency_hz(&mut self, freq_hz: f32) -> bool {
         if !freq_hz.is_finite() || freq_hz <= 0.0 || (freq_hz as f64) >= 0.49 * self.sample_rate_hz {
             return false;
         }
-        self.freq_hz = freq_hz as f64;
+        let new_freq = freq_hz as f64;
+        if (new_freq - self.freq_hz).abs() <= 1e-12 {
+            return true;
+        }
+        self.freq_hz = new_freq;
         self.phase_inc_rad = TAU_F64 * self.freq_hz / self.sample_rate_hz;
+        self.sec_re = 1.0;
+        self.sec_im = 0.0;
+        self.trigger_bypass(AncBypassReason::SecondaryPathUncalibrated);
         true
+    }
+
+    pub fn secondary_response(&self) -> (f32, f32) {
+        (self.sec_re, self.sec_im)
     }
 
     pub fn set_frozen(&mut self, frozen: bool) {
@@ -1303,6 +1317,12 @@ mod tests {
         let phase_before_change = notch.phase_rad();
         assert!(notch.set_frequency_hz(120.0));
         assert_eq!(notch.phase_rad(), phase_before_change);
+        // P3: frequency change invalidates stale calibration until recalibrated
+        assert!(notch.is_bypassed());
+        assert_eq!(notch.bypass_reason(), AncBypassReason::SecondaryPathUncalibrated);
+        notch.calibrate_secondary_path(&[1.0]);
+        assert!(!notch.is_bypassed());
+        assert_eq!(notch.phase_rad(), phase_before_change);
         let _ = notch.adapt_with_error(0.1);
         let expected_next =
             (phase_before_change + TAU_F64 * 120.0 / 48_000.0).rem_euclid(TAU_F64);
@@ -1329,6 +1349,60 @@ mod tests {
         assert_eq!(notch.phase_rad(), 0.0);
         assert_eq!(notch.weights(), (0.0, 0.0));
         assert!(!notch.is_frozen());
+    }
+
+    #[test]
+    fn p3_notch_frequency_change_invalidates_stale_calibration_and_invalid_input_preserves_state() {
+        let ir = [0.0_f32, 0.0, 0.75, -0.20];
+        let mut notch = NarrowbandAdaptiveNotchAnc::new(50.0, 16_000.0, 0.05);
+        notch.calibrate_secondary_path(&ir);
+        assert!(!notch.is_bypassed());
+        let sec_50 = notch.secondary_response();
+
+        // Advance so weights and phase are non-zero
+        for _ in 0..32 {
+            let _ = notch.adapt_with_error(0.2);
+        }
+        let w_before_invalid = notch.weights();
+
+        // Invalid updates MUST be rejected cleanly without corrupting valid calibration or state
+        for &bad in &[0.0_f32, -25.0, f32::NAN, f32::INFINITY, 16_000.0 * 0.49] {
+            assert!(!notch.set_frequency_hz(bad));
+            assert!(!notch.is_bypassed());
+            assert_eq!(notch.bypass_reason(), AncBypassReason::None);
+            assert_eq!(notch.secondary_response(), sec_50);
+            assert_eq!(notch.weights(), w_before_invalid);
+        }
+
+        // No-op same-frequency update keeps calibration intact
+        assert!(notch.set_frequency_hz(50.0));
+        assert!(!notch.is_bypassed());
+        assert_eq!(notch.secondary_response(), sec_50);
+
+        // Valid change F1 (50 Hz) -> F2 (600 Hz) MUST invalidate stale S(e^{jw0}) & bypass
+        let phase_at_change = notch.phase_rad();
+        assert!(notch.set_frequency_hz(600.0));
+        assert!(notch.is_bypassed());
+        assert_eq!(notch.bypass_reason(), AncBypassReason::SecondaryPathUncalibrated);
+        assert_eq!(notch.weights(), (0.0, 0.0));
+        assert_eq!(notch.phase_rad(), phase_at_change);
+        assert_ne!(notch.secondary_response(), sec_50);
+        assert_eq!(notch.predict_anti_noise(), 0.0);
+        let blocked = notch.adapt_with_error(0.3);
+        assert!(blocked.bypassed);
+        assert_eq!(blocked.bypass_reason, AncBypassReason::SecondaryPathUncalibrated);
+
+        // Adaptation resumes ONLY after valid recalibration at F2
+        notch.calibrate_secondary_path(&ir);
+        assert!(!notch.is_bypassed());
+        let sec_600 = notch.secondary_response();
+        assert!(
+            (sec_600.0 - sec_50.0).abs() > 1e-2 || (sec_600.1 - sec_50.1).abs() > 1e-2,
+            "Recalibrated S(e^jw0) at 600 Hz must differ from 50 Hz"
+        );
+        let resumed = notch.adapt_with_error(0.3);
+        assert!(!resumed.bypassed);
+        assert!(resumed.weight_l2_norm > 0.0);
     }
 
     #[test]

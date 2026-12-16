@@ -511,18 +511,47 @@ impl PredictiveTonalAncEngine {
         }
     }
 
+    /// Updates active harmonic frequencies (40..=400 Hz, < 0.49 * Fs).
+    /// Rejects empty or all-invalid slices without corrupting existing calibration/state.
+    /// When the active harmonic set actually changes, invalidates stale secondary-path
+    /// calibration (`calibration_passed = false`, `trigger_bypass(SecondaryPathUncalibrated)`)
+    /// until `calibrate()` is called again.
     pub fn set_harmonics(&mut self, freqs: &[f32]) {
         let n = freqs.len().min(MAX_TRACKED_HARMONICS);
         let max_valid = (TONAL_MAX_HZ as f64).min(0.49 * self.sample_rate_hz);
-        self.active_harmonics = 0;
+        let mut cand_freqs = [0.0_f64; MAX_TRACKED_HARMONICS];
+        let mut cand_count = 0usize;
         for &f in freqs.iter().take(n) {
             let f64_hz = f as f64;
             if f.is_finite() && f64_hz >= (TONAL_MIN_HZ as f64) && f64_hz <= max_valid {
-                self.freqs_hz[self.active_harmonics] = f64_hz;
-                self.phase_inc_rad[self.active_harmonics] = TAU_F64 * f64_hz / self.sample_rate_hz;
-                self.active_harmonics += 1;
+                cand_freqs[cand_count] = f64_hz;
+                cand_count += 1;
             }
         }
+        // Reject empty/all-invalid updates without corrupting existing valid state
+        if cand_count == 0 {
+            return;
+        }
+        let changed = cand_count != self.active_harmonics
+            || (0..cand_count).any(|i| (cand_freqs[i] - self.freqs_hz[i]).abs() > 1e-12);
+        if !changed {
+            return;
+        }
+        self.freqs_hz.fill(0.0);
+        self.phase_inc_rad.fill(0.0);
+        for i in 0..cand_count {
+            self.freqs_hz[i] = cand_freqs[i];
+            self.phase_inc_rad[i] = TAU_F64 * cand_freqs[i] / self.sample_rate_hz;
+        }
+        self.active_harmonics = cand_count;
+        self.sec_re.fill(1.0);
+        self.sec_im.fill(0.0);
+        self.calibration_passed = false;
+        self.trigger_bypass(AncBypassReason::SecondaryPathUncalibrated);
+    }
+
+    pub fn is_calibrated(&self) -> bool {
+        self.calibration_passed
     }
 
     pub fn phase_rad(&self, idx: usize) -> f64 {
@@ -1050,5 +1079,49 @@ mod tests {
         eng.reset();
         assert_eq!(eng.phase_rad(0), 0.0);
         assert!(!eng.is_adaptation_frozen());
+    }
+
+    #[test]
+    fn p3_predictive_tonal_harmonic_change_invalidates_calibration_and_invalid_input_preserves_state() {
+        let sr = 48_000_u32;
+        let ir = [0.0_f32, 0.75, -0.20];
+        let mut eng = PredictiveTonalAncEngine::new(sr, 0.05);
+        eng.set_harmonics(&[50.0, 100.0]);
+        assert!(eng.calibrate(&ir, 0.5, 6.0));
+        assert!(eng.is_calibrated());
+        assert!(!eng.is_bypassed());
+
+        for _ in 0..16 {
+            let _ = eng.predict_anti_noise();
+            eng.adapt_with_error(0.02, None);
+        }
+        assert!(!eng.is_bypassed());
+        let phase_before = eng.phase_rad(0);
+
+        // Empty or all-invalid harmonic updates MUST NOT corrupt active calibration
+        eng.set_harmonics(&[]);
+        assert!(eng.is_calibrated());
+        assert!(!eng.is_bypassed());
+        eng.set_harmonics(&[f32::NAN, f32::INFINITY, -10.0, 24_000.0]);
+        assert!(eng.is_calibrated());
+        assert!(!eng.is_bypassed());
+
+        // Identical harmonic set keeps calibration intact
+        eng.set_harmonics(&[50.0, 100.0]);
+        assert!(eng.is_calibrated());
+        assert!(!eng.is_bypassed());
+
+        // Changing harmonics invalidates stale calibration and forces recalibration
+        eng.set_harmonics(&[60.0, 120.0]);
+        assert!(!eng.is_calibrated());
+        assert!(eng.is_bypassed());
+        assert_eq!(eng.bypass_reason(), AncBypassReason::SecondaryPathUncalibrated);
+        assert_eq!(eng.predict_anti_noise(), 0.0);
+        assert_eq!(eng.phase_rad(0), phase_before);
+
+        // Adaptation resumes only after valid recalibration
+        assert!(eng.calibrate(&ir, 0.5, 6.0));
+        assert!(eng.is_calibrated());
+        assert!(!eng.is_bypassed());
     }
 }
