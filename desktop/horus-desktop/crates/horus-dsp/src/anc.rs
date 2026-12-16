@@ -1406,6 +1406,72 @@ mod tests {
     }
 
     #[test]
+    fn p4_flush_subnormal_and_small_normal_boundary_and_leaky_decay() {
+        // 1. Direct boundary verification of pre-denormal flush (1e-30 threshold):
+        let true_subnormal = 1e-40_f32;
+        assert!(true_subnormal.is_subnormal());
+        assert!(true_subnormal < f32::MIN_POSITIVE);
+        assert_eq!(flush_subnormal(true_subnormal), 0.0);
+        assert_eq!(flush_subnormal(-true_subnormal), 0.0);
+
+        // Small normal values below 1e-30 (including f32::MIN_POSITIVE ≈ 1.175e-38) flush to 0.0
+        assert!(!1e-35_f32.is_subnormal());
+        assert_eq!(flush_subnormal(f32::MIN_POSITIVE), 0.0);
+        assert_eq!(flush_subnormal(-f32::MIN_POSITIVE), 0.0);
+        assert_eq!(flush_subnormal(1e-35_f32), 0.0);
+        assert_eq!(flush_subnormal(0.99e-30_f32), 0.0);
+        assert_eq!(flush_subnormal(-0.99e-30_f32), 0.0);
+
+        // Values just above 1e-30 are preserved bit-identically
+        let just_above = 1.01e-30_f32;
+        assert_eq!(flush_subnormal(just_above), just_above);
+        assert_eq!(flush_subnormal(-just_above), -just_above);
+
+        // 2. Actual FxNLMS leaky-weight decay path crossing 1e-30 -> flushes cleanly to 0.0
+        //    without ever becoming an IEEE-754 subnormal, and reproduces deterministically after reset.
+        let mut anc = FxLmsAncController::new(4, 0.25, 1.5);
+        anc.set_secondary_path(&[1.0]);
+        anc.update_measured_telemetry(Some(0.5), true);
+
+        // Seed w0 just above 1e-30: with x=1.0, energy=1.0001, step=0.25/1.0001 ≈ 0.249975,
+        // err=4.01e-30 => w0 ≈ 1.0024e-30 > 1e-30.
+        let _ = anc.predict_anti_noise(1.0);
+        let seeded = anc.adapt_with_error(4.01e-30_f32);
+        assert!(!seeded.bypassed);
+        let w0_init = anc.weights()[0];
+        assert!(w0_init > 1e-30_f32 && !w0_init.is_subnormal(), "w0_init={w0_init:e}");
+
+        // Repeated zero-error leakage (0.99999) crosses 1e-30 within ~300 samples and flushes to 0.0
+        let mut flushed_step: Option<usize> = None;
+        for step in 1..=500 {
+            let _ = anc.predict_anti_noise(0.0);
+            let out = anc.adapt_with_error(0.0);
+            assert!(!out.bypassed);
+            let w0 = anc.weights()[0];
+            assert!(!w0.is_subnormal(), "Weight entered subnormal range at step {step}: {w0:e}");
+            if w0 == 0.0 {
+                flushed_step = Some(step);
+                break;
+            }
+        }
+        let first_flush = flushed_step.expect("Expected leaky decay to cross 1e-30 and flush to 0.0");
+
+        // Reset and replay -> exact same step and exact same initial weight
+        anc.reset();
+        let _ = anc.predict_anti_noise(1.0);
+        let _ = anc.adapt_with_error(4.01e-30_f32);
+        assert_eq!(anc.weights()[0], w0_init);
+        for _ in 1..first_flush {
+            let _ = anc.predict_anti_noise(0.0);
+            let _ = anc.adapt_with_error(0.0);
+            assert!(anc.weights()[0] > 0.0);
+        }
+        let _ = anc.predict_anti_noise(0.0);
+        let _ = anc.adapt_with_error(0.0);
+        assert_eq!(anc.weights()[0], 0.0);
+    }
+
+    #[test]
     #[ignore = "Run explicitly in --release mode with -- --ignored --nocapture for R3 timing"]
     fn bench_r3_fxlms_and_secondary_path_release() {
         use std::hint::black_box;
