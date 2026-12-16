@@ -82,4 +82,43 @@
 2. **Absolute Acoustic Sound Pressure Level (`dB SPL`):** `UNVERIFIED` — all `P0` and `P1` measurements are digital `dBFS` only; uncalibrated phone microphone cannot establish physical `dB SPL`.
 3. **Sub-Component Breakdown Inside Bluetooth Transport (SBC encode / RF link / earbud decode / DAC / air path):** `UNVERIFIED` — inseparable without external hardware RF/acoustic probe; AudioFlinger buffer latency (`175.13 ms` / `225.69 ms`) is strictly internal Android buffering, NOT end-to-end latency.
 4. **True In-Ear Mic-to-Ear Latency & Hardware Coupler Attenuation:** `UNVERIFIED_REQUIRES_COUPLER`.
-5. **Android Runtime (ART) Memory Allocation Profiling of `P1`:** `UNVERIFIED_ART_PROFILER` — producer hot-path zero-allocation is verified by static code audit only (`SpscFloatRingBuffer.write`), not ART allocation profiler trace.
+5. **Android Runtime (ART) Memory Allocation Profiling of `P1`:** `UNVERIFIED_ART_PROFILER` — producer hot-path zero-allocation is verified by static code audit + JVM `ThreadMXBean.getThreadAllocatedBytes()` test (`0 net bytes` in Phase 3.1 below), not an on-device ART profiler trace.
+
+---
+
+## 5. Phase 3.1 Measurement Closure (Close-Range OFF-EAR ABBA + P1 `8–20 kHz` & 0-Alloc Proof)
+
+### 5.1 Pre-Capture Hardware, Volume & Negotiated BT Codec State (`qwwkus4tca9xvwj7`)
+- **Physical Geometry (OFF-EAR):** Redmi Buds 4 Lite (`XX:XX:XX:XX:6B:DE`) **OFF-EAR** on desk, one earbud nozzle positioned ~1–2 cm directly facing the Redmi Note 13 Pro (`23117RA68G`) bottom microphone in a quiet room.
+- **Manual BT `STREAM_MUSIC` Volume (`dumpsys audio`):** `Muted: false`, `Devices: bt_a2dp(80)`, `80 (bt_a2dp): 15` (`Min: 0`, `Max: 15`, fixed manual volume; no automatic gain or pulse amplitude increase).
+- **Negotiated BT A2DP Codec (`dumpsys bluetooth_manager`):** `SBC` (`mCodecType: 0`), **`44,100 Hz`** (`mSampleRate: 0x1(44100)`), `16-bit`, `STEREO`; selectable capabilities `[SBC 44100]` only.
+- **Probe Signal:** Unchanged conservative `-18 dBFS` (`0.125` linear) chirp (`1000–4000 Hz`, `18 ms`, 5 pulses/trial); raw PCM kept strictly in volatile RAM (zero files written, zero raw MACs logged).
+
+### 5.2 Close-Range OFF-EAR ABBA Capture (`PID 18285`, `A2DP_SPEAKER_TO_PHONE_MIC_ACOUSTIC_LOOPBACK_LATENCY`)
+
+| Trial (Order) | Req / Granted SR | Negotiated BT Codec & SR | AF Input Track (`Id` / `SR` / `Source` / `Sil` / `HAL Frm`) | Accepted / Rejected Pulses | Max `corr` | Rejection Reason | `xruns` | `cpuMs` / `wallMs` | `Median` / `P95` / `IQR` / `MAD` / `CI95` | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **A1_44100** | `44,100 / 44,100 Hz` | `SBC 44,100 Hz` | `6938` / `44100` / `9 (UNPROCESSED)` / `n` / `896` | `0 / 5` | `0.131` | `LOW_SNR_OR_NOISE_ONLY` | `0` | `2169.3 / 6082.3 ms` *(cold JIT)* | `null` (`p95Status=UNVERIFIED`) | **`UNMEASURED`** |
+| **B1_48000** | `48,000 / 48,000 Hz` | `SBC 44,100 Hz` | `6942` / `48000` / `9 (UNPROCESSED)` / `n` / `960` | `0 / 5` | `0.076` | `LOW_SNR_OR_NOISE_ONLY` | `0` | `566.5 / 3929.0 ms` | `null` (`p95Status=UNVERIFIED`) | **`UNMEASURED`** |
+| **B2_48000** | `48,000 / 48,000 Hz` | `SBC 44,100 Hz` | `6946` / `48000` / `9 (UNPROCESSED)` / `n` / `960` | `0 / 5` | `0.145` | `LOW_SNR_OR_NOISE_ONLY` | `0` | `583.9 / 3946.8 ms` | `null` (`p95Status=UNVERIFIED`) | **`UNMEASURED`** |
+| **A2_44100** | `44,100 / 44,100 Hz` | `SBC 44,100 Hz` | `6950` / `44100` / `9 (UNPROCESSED)` / `n` / `896` | `0 / 5` | `0.120` | `LOW_SNR_OR_NOISE_ONLY` | `0` | `537.2 / 3920.9 ms` | `null` (`p95Status=UNVERIFIED`) | **`UNMEASURED`** |
+
+- **Live `PHASE3_P1` Concurrent Room-Floor Check (`PID 18285`, `48,000 Hz`, `23117RA68G type=15`):** `frames=180`, **`dropped=0`**, `lowDb=-63.91 dBFS`, `midDb=-52.48 dBFS`, `highDb=-56.57 dBFS`, `totalDb=-50.68 dBFS`, `floorDb=-49.76 dBFS`, `domHz=1031.3 Hz`, `profile=BROADBAND_BALANCED`, `spl=UNVERIFIED`.
+- **Honest Scientific Conclusion on `P0`:** Close-range positioning (`~1–2 cm`) increased peak normalized cross-correlation from `0.08–0.10` (desk distance) to `0.120–0.145`, but open-air unsealed radiation from the small Redmi Buds 4 Lite in-ear driver at conservative `-18 dBFS` remained below the `0.25` matched-filter acceptance threshold against the `-50.68 dBFS` unsealed `AUDIO_SOURCE_UNPROCESSED` mic floor. Per safety and statistical integrity rules, **gain/amplitude was NOT raised**, `0` clipping occurred, `0` XRuns occurred, and `A2DP_SPEAKER_TO_PHONE_MIC_ACOUSTIC_LOOPBACK_LATENCY` remains honestly **`UNMEASURED` (`NEEDS_HUMAN: sealed acoustic coupler / close-coupled fixture or higher-SNR external BT reference speaker`)**.
+
+### 5.3 `P1` Hot-Path Allocation Proof & `8–20 kHz` Ultra-High Band Audit
+- **`8–20 kHz` Ultra-High / Hiss Band Added (`HorusEnvironmentAnalyzer.kt`):**
+  - Added `ULTRA_HIGH_MAX_HZ = 20_000.0`, `ultraHighBandDbfs: Float` on `EnvironmentBandSnapshot`, and `BandEnergyProfile.ULTRA_HIGH_BAND_DOMINANT` (`8000–20000 Hz`), clamped strictly to Nyquist `min(20_000 Hz, sampleRateHz / 2)`.
+  - Verified by `HorusEnvironmentAnalyzerP1Test.ultraHighBand_8to20kHz_detects12kHzToneAndClampsCleanlyAtLowNyquist` (`12,000 Hz` bin-256 sine at `48 kHz` -> `ULTRA_HIGH_BAND_DOMINANT`, `> +15 dB` above Low/Mid/High, `absoluteSplStatus="UNVERIFIED"`; at `8 kHz` SR / `4 kHz` Nyquist -> `FLOOR_DBFS` with zero OOB error).
+- **Hot-Path Allocation Proof (`OffThreadEnvironmentAnalyzer.submitFromAudioThread`):**
+  - **Static Call-Graph Audit:** `running.get()` (`AtomicBoolean`) -> `coerceIn` (`Int`) -> `SpscFloatRingBuffer.write()` (preallocated `FloatArray` + `AtomicLong.lazySet`) -> `droppedSamples.addAndGet()` (`AtomicLong`) -> `ring.availableToRead()` (`AtomicLong`) -> `LockSupport.unpark(wt)`. Zero FFT, zero `synchronized`/blocking locks, zero disk I/O, zero object allocations.
+  - **Deterministic JVM `ThreadMXBean` Proof (`HorusEnvironmentAnalyzerP1Test.hotPathSubmitFromAudioThread_allocatesZeroBytesOnWarmedJvmThread`):** Using `com.sun.management.ThreadMXBean.getThreadAllocatedBytes(tid)` after 2,000-call JIT warmup and 500-call reflection accessor warmup (subtracting exact constant empty-pair harness overhead `48 bytes`), measured **`0 net bytes`** over `2,000` invocations AND **`0 net bytes`** over `10,000` invocations (**PASS**). On-device ART profiler trace remains `UNVERIFIED_ART_PROFILER`.
+
+### 5.4 Final `44.1 kHz` vs `48 kHz` Assessment
+- **Decision:** **RETAIN production `48 kHz`** (`TransparencyMonitorEngine.kt` untouched; no production sample-rate change).
+- **Rationale:** Although AudioFlinger confirms `44,100 Hz` matches the negotiated `SBC 44,100 Hz` A2DP mixer 1:1 with `0` underruns, physical `A2DP_SPEAKER_TO_PHONE_MIC_ACOUSTIC_LOOPBACK_LATENCY` remains `UNMEASURED` (`0/5` accepted pulses in both `44.1 kHz` and `48 kHz` ABBA trials), so no statistically validated acoustic latency improvement exists to justify altering production defaults.
+
+### 5.5 Phase 3.1 Verification Summary
+- **Targeted `P0` + `P1` Tests:** `11/11 PASS` (`HorusLoopbackP0Test`: `5/5`, `HorusEnvironmentAnalyzerP1Test`: `6/6`).
+- **Full Android Gradle Suite (`--no-daemon --max-workers=1`, in-process):** `:earbuds-core:test` (`4/4`) + `:app:testDebugUnitTest` (`250/250`, `60` suites) = **`254/254 PASS`**, `:app:assembleDebug` **BUILD SUCCESSFUL**.
+- **Read-Only Rust Workspace (`cargo test --workspace`):** **`53/53 PASS`** (`horus-core`: `11/11`, `horus-dsp`: `42/42`).

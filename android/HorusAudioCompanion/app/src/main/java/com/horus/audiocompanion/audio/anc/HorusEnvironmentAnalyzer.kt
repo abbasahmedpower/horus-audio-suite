@@ -20,7 +20,8 @@ enum class BandEnergyProfile(val honestLabel: String) {
     QUIET_OR_IDLE("Quiet / Idle (Band-Energy Profile)"),
     LOW_BAND_DOMINANT("Low-Band Dominant 20–250 Hz (Rumble/Hum — Band-Energy Profile)"),
     MID_SPEECH_BAND_DOMINANT("Mid-Band Dominant 250–2000 Hz (Speech-Band Energy — NOT Speech Recognition)"),
-    HIGH_BAND_DOMINANT("High-Band Dominant 2000–8000 Hz (Hiss/High-Freq — Band-Energy Profile)"),
+    HIGH_BAND_DOMINANT("High-Band Dominant 2000–8000 Hz (Presence/Hiss — Band-Energy Profile)"),
+    ULTRA_HIGH_BAND_DOMINANT("Ultra-High-Band Dominant 8000–20000 Hz (Ultra-High Hiss/Air — Band-Energy Profile)"),
     BROADBAND_BALANCED("Broadband Balanced Spectrum (Band-Energy Profile)"),
 }
 
@@ -36,6 +37,7 @@ data class EnvironmentBandSnapshot(
     val lowBandDbfs: Float = EnvironmentBandAnalyzer.FLOOR_DBFS,
     val midBandDbfs: Float = EnvironmentBandAnalyzer.FLOOR_DBFS,
     val highBandDbfs: Float = EnvironmentBandAnalyzer.FLOOR_DBFS,
+    val ultraHighBandDbfs: Float = EnvironmentBandAnalyzer.FLOOR_DBFS,
     val totalDbfs: Float = EnvironmentBandAnalyzer.FLOOR_DBFS,
     val estimatedNoiseFloorDbfs: Float = EnvironmentBandAnalyzer.FLOOR_DBFS,
     val dominantBinHz: Float = 0.0f,
@@ -75,6 +77,7 @@ class EnvironmentBandAnalyzer(
         const val LOW_MAX_HZ = 250.0
         const val MID_MAX_HZ = 2_000.0
         const val HIGH_MAX_HZ = 8_000.0
+        const val ULTRA_HIGH_MAX_HZ = 20_000.0
         const val FLOOR_DBFS = -120.0f
         const val QUIET_THRESHOLD_DBFS = -65.0f
         const val DOMINANCE_MARGIN_DB = 6.0f
@@ -144,10 +147,12 @@ class EnvironmentBandAnalyzer(
         val half = n / 2
         val normDenom = n.toDouble() * windowEnergySum
         val highUpperHz = minOf(HIGH_MAX_HZ, nyquistHz)
+        val ultraHighUpperHz = minOf(ULTRA_HIGH_MAX_HZ, nyquistHz)
 
         var lowPower = 0.0
         var midPower = 0.0
         var highPower = 0.0
+        var ultraHighPower = 0.0
         var totalPower = 0.0
         var peakBin = 0
         var peakPower = 0.0
@@ -166,13 +171,15 @@ class EnvironmentBandAnalyzer(
             when {
                 freq >= LOW_MIN_HZ && freq < LOW_MAX_HZ -> lowPower += p
                 freq >= LOW_MAX_HZ && freq < MID_MAX_HZ -> midPower += p
-                freq >= MID_MAX_HZ && freq <= highUpperHz -> highPower += p
+                freq >= MID_MAX_HZ && freq < highUpperHz -> highPower += p
+                freq >= HIGH_MAX_HZ && freq <= ultraHighUpperHz -> ultraHighPower += p
             }
         }
 
         val lowDb = powerToDbfs(lowPower)
         val midDb = powerToDbfs(midPower)
         val highDb = powerToDbfs(highPower)
+        val ultraHighDb = powerToDbfs(ultraHighPower)
         val totalDb = powerToDbfs(totalPower)
 
         if (!noiseFloorInitialized) {
@@ -186,12 +193,22 @@ class EnvironmentBandAnalyzer(
 
         val profile = when {
             totalDb < QUIET_THRESHOLD_DBFS -> BandEnergyProfile.QUIET_OR_IDLE
-            lowDb >= midDb + DOMINANCE_MARGIN_DB && lowDb >= highDb + DOMINANCE_MARGIN_DB ->
+            lowDb >= midDb + DOMINANCE_MARGIN_DB &&
+                lowDb >= highDb + DOMINANCE_MARGIN_DB &&
+                lowDb >= ultraHighDb + DOMINANCE_MARGIN_DB ->
                 BandEnergyProfile.LOW_BAND_DOMINANT
-            midDb >= lowDb + DOMINANCE_MARGIN_DB && midDb >= highDb + DOMINANCE_MARGIN_DB ->
+            midDb >= lowDb + DOMINANCE_MARGIN_DB &&
+                midDb >= highDb + DOMINANCE_MARGIN_DB &&
+                midDb >= ultraHighDb + DOMINANCE_MARGIN_DB ->
                 BandEnergyProfile.MID_SPEECH_BAND_DOMINANT
-            highDb >= lowDb + DOMINANCE_MARGIN_DB && highDb >= midDb + DOMINANCE_MARGIN_DB ->
+            highDb >= lowDb + DOMINANCE_MARGIN_DB &&
+                highDb >= midDb + DOMINANCE_MARGIN_DB &&
+                highDb >= ultraHighDb + DOMINANCE_MARGIN_DB ->
                 BandEnergyProfile.HIGH_BAND_DOMINANT
+            ultraHighDb >= lowDb + DOMINANCE_MARGIN_DB &&
+                ultraHighDb >= midDb + DOMINANCE_MARGIN_DB &&
+                ultraHighDb >= highDb + DOMINANCE_MARGIN_DB ->
+                BandEnergyProfile.ULTRA_HIGH_BAND_DOMINANT
             else -> BandEnergyProfile.BROADBAND_BALANCED
         }
 
@@ -202,6 +219,7 @@ class EnvironmentBandAnalyzer(
             lowBandDbfs = lowDb,
             midBandDbfs = midDb,
             highBandDbfs = highDb,
+            ultraHighBandDbfs = ultraHighDb,
             totalDbfs = totalDb,
             estimatedNoiseFloorDbfs = noiseFloorDbfs,
             dominantBinHz = (peakBin.toDouble() * binHz).toFloat(),
