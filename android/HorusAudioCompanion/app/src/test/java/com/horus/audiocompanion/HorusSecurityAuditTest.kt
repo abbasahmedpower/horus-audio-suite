@@ -2,6 +2,7 @@ package com.horus.audiocompanion
 
 import com.horus.audiocompanion.engine.HorusLog
 import com.horus.audiocompanion.media.iptv.HorusXtreamConfig
+import com.horus.audiocompanion.media.iptv.IptvNetworkHelper
 import com.horus.audiocompanion.multipoint.HorusLanProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,6 +51,30 @@ class HorusSecurityAuditTest {
         val nsc = File(appMainDir(), "res/xml/network_security_config.xml").readText(Charsets.UTF_8)
         assertTrue(nsc.contains("""<base-config cleartextTrafficPermitted="false">"""))
         assertFalse(nsc.contains("""<base-config cleartextTrafficPermitted="true">"""))
+
+        val extractionRules = File(appMainDir(), "res/xml/data_extraction_rules.xml").readText(Charsets.UTF_8)
+        assertTrue(extractionRules.contains("""<exclude domain="sharedpref" path="." />"""))
+        assertTrue(extractionRules.contains("""<exclude domain="database" path="." />"""))
+        assertTrue(extractionRules.contains("""<exclude domain="file" path="datastore/" />"""))
+
+        val backupRules = File(appMainDir(), "res/xml/backup_rules.xml").readText(Charsets.UTF_8)
+        assertTrue(backupRules.contains("""<exclude domain="sharedpref" path="." />"""))
+        assertTrue(backupRules.contains("""<exclude domain="database" path="." />"""))
+        assertTrue(backupRules.contains("""<exclude domain="file" path="datastore/" />"""))
+
+        // S1: Safe redirect resolver must block protocol downgrades and unsafe schemes
+        assertEquals(
+            "https://iptv.local/new/list.m3u",
+            IptvNetworkHelper.resolveSafeRedirect("https://iptv.local/old.m3u", "/new/list.m3u"),
+        )
+        assertTrue(
+            "HTTPS -> HTTP downgrade redirect must be rejected",
+            IptvNetworkHelper.resolveSafeRedirect("https://iptv.local/old.m3u", "http://iptv.local/list.m3u") == null,
+        )
+        assertTrue(
+            "file:// redirect must be rejected",
+            IptvNetworkHelper.resolveSafeRedirect("https://iptv.local/old.m3u", "file:///etc/hosts") == null,
+        )
     }
 
     @Test

@@ -145,39 +145,68 @@ internal object IptvNetworkHelper {
     }.getOrDefault(true)
 
     private const val MAX_M3U_RESPONSE_BYTES = HorusIptvParser.MAX_PLAYLIST_BYTES
+    private const val MAX_REDIRECT_HOPS = 3
+
+    /**
+     * Validates an HTTP 3xx redirect target against [HorusIptvParser.isSafeStreamUrl] and
+     * strictly blocks HTTPS -> HTTP protocol downgrades (S1).
+     */
+    internal fun resolveSafeRedirect(currentUrl: String, locationHeader: String?): String? {
+        val loc = locationHeader?.trim().orEmpty()
+        if (loc.isEmpty()) return null
+        val resolved = runCatching { URL(URL(currentUrl), loc).toString() }.getOrNull() ?: return null
+        if (!HorusIptvParser.isSafeStreamUrl(resolved)) return null
+        if (currentUrl.startsWith("https://", ignoreCase = true) && resolved.startsWith("http://", ignoreCase = true)) {
+            return null
+        }
+        return resolved
+    }
 
     suspend fun fetchM3uText(url: String, userAgent: String): String = withContext(Dispatchers.IO) {
-        val trimmed = url.trim()
-        require(HorusIptvParser.isSafeStreamUrl(trimmed)) { "Unsafe M3U URL scheme or host rejected" }
-        val conn = (URL(trimmed).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 15_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", userAgent)
-        }
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                throw IllegalStateException("Playlist server returned HTTP $code")
+        var currentUrl = url.trim()
+        require(HorusIptvParser.isSafeStreamUrl(currentUrl)) { "Unsafe M3U URL scheme or host rejected" }
+        var hops = 0
+        while (true) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 15_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", userAgent)
             }
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-                val buf = CharArray(8192)
-                val out = StringBuilder()
-                var total = 0
-                while (true) {
-                    val n = reader.read(buf)
-                    if (n < 0) break
-                    total += n
-                    if (total > MAX_M3U_RESPONSE_BYTES) {
-                        throw IllegalStateException("Playlist exceeded 16 MB safety cap")
-                    }
-                    out.append(buf, 0, n)
+            try {
+                val code = conn.responseCode
+                if (code in setOf(301, 302, 303, 307, 308)) {
+                    if (hops >= MAX_REDIRECT_HOPS) throw IllegalStateException("Too many playlist redirects")
+                    val nextUrl = resolveSafeRedirect(currentUrl, conn.getHeaderField("Location"))
+                        ?: throw IllegalStateException("Unsafe or downgraded playlist redirect rejected")
+                    currentUrl = nextUrl
+                    hops++
+                    continue
                 }
-                out.toString()
+                if (code !in 200..299) {
+                    throw IllegalStateException("Playlist server returned HTTP $code")
+                }
+                return@withContext conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    val buf = CharArray(8192)
+                    val out = StringBuilder()
+                    var total = 0
+                    while (true) {
+                        val n = reader.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_M3U_RESPONSE_BYTES) {
+                            throw IllegalStateException("Playlist exceeded 16 MB safety cap")
+                        }
+                        out.append(buf, 0, n)
+                    }
+                    out.toString()
+                }
+            } finally {
+                conn.disconnect()
             }
-        } finally {
-            conn.disconnect()
         }
+        @Suppress("UNREACHABLE_CODE")
+        ""
     }
 
     suspend fun syncXtreamCatalog(

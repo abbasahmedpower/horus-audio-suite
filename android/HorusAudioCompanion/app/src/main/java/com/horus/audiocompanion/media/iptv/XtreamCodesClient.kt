@@ -218,36 +218,50 @@ class XtreamCodesClient(
         }
 
         private suspend fun defaultHttpGet(url: String, userAgent: String): String = withContext(Dispatchers.IO) {
-            require(HorusIptvParser.isSafeStreamUrl(url)) { "Unsafe URL scheme rejected" }
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 15_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", userAgent)
-            }
-            try {
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    throw IllegalStateException("Xtream API returned HTTP $code")
+            var currentUrl = url.trim()
+            require(HorusIptvParser.isSafeStreamUrl(currentUrl)) { "Unsafe URL scheme rejected" }
+            var hops = 0
+            while (true) {
+                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10_000
+                    readTimeout = 15_000
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", userAgent)
                 }
-                conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
-                    val chars = CharArray(8192)
-                    val out = StringBuilder()
-                    var total = 0
-                    while (true) {
-                        val n = reader.read(chars)
-                        if (n < 0) break
-                        total += n
-                        if (total > MAX_API_RESPONSE_BYTES) {
-                            throw IllegalStateException("Xtream API response exceeded 16 MB safety cap")
-                        }
-                        out.append(chars, 0, n)
+                try {
+                    val code = conn.responseCode
+                    if (code in setOf(301, 302, 303, 307, 308)) {
+                        if (hops >= 3) throw IllegalStateException("Too many Xtream API redirects")
+                        val nextUrl = IptvNetworkHelper.resolveSafeRedirect(currentUrl, conn.getHeaderField("Location"))
+                            ?: throw IllegalStateException("Unsafe or downgraded Xtream API redirect rejected")
+                        currentUrl = nextUrl
+                        hops++
+                        continue
                     }
-                    out.toString()
+                    if (code !in 200..299) {
+                        throw IllegalStateException("Xtream API returned HTTP $code")
+                    }
+                    return@withContext conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
+                        val chars = CharArray(8192)
+                        val out = StringBuilder()
+                        var total = 0
+                        while (true) {
+                            val n = reader.read(chars)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_API_RESPONSE_BYTES) {
+                                throw IllegalStateException("Xtream API response exceeded 16 MB safety cap")
+                            }
+                            out.append(chars, 0, n)
+                        }
+                        out.toString()
+                    }
+                } finally {
+                    conn.disconnect()
                 }
-            } finally {
-                conn.disconnect()
             }
+            @Suppress("UNREACHABLE_CODE")
+            ""
         }
     }
 
