@@ -6,6 +6,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.horus.audiocompanion.DEBUG_RUN_LIVE_VERIFICATION" />
+                <action android:name="com.horus.audiocompanion.DEBUG_RUN_PHASE3_ABBA" />
             </intent-filter>
         </receiver>
     </application>

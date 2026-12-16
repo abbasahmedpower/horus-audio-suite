@@ -9,6 +9,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.Build
@@ -605,17 +606,36 @@ class HorusLatencyLabMeasurer(private val context: Context) {
         }
     }
 
+    fun detectActiveRouteDevice(): AudioDeviceInfo? {
+        val outputs = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrDefault(emptyArray())
+        val le = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLE_HEADSET } else null
+        val a2dp = outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+        val sco = outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+        val usb = outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_USB_HEADSET }
+        val wired = outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES }
+        return le ?: a2dp ?: usb ?: wired ?: sco
+    }
+
+    private fun routeKindFromDeviceType(deviceType: Int?): AudioRouteKind = when (deviceType) {
+        AudioDeviceInfo.TYPE_BLE_HEADSET -> AudioRouteKind.BLUETOOTH_LE_AUDIO
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> AudioRouteKind.BLUETOOTH_A2DP
+        AudioDeviceInfo.TYPE_USB_HEADSET -> AudioRouteKind.USB_C_HEADSET
+        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> AudioRouteKind.WIRED_35MM
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> AudioRouteKind.BLUETOOTH_HFP_SCO
+        else -> AudioRouteKind.BUILT_IN_SPEAKER
+    }
+
     @SuppressLint("MissingPermission")
     fun measureActiveRouteLoopback(
         sampleRateHz: Int = 48_000,
         pulsePeakLinear: Float = CrossCorrelationDelayEstimator.CONSERVATIVE_PROBE_PEAK_LINEAR,
         requestLowLatencyOnBluetooth: Boolean = false,
     ): LatencyLabRecord {
-        val (routeKind, routeName) = detectActiveRouteKind()
-        val identity = LoopbackMeasurementIdentity.forRoute(routeKind)
+        val (detectedRouteKind, detectedRouteName) = detectActiveRouteKind()
+        val preferredOutputDevice = detectActiveRouteDevice()
         val nowMs = System.currentTimeMillis()
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "RECORD_AUDIO permission required for Latency Lab loopback.")
+            return unmeasuredRecord(detectedRouteKind, detectedRouteName, sampleRateHz, nowMs, "RECORD_AUDIO permission required for Latency Lab loopback.")
         }
 
         // Conservative off-ear amplitude (-18 dBFS default, hard-capped <= 0.25f) and 5 spaced chirp trials
@@ -623,13 +643,13 @@ class HorusLatencyLabMeasurer(private val context: Context) {
         val safePeak = pulsePeakLinear.coerceIn(0.02f, 0.25f)
         val pulse = CrossCorrelationDelayEstimator.generateProbePulse(sampleRateHz, 1024, peakLinear = safePeak)
         val pulseOffsets = intArrayOf(
-            (sampleRateHz * 0.15).toInt(),
-            (sampleRateHz * 0.70).toInt(),
-            (sampleRateHz * 1.25).toInt(),
-            (sampleRateHz * 1.80).toInt(),
-            (sampleRateHz * 2.35).toInt(),
+            (sampleRateHz * 0.20).toInt(),
+            (sampleRateHz * 0.75).toInt(),
+            (sampleRateHz * 1.30).toInt(),
+            (sampleRateHz * 1.85).toInt(),
+            (sampleRateHz * 2.40).toInt(),
         )
-        val totalSamples = (sampleRateHz * 2.95).toInt()
+        val totalSamples = (sampleRateHz * 3.05).toInt()
         val txBuf = FloatArray(totalSamples)
         for (off in pulseOffsets) {
             pulse.copyInto(txBuf, destinationOffset = off)
@@ -639,26 +659,36 @@ class HorusLatencyLabMeasurer(private val context: Context) {
         val minIn = AudioRecord.getMinBufferSize(sampleRateHz, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         val minOut = AudioTrack.getMinBufferSize(sampleRateHz, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         if (minIn <= 0 || minOut <= 0) {
-            return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Audio hardware rejected float ${sampleRateHz}Hz buffer query.")
+            return unmeasuredRecord(detectedRouteKind, detectedRouteName, sampleRateHz, nowMs, "Audio hardware rejected float ${sampleRateHz}Hz buffer query.")
         }
 
-        val isBtRoute = routeKind == AudioRouteKind.BLUETOOTH_A2DP ||
-            routeKind == AudioRouteKind.BLUETOOTH_LE_AUDIO ||
-            routeKind == AudioRouteKind.BLUETOOTH_HFP_SCO
+        val isBtRoute = detectedRouteKind == AudioRouteKind.BLUETOOTH_A2DP ||
+            detectedRouteKind == AudioRouteKind.BLUETOOTH_LE_AUDIO ||
+            detectedRouteKind == AudioRouteKind.BLUETOOTH_HFP_SCO
         val requestLowLat = if (isBtRoute) requestLowLatencyOnBluetooth else true
 
         var rec: AudioRecord? = null
         var trk: AudioTrack? = null
         try {
             val localRec = buildBestLoopbackRecorder(sampleRateHz, minIn * 2)
-                ?: return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Failed to initialize loopback AudioRecord.")
+                ?: return unmeasuredRecord(detectedRouteKind, detectedRouteName, sampleRateHz, nowMs, "Failed to initialize loopback AudioRecord.")
             rec = localRec
 
+            // Pin built-in phone mic explicitly so Bluetooth stays on A2DP (never hijacks into HFP/SCO).
+            val builtInMic = runCatching {
+                audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                    .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+            }.getOrNull()
+            if (builtInMic != null) {
+                runCatching { rec.setPreferredDevice(builtInMic) }
+            }
+
+            // Use CONTENT_TYPE_MUSIC (not SONIFICATION) + setPreferredDevice so Android routes cleanly to A2DP headset.
             val trkBuilder = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build(),
                 )
                 .setAudioFormat(
@@ -668,15 +698,18 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build(),
                 )
-                .setBufferSizeInBytes(minOut * 2)
+                .setBufferSizeInBytes(maxOf(minOut * 2, 4096 * 4))
                 .setTransferMode(AudioTrack.MODE_STREAM)
             if (requestLowLat && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 trkBuilder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             }
             trk = trkBuilder.build()
+            if (preferredOutputDevice != null) {
+                runCatching { trk.setPreferredDevice(preferredOutputDevice) }
+            }
 
             if (rec.state != AudioRecord.STATE_INITIALIZED || trk.state != AudioTrack.STATE_INITIALIZED) {
-                return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Failed to initialize loopback AudioRecord/AudioTrack.")
+                return unmeasuredRecord(detectedRouteKind, detectedRouteName, sampleRateHz, nowMs, "Failed to initialize loopback AudioRecord/AudioTrack.")
             }
 
             // P0: Verify actual granted hardware parameters after opening (never assume request succeeded)
@@ -699,34 +732,59 @@ class HorusLatencyLabMeasurer(private val context: Context) {
             val inBufMs = inBufFrames * 1000.0f / grantedSr.toFloat()
             val outBufMs = outBufFrames * 1000.0f / grantedSr.toFloat()
 
-            val hadA2dp = routeKind == AudioRouteKind.BLUETOOTH_A2DP
+            val hadA2dp = detectedRouteKind == AudioRouteKind.BLUETOOTH_A2DP
             val xrunsBefore = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 runCatching { trk.underrunCount }.getOrDefault(0)
             } else {
                 0
             }
-            rec.startRecording()
-            trk.play()
 
-            // Monotonic clock reference around synchronized TX submit & RX capture (volatile RAM only; zero disk write)
-            val tMonoStartNs = System.nanoTime()
-            val txThread = Thread {
+            // Start both streams together and record monotonic thread-alignment timestamps + AudioTimestamp where supported
+            val startLatch = java.util.concurrent.CountDownLatch(1)
+            val txStartNs = java.util.concurrent.atomic.AtomicLong(0L)
+            val rxStartNs = java.util.concurrent.atomic.AtomicLong(0L)
+            val txTs = AudioTimestamp()
+            val rxTs = AudioTimestamp()
+            val hasTxTs = java.util.concurrent.atomic.AtomicBoolean(false)
+            val hasRxTs = java.util.concurrent.atomic.AtomicBoolean(false)
+
+            val txThread = Thread({
+                startLatch.await()
+                txStartNs.set(System.nanoTime())
                 var off = 0
                 while (off < txBuf.size) {
                     val w = trk.write(txBuf, off, minOf(512, txBuf.size - off), AudioTrack.WRITE_BLOCKING)
                     if (w <= 0) break
                     off += w
+                    if (!hasTxTs.get() && off > grantedSr / 2) {
+                        if (runCatching { trk.getTimestamp(txTs) }.getOrDefault(false)) {
+                            hasTxTs.set(true)
+                        }
+                    }
                 }
-            }
+            }, "HorusLoopbackTx")
             txThread.start()
+
+            rec.startRecording()
+            trk.play()
+            val tMonoStartNs = System.nanoTime()
+            startLatch.countDown()
 
             var rxOff = 0
             while (rxOff < rxBuf.size) {
                 val r = rec.read(rxBuf, rxOff, minOf(512, rxBuf.size - rxOff), AudioRecord.READ_BLOCKING)
                 if (r <= 0) break
+                if (rxOff == 0) {
+                    rxStartNs.set(System.nanoTime())
+                }
                 rxOff += r
+                if (!hasRxTs.get() && rxOff > grantedSr / 2 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    if (runCatching { rec.getTimestamp(rxTs, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS }.getOrDefault(false)) {
+                        hasRxTs.set(true)
+                    }
+                }
             }
-            txThread.join(3500L)
+            txThread.join(4000L)
             val dspEstimateMs = ((System.nanoTime() - tMonoStartNs) / 1_000_000.0f) / (totalSamples / 512.0f)
 
             val xrunsAfter = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -735,18 +793,37 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                 xrunsBefore
             }
             val xrunDelta = (xrunsAfter - xrunsBefore).coerceAtLeast(0)
+
+            // Verify ACTUAL routed output device from AudioTrack (never assume detected route was honored!)
             val routedDev = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 runCatching { trk.routedDevice }.getOrNull()
             } else {
                 null
             }
+            val actualRouteKind = if (routedDev != null) routeKindFromDeviceType(routedDev.type) else detectedRouteKind
+            val identity = LoopbackMeasurementIdentity.forRoute(actualRouteKind)
             val routedName = routedDev?.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            val actualRouteName = routedName?.let { "$it (${actualRouteKind.displayName})" } ?: detectedRouteName
+
+            // Compute monotonic TX-to-RX frame-0 alignment offset (samples) to remove thread-startup skew
+            val nsPerSample = 1_000_000_000.0 / grantedSr.toDouble()
+            val txTsOk = hasTxTs.get() && txTs.nanoTime > 0L
+            val rxTsOk = hasRxTs.get() && rxTs.nanoTime > 0L
+            val alignOffsetSamples = if (txTsOk && rxTsOk) {
+                val t0TxNs = txTs.nanoTime.toDouble() - txTs.framePosition.toDouble() * nsPerSample
+                val t0RxNs = rxTs.nanoTime.toDouble() - rxTs.framePosition.toDouble() * nsPerSample
+                ((t0RxNs - t0TxNs) / nsPerSample)
+            } else if (txStartNs.get() > 0L && rxStartNs.get() > 0L) {
+                ((rxStartNs.get() - txStartNs.get()).toDouble() / nsPerSample)
+            } else {
+                0.0
+            }
 
             val outputsAfter = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrDefault(emptyArray())
             val hfpDrop = hadA2dp && outputsAfter.none { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
 
             val maxLagPerPulse = (grantedSr * 0.45).toInt()
-            val estimates = pulseOffsets.map { off ->
+            val rawEstimates = pulseOffsets.map { off ->
                 CrossCorrelationDelayEstimator.estimateLag(
                     referencePulse = pulse,
                     recorded = rxBuf,
@@ -756,19 +833,36 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                     maxLagSamples = maxLagPerPulse,
                 )
             }
+            // Adjust raw buffer-index lags by monotonic AudioTimestamp TX/RX frame-0 alignment if physically positive
+            val estimates = rawEstimates.map { e ->
+                if (!e.valid || e.fractionalLagSamples == null) {
+                    e
+                } else {
+                    val alignedLag = e.fractionalLagSamples + alignOffsetSamples
+                    if (alignedLag > 0.0 && alignedLag < grantedSr * 0.8) {
+                        e.copy(
+                            lagSamples = alignedLag.toInt(),
+                            fractionalLagSamples = alignedLag,
+                            roundTripMs = (alignedLag * 1000.0 / grantedSr.toDouble()).toFloat(),
+                        )
+                    } else {
+                        e
+                    }
+                }
+            }
             val agg = CrossCorrelationDelayEstimator.aggregateMultiPulseTrials(estimates, pulseOffsets)
             if (agg.validTrials == 0 || agg.medianRoundTripMs == null) {
                 val reasons = estimates.map { it.rejectionReason.name }.distinct().joinToString(",")
                 return unmeasuredRecord(
-                    routeKind, routeName, grantedSr, nowMs,
-                    "UNMEASURED [$identity]: 0/${pulseOffsets.size} valid pulses (corr=${"%.2f".format(agg.medianCorrelationPeak)}, reasons=$reasons; SPL=UNVERIFIED).",
+                    actualRouteKind, actualRouteName, grantedSr, nowMs,
+                    "UNMEASURED [$identity]: 0/${pulseOffsets.size} valid pulses (corr=${"%.2f".format(agg.medianCorrelationPeak)}, reasons=$reasons, routed=${routedName ?: actualRouteName}; SPL=UNVERIFIED).",
                     corrPeak = agg.medianCorrelationPeak,
                     hfpDrop = hfpDrop,
                 )
             }
 
-            val isBtA2dp = routeKind == AudioRouteKind.BLUETOOTH_A2DP
-            val isWiredOrUsb = routeKind == AudioRouteKind.WIRED_35MM || routeKind == AudioRouteKind.USB_C_HEADSET
+            val isBtA2dp = actualRouteKind == AudioRouteKind.BLUETOOTH_A2DP
+            val isWiredOrUsb = actualRouteKind == AudioRouteKind.WIRED_35MM || actualRouteKind == AudioRouteKind.USB_C_HEADSET
             val breakdown = AudioRouteLatencyBreakdown(
                 builtInMicCaptureMs = inBufMs,
                 dspProcessingMs = dspEstimateMs,
@@ -781,15 +875,16 @@ class HorusLatencyLabMeasurer(private val context: Context) {
             val verdict = DualMicrophoneAcquisitionEvaluator.classifyVerdict(breakdown, isBtA2dp, isWiredOrUsb, hfpDrop)
             val p95Text = agg.p95RoundTripMs?.let { "${"%.2f".format(Locale.US, it)} ms (${agg.p95Status.name})" } ?: agg.p95Status.name
             val driftText = agg.estimatedClockDriftPpm?.let { "${"%.1f".format(Locale.US, it)} ppm" } ?: "UNVERIFIED"
-            val summary = "$identity: median=${"%.2f".format(Locale.US, agg.medianRoundTripMs)} ms (${agg.medianRoundTripUs} us, MAD=${"%.2f".format(Locale.US, agg.madMs ?: 0f)} ms, IQR=${"%.2f".format(Locale.US, agg.iqrMs ?: 0f)} ms, P95=$p95Text, drift=$driftText, trials=${agg.validTrials}/${pulseOffsets.size}, xruns=$xrunDelta, reqSr=$sampleRateHz, grantedSr=$grantedSr, lowLat=$grantedLowLatency, routed=${routedName ?: routeName}, corr=${"%.2f".format(Locale.US, agg.medianCorrelationPeak)}, SPL=UNVERIFIED) -> ${verdict.name}"
-            HorusLog.log("HorusLatencyLab", "$routeName: $summary")
+            val tsMode = if (txTsOk && rxTsOk) "AUDIO_TIMESTAMP" else "MONOTONIC_WALL"
+            val summary = "$identity: median=${"%.2f".format(Locale.US, agg.medianRoundTripMs)} ms (${agg.medianRoundTripUs} us, MAD=${"%.2f".format(Locale.US, agg.madMs ?: 0f)} ms, IQR=${"%.2f".format(Locale.US, agg.iqrMs ?: 0f)} ms, P95=$p95Text, drift=$driftText, ts=$tsMode, trials=${agg.validTrials}/${pulseOffsets.size}, xruns=$xrunDelta, reqSr=$sampleRateHz, grantedSr=$grantedSr, lowLat=$grantedLowLatency, routed=${routedName ?: actualRouteName}, corr=${"%.2f".format(Locale.US, agg.medianCorrelationPeak)}, SPL=UNVERIFIED) -> ${verdict.name}"
+            HorusLog.log("HorusLatencyLab", "$actualRouteName: $summary")
 
             return LatencyLabRecord(
                 deviceManufacturer = Build.MANUFACTURER ?: "Unknown",
                 deviceModel = Build.MODEL ?: "Unknown",
                 androidSdk = Build.VERSION.SDK_INT,
-                routeKind = routeKind,
-                routeDisplayName = routedName?.let { "$it (${routeKind.displayName})" } ?: routeName,
+                routeKind = actualRouteKind,
+                routeDisplayName = actualRouteName,
                 measuredRoundTripMs = agg.medianRoundTripMs,
                 measuredInputBufferMs = inBufMs,
                 measuredOutputBufferMs = outBufMs,
@@ -816,7 +911,7 @@ class HorusLatencyLabMeasurer(private val context: Context) {
                 absoluteSplStatus = "UNVERIFIED",
             )
         } catch (t: Throwable) {
-            return unmeasuredRecord(routeKind, routeName, sampleRateHz, nowMs, "Loopback measurement error: ${HorusLog.redactSecrets(t.message ?: t.javaClass.simpleName)}")
+            return unmeasuredRecord(detectedRouteKind, detectedRouteName, sampleRateHz, nowMs, "Loopback measurement error: ${HorusLog.redactSecrets(t.message ?: t.javaClass.simpleName)}")
         } finally {
             // Scrub volatile RAM mic capture buffer immediately (never persisted to disk)
             rxBuf.fill(0.0f)

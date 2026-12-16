@@ -21,6 +21,7 @@ import com.horus.audiocompanion.BuildConfig
 import com.horus.audiocompanion.audio.anc.DualMicrophoneAcquisition
 import com.horus.audiocompanion.audio.anc.HorusLatencyLabMeasurer
 import com.horus.audiocompanion.audio.anc.LatencyLabStoreCodec
+import com.horus.audiocompanion.audio.anc.OffThreadEnvironmentAnalyzer
 import com.horus.audiocompanion.audio.boost.HorusBoostProbeSuite
 import com.horus.audiocompanion.audio.boost.HorusDeviceTruthProbeRunner
 import com.horus.audiocompanion.data.HorusTextNormalizer
@@ -43,6 +44,20 @@ import kotlin.math.sqrt
 class HorusDebugVerificationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!BuildConfig.DEBUG) return
+        if (intent.action == ACTION_RUN_PHASE3_ABBA) {
+            val pending = goAsync()
+            Thread({
+                try {
+                    runPhase3AbbaAndP1(context.applicationContext)
+                } catch (t: Throwable) {
+                    Log.e(TAG, "PHASE3_ABBA_FATAL ${t.javaClass.simpleName}: ${t.message}", t)
+                } finally {
+                    Log.i(TAG, "PHASE3_ABBA_DONE")
+                    pending.finish()
+                }
+            }, "HorusPhase3AbbaWorker").start()
+            return
+        }
         if (intent.action != ACTION_RUN) return
         val holdSec = intent.getIntExtra("hold_session0_sec", 4).coerceIn(0, 10)
         val pending = goAsync()
@@ -382,8 +397,126 @@ class HorusDebugVerificationReceiver : BroadcastReceiver() {
         return rows
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun runPhase3AbbaAndP1(ctx: Context) {
+        val measurer = HorusLatencyLabMeasurer(ctx)
+        val (routeKind, routeLabel) = measurer.detectActiveRouteKind()
+        Log.i(TAG, "PHASE3_START device=${Build.MANUFACTURER}|${Build.MODEL}|SDK${Build.VERSION.SDK_INT} route=${routeKind.name}|$routeLabel")
+
+        // Controlled ABBA ordering: A=44100 Hz, B=48000 Hz, B=48000 Hz, A=44100 Hz
+        val schedule = listOf(
+            "A1_44100" to 44_100,
+            "B1_48000" to 48_000,
+            "B2_48000" to 48_000,
+            "A2_44100" to 44_100,
+        )
+        for ((label, reqSr) in schedule) {
+            val cpuBeforeNs = android.os.Debug.threadCpuTimeNanos()
+            val wallBeforeNs = System.nanoTime()
+            val rec = measurer.measureActiveRouteLoopback(sampleRateHz = reqSr)
+            val wallMs = (System.nanoTime() - wallBeforeNs) / 1_000_000.0
+            val cpuMs = (android.os.Debug.threadCpuTimeNanos() - cpuBeforeNs) / 1_000_000.0
+            Log.i(
+                TAG,
+                String.format(
+                    Locale.US,
+                    "PHASE3_ABBA trial=%s reqSr=%d grantedSr=%d lowLat=%s identity=%s medianMs=%s madMs=%s iqrMs=%s p95Ms=%s p95Status=%s driftPpm=%s corr=%.3f trials=%d xruns=%d inBufMs=%s outBufMs=%s wallMs=%.1f cpuMs=%.1f routed=%s verdict=%s summary=%s",
+                    label,
+                    reqSr,
+                    rec.grantedSampleRateHz,
+                    rec.grantedLowLatency,
+                    rec.measurementIdentity,
+                    rec.measuredRoundTripMs?.let { String.format(Locale.US, "%.2f", it) } ?: "null",
+                    rec.madMs?.let { String.format(Locale.US, "%.2f", it) } ?: "null",
+                    rec.iqrMs?.let { String.format(Locale.US, "%.2f", it) } ?: "null",
+                    rec.p95RoundTripMs?.let { String.format(Locale.US, "%.2f", it) } ?: "null",
+                    rec.p95Status.name,
+                    rec.estimatedClockDriftPpm?.let { String.format(Locale.US, "%.1f", it) } ?: "null",
+                    rec.correlationPeak,
+                    rec.trialCount,
+                    rec.xrunCount,
+                    rec.measuredInputBufferMs?.let { String.format(Locale.US, "%.2f", it) } ?: "null",
+                    rec.measuredOutputBufferMs?.let { String.format(Locale.US, "%.2f", it) } ?: "null",
+                    wallMs,
+                    cpuMs,
+                    rec.actualRoutedDeviceName ?: routeLabel,
+                    rec.verdict.name,
+                    rec.honestySummary,
+                ),
+            )
+            Thread.sleep(600L)
+        }
+
+        // Live P1 Off-Thread Environment Analyzer smoke capture (2.0 s volatile RAM only; zero disk write)
+        val p1Sr = 48_000
+        val minIn = android.media.AudioRecord.getMinBufferSize(
+            p1Sr,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_FLOAT,
+        )
+        if (minIn > 0) {
+            val analyzer = OffThreadEnvironmentAnalyzer(sampleRateHz = p1Sr)
+            var rec: android.media.AudioRecord? = null
+            val chunk = FloatArray(512)
+            try {
+                rec = android.media.AudioRecord.Builder()
+                    .setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                            .setSampleRate(p1Sr)
+                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                            .build(),
+                    )
+                    .setBufferSizeInBytes(max(minIn, 2048 * 4))
+                    .build()
+                if (rec.state == android.media.AudioRecord.STATE_INITIALIZED) {
+                    analyzer.start()
+                    rec.startRecording()
+                    val tEnd = System.nanoTime() + 2_000_000_000L
+                    while (System.nanoTime() < tEnd) {
+                        val n = rec.read(chunk, 0, chunk.size, android.media.AudioRecord.READ_BLOCKING)
+                        if (n <= 0) break
+                        analyzer.submitFromAudioThread(chunk, n)
+                    }
+                    Thread.sleep(150L)
+                    val snap = analyzer.snapshot.value
+                    val inDev = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        runCatching { rec.routedDevice?.let { "${it.productName}(type=${it.type})" } }.getOrNull() ?: "unknown"
+                    } else {
+                        "unknown"
+                    }
+                    Log.i(
+                        TAG,
+                        String.format(
+                            Locale.US,
+                            "PHASE3_P1 sr=%d inDev=%s frames=%d dropped=%d lowDb=%.2f midDb=%.2f highDb=%.2f totalDb=%.2f floorDb=%.2f domHz=%.1f profile=%s spl=%s",
+                            snap.sampleRateHz,
+                            inDev,
+                            snap.framesProcessed,
+                            snap.droppedSamplesFromAudioThread,
+                            snap.lowBandDbfs,
+                            snap.midBandDbfs,
+                            snap.highBandDbfs,
+                            snap.totalDbfs,
+                            snap.estimatedNoiseFloorDbfs,
+                            snap.dominantBinHz,
+                            snap.profile.name,
+                            snap.absoluteSplStatus,
+                        ),
+                    )
+                }
+            } finally {
+                chunk.fill(0.0f)
+                analyzer.stopAndRelease()
+                runCatching { rec?.stop(); rec?.release() }
+            }
+        }
+    }
+
     companion object {
         const val ACTION_RUN = "com.horus.audiocompanion.DEBUG_RUN_LIVE_VERIFICATION"
+        const val ACTION_RUN_PHASE3_ABBA = "com.horus.audiocompanion.DEBUG_RUN_PHASE3_ABBA"
         private const val TAG = "HORUS_LIVE_VERIFY"
     }
 }
