@@ -56,10 +56,14 @@ fun MultipointScreen(
                     Text("↔", fontWeight = FontWeight.Bold)
                     AssistChip(
                         onClick = { onRefreshLink(hasConnectPermission) },
-                        label = { Text("PC (${state.nativeMultipointStatus.name})") },
+                        label = { Text("FW Multipoint (${state.nativeMultipointStatus.name})") },
                     )
                 }
                 Text("Profile: ${state.selectedProfile.name} | Mode: ${state.mode.name}", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Native FW Multipoint: ${state.nativeMultipointStatus.name} | Software LAN Routing: ${if (state.lanListening) "ACTIVE (${state.discoveredPeers.size} peers)" else "OFF"}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 Text("Active Profiles: ${state.activeProfiles.joinToString("+").ifEmpty { "None" }} | Route: ${state.currentAudioRoute}", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { onRefreshLink(hasConnectPermission) }) { Text(stringResource(R.string.mp_refresh)) }

@@ -2,7 +2,15 @@ package com.horus.audiocompanion.audio.dsp
 
 import android.content.Context
 import com.horus.audiocompanion.media.iptv.HorusMiniJson
+import java.io.InputStream
 import kotlin.math.abs
+
+data class AutoEqCatalogMetadata(
+    val schemaVersion: Int,
+    val source: String,
+    val license: String,
+    val provenance: String,
+)
 
 data class AutoEqProfile(
     val id: String,
@@ -35,23 +43,42 @@ data class AutoEqProfile(
 }
 
 object AutoEqCatalogResolver {
+    fun parseCatalogMetadata(json: String): AutoEqCatalogMetadata? {
+        val root = runCatching { HorusMiniJson.parse(json) as? Map<*, *> }.getOrNull() ?: return null
+        val version = (root["schema_version"] as? Number)?.toInt() ?: return null
+        if (version <= 0) return null
+        val source = root["source"]?.toString()?.trim().orEmpty()
+        val license = root["license"]?.toString()?.trim().orEmpty()
+        val provenance = root["provenance"]?.toString()?.trim().orEmpty()
+        if (source.isEmpty() || license.isEmpty() || provenance.isEmpty()) return null
+        return AutoEqCatalogMetadata(
+            schemaVersion = version,
+            source = source,
+            license = license,
+            provenance = provenance,
+        )
+    }
+
     fun parseCatalogJson(json: String): List<AutoEqProfile> {
         val root = runCatching { HorusMiniJson.parse(json) as? Map<*, *> }.getOrNull() ?: return emptyList()
         val arr = root["profiles"] as? List<*> ?: return emptyList()
         return arr.mapNotNull { item ->
             val obj = item as? Map<*, *> ?: return@mapNotNull null
-            val id = obj["id"]?.toString()?.ifBlank { null } ?: return@mapNotNull null
-            val name = obj["display_name"]?.toString()?.ifBlank { null } ?: id
+            val id = obj["id"]?.toString()?.trim()?.ifBlank { null } ?: return@mapNotNull null
+            val name = obj["display_name"]?.toString()?.trim()?.ifBlank { null } ?: id
             val names = (obj["match_names"] as? List<*>)
                 ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+                ?.takeIf { it.isNotEmpty() }
                 ?: listOf(name)
-            val preamp = ((obj["preamp_db"] as? Number)?.toFloat() ?: 0.0f).coerceIn(-12.0f, 0.0f)
+            val preamp = ((obj["preamp_db"] as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: 0.0f)
+                .coerceIn(-12.0f, 0.0f)
             val rawBands = (obj["bands_10_db"] as? List<*>) ?: return@mapNotNull null
             if (rawBands.size < 10) return@mapNotNull null
             val bands = FloatArray(10) { idx ->
-                ((rawBands[idx] as? Number)?.toFloat() ?: 0.0f).coerceIn(-12.0f, 12.0f)
+                ((rawBands[idx] as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: 0.0f)
+                    .coerceIn(-12.0f, 12.0f)
             }
-            val source = obj["source"]?.toString()?.ifBlank { "AutoEQ Catalog" } ?: "AutoEQ Catalog"
+            val source = obj["source"]?.toString()?.trim()?.ifBlank { "AutoEQ Catalog" } ?: "AutoEQ Catalog"
             AutoEqProfile(
                 id = id,
                 displayName = name,
@@ -63,12 +90,24 @@ object AutoEqCatalogResolver {
         }
     }
 
-    fun loadFromAssets(context: Context): List<AutoEqProfile> {
+    fun loadFromStream(stream: InputStream): List<AutoEqProfile> {
         val raw = runCatching {
-            context.assets.open("autoeq_profiles.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrNull() ?: return emptyList()
         return parseCatalogJson(raw)
     }
+
+    fun loadMetadataFromAssets(context: Context): AutoEqCatalogMetadata? {
+        val raw = runCatching {
+            context.assets.open("autoeq_profiles.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrNull() ?: return null
+        return parseCatalogMetadata(raw)
+    }
+
+    fun loadFromAssets(context: Context): List<AutoEqProfile> =
+        runCatching {
+            context.assets.open("autoeq_profiles.json").use { loadFromStream(it) }
+        }.getOrElse { emptyList() }
 
     fun findMatch(
         deviceName: String?,
@@ -107,7 +146,8 @@ object AutoEqCatalogResolver {
             bands[bestIdx] = (bands[bestIdx] + gain).coerceIn(-12.0f, 12.0f)
         }
         val maxPos = bands.maxOrNull()?.coerceAtLeast(0.0f) ?: 0.0f
-        val safePreamp = (explicitPreampDb ?: -maxPos).coerceIn(-12.0f, 0.0f)
+        val finiteExplicit = explicitPreampDb?.takeIf { it.isFinite() }
+        val safePreamp = (finiteExplicit ?: -maxPos).coerceIn(-12.0f, 0.0f)
         return safePreamp to bands
     }
 }

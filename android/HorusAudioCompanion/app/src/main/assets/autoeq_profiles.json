@@ -1,5 +1,7 @@
 {
   "schema_version": 1,
   "source": "HORUS Bundled AutoEQ Catalog (verified entries only; user ParametricEQ.txt imports supported)",
+  "license": "CC0-1.0 / MIT-compatible clean-room HORUS catalog schema (0 third-party copyrighted curves bundled)",
+  "provenance": "Authored clean-room for HORUS Audio Suite; user-supplied EqualizerAPO ParametricEQ.txt files are parsed locally on-device without redistribution",
   "profiles": []
 }

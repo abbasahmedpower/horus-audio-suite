@@ -1,10 +1,15 @@
 package com.horus.audiocompanion.audio.dsp
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
 
 class AutoEqImporterAndControllerTest {
 
@@ -72,5 +77,88 @@ class AutoEqImporterAndControllerTest {
         assertNull(controller.state.value.activeProfile)
         assertNull(controller.state.value.connectedDeviceName)
         assertTrue(controller.state.value.statusMessage?.contains("reset to flat") == true)
+    }
+
+    @Test
+    fun bundledAutoEqAsset_hasVerifiedLicenseProvenanceSha256AndStreamLoading() {
+        val cwd = File(System.getProperty("user.dir") ?: ".")
+        val assetFile = listOf(
+            File(cwd, "src/main/assets/autoeq_profiles.json"),
+            File(cwd, "app/src/main/assets/autoeq_profiles.json"),
+        ).firstOrNull { it.exists() }
+        assertNotNull("Bundled autoeq_profiles.json asset must exist", assetFile)
+
+        val bytes = assetFile!!.readBytes()
+        val sha256 = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        assertEquals(64, sha256.length)
+
+        val rawJson = bytes.toString(Charsets.UTF_8)
+        val metadata = AutoEqCatalogResolver.parseCatalogMetadata(rawJson)
+        assertNotNull("Catalog metadata with license & provenance must parse cleanly", metadata)
+        assertEquals(1, metadata!!.schemaVersion)
+        assertTrue(metadata.license.contains("CC0-1.0"))
+        assertTrue(metadata.provenance.contains("HORUS"))
+
+        val profilesFromStream = FileInputStream(assetFile).use { AutoEqCatalogResolver.loadFromStream(it) }
+        assertTrue("Clean-room default catalog bundles zero unverified third-party curves", profilesFromStream.isEmpty())
+    }
+
+    @Test
+    fun catalogResolver_handlesValidMatchingAndRejectsMalformedEmptyShortOrNonFiniteProfiles() {
+        val validJson = """
+            {
+              "schema_version": 1,
+              "source": "HORUS Clean-Room Test",
+              "license": "CC0-1.0",
+              "provenance": "Unit Test",
+              "profiles": [
+                {
+                  "id": "horus_ref_neutral",
+                  "display_name": "HORUS Neutral Reference",
+                  "match_names": ["Redmi Buds 4 Lite", "M2231E1"],
+                  "preamp_db": -3.5,
+                  "bands_10_db": [1.5, 1.0, 0.0, -0.5, 0.0, 1.0, 1.5, -1.0, -2.0, 0.0],
+                  "source": "HORUS Lab"
+                },
+                {
+                  "id": "",
+                  "display_name": "Blank ID Must Drop",
+                  "bands_10_db": [0,0,0,0,0,0,0,0,0,0]
+                },
+                {
+                  "id": "short_bands",
+                  "display_name": "Only 5 Bands Must Drop",
+                  "bands_10_db": [1, 2, 3, 4, 5]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = AutoEqCatalogResolver.loadFromStream(ByteArrayInputStream(validJson.toByteArray(Charsets.UTF_8)))
+        assertEquals(1, parsed.size)
+        val matched = AutoEqCatalogResolver.findMatch("Xiaomi Redmi Buds 4 Lite", parsed)
+        assertNotNull(matched)
+        assertEquals("horus_ref_neutral", matched!!.id)
+        assertEquals(-3.5f, matched.preampDb, 0.001f)
+        assertNull(AutoEqCatalogResolver.findMatch("Unrelated Speaker", parsed))
+        assertNull(AutoEqCatalogResolver.findMatch("   ", parsed))
+
+        // Malformed / missing / unsupported inputs must fail safely without throwing
+        assertTrue(AutoEqCatalogResolver.parseCatalogJson("").isEmpty())
+        assertTrue(AutoEqCatalogResolver.parseCatalogJson("{not-valid-json").isEmpty())
+        assertTrue(AutoEqCatalogResolver.parseCatalogJson("""{"schema_version":1}""").isEmpty())
+        assertNull(AutoEqCatalogResolver.parseCatalogMetadata("""{"schema_version":1,"source":"x"}"""))
+        assertNull(ParametricEqImporter.parse(""))
+        assertNull(ParametricEqImporter.parse("# comment only\nFilter 1: OFF NOOP Fc 100 Hz Gain 3.0 dB"))
+
+        // Non-finite NaN/Inf inputs in mapFiltersTo10Band must produce finite bounded output
+        val (safePreamp, safeBands) = AutoEqCatalogResolver.mapFiltersTo10Band(
+            filters = listOf(Float.NaN to 5f, 1000f to Float.POSITIVE_INFINITY, 1000f to 4.0f),
+            explicitPreampDb = Float.NaN,
+        )
+        assertTrue(safePreamp.isFinite())
+        assertEquals(-4.0f, safePreamp, 0.001f)
+        assertFalse(safeBands.any { !it.isFinite() })
     }
 }

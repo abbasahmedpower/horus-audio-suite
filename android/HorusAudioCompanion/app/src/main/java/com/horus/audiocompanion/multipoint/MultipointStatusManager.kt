@@ -110,10 +110,10 @@ class MultipointStatusManager(
     }
 
     fun updateDiscoveredPeers(peers: List<LanPeerInfo>) {
+        // Software LAN peer discovery NEVER implies native earbud firmware dual-link multipoint (R-02 / R-08).
         _state.update {
             it.copy(
                 discoveredPeers = peers,
-                nativeMultipointStatus = if (peers.isNotEmpty()) CapabilityStatus.PARTIALLY_SUPPORTED else it.nativeMultipointStatus,
             )
         }
     }

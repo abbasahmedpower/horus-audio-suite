@@ -6,6 +6,8 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
 import android.view.KeyEvent
+import com.horus.earbudscore.Capability
+import com.horus.earbudscore.Reading
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,6 +21,17 @@ enum class TouchGuardDecision {
     IGNORED_VOLUME_OR_NON_MEDIA,
 }
 
+enum class TouchGuardSupportScope {
+    VERIFIED_DEVICE_CAPABILITY_AND_AVRCP,
+    AVRCP_MEDIA_KEYS_ONLY_SAFE_DEFAULT,
+}
+
+data class TouchGuardCapabilityAssessment(
+    val scope: TouchGuardSupportScope,
+    val verifiedCapabilityId: String?,
+    val honestNotice: String,
+)
+
 data class TouchGuardUiState(
     val guardEnabled: Boolean = false,
     val lockMediaButtons: Boolean = false,
@@ -28,11 +41,15 @@ data class TouchGuardUiState(
     val allowedCount: Int = 0,
     val lastKeyLabel: String = "None",
     val lastDecision: TouchGuardDecision = TouchGuardDecision.ALLOWED,
+    val supportScope: TouchGuardSupportScope = TouchGuardSupportScope.AVRCP_MEDIA_KEYS_ONLY_SAFE_DEFAULT,
+    val supportNotice: String = DEFAULT_SAFE_AVRCP_NOTICE,
 ) {
     companion object {
         const val MIN_DEBOUNCE_MS = 300L
         const val MAX_DEBOUNCE_MS = 2000L
         const val DEFAULT_DEBOUNCE_WINDOW_MS = 800L
+        const val DEFAULT_SAFE_AVRCP_NOTICE =
+            "Standard Android MediaSession AVRCP media-key filter only; firmware-local earbud touch gestures that do not emit Android KEYCODE_MEDIA_* events cannot be intercepted."
     }
 }
 
@@ -101,12 +118,36 @@ class TouchGuardFilter {
             KeyEvent.KEYCODE_MEDIA_STOP -> "STOP"
             else -> "KEY_$keyCode"
         }
+
+        fun assessDeviceSupport(capabilities: List<Capability>): TouchGuardCapabilityAssessment {
+            val verifiedCap = capabilities.firstOrNull { cap ->
+                (cap.id.equals("touch_lock", ignoreCase = true) ||
+                    cap.id.equals("touch_gesture_control", ignoreCase = true)) &&
+                    (cap.state as? Reading.Verified<Boolean>)?.value == true
+            }
+            return if (verifiedCap != null) {
+                TouchGuardCapabilityAssessment(
+                    scope = TouchGuardSupportScope.VERIFIED_DEVICE_CAPABILITY_AND_AVRCP,
+                    verifiedCapabilityId = verifiedCap.id,
+                    honestNotice = "Verified device touch capability (${verifiedCap.id}) + Android MediaSession AVRCP filter (read-only host guard; zero hardware writes).",
+                )
+            } else {
+                TouchGuardCapabilityAssessment(
+                    scope = TouchGuardSupportScope.AVRCP_MEDIA_KEYS_ONLY_SAFE_DEFAULT,
+                    verifiedCapabilityId = null,
+                    honestNotice = TouchGuardUiState.DEFAULT_SAFE_AVRCP_NOTICE,
+                )
+            }
+        }
     }
 }
 
 /**
- * High-priority Android MediaSession + Media3 KeyEvent interceptor for faulty/hyper-sensitive earbuds.
- * Works across ANY Bluetooth/wired headset because Android routes AVRCP button intents through MediaSession.
+ * Android MediaSession + Media3 KeyEvent interceptor for standard AVRCP media-button events.
+ * Evaluates verified device capability records first and defaults safely to host-side AVRCP
+ * `KEYCODE_MEDIA_*` filtering (`KEYCODE_VOLUME_*` untouched; zero GATT/AT writes).
+ * Firmware-local earbud touch actions that do not dispatch Android media KeyEvents are not universal
+ * and cannot be intercepted on the host.
  */
 class HorusTouchGuardController(
     private val context: Context,
@@ -137,6 +178,16 @@ class HorusTouchGuardController(
             lockMediaButtons = _state.value.lockMediaButtons,
             debounceWindowMs = windowMs,
         )
+    }
+
+    fun applyDeviceCapabilities(capabilities: List<Capability>) {
+        val assessment = TouchGuardFilter.assessDeviceSupport(capabilities)
+        _state.update {
+            it.copy(
+                supportScope = assessment.scope,
+                supportNotice = assessment.honestNotice,
+            )
+        }
     }
 
     fun resetCounters() {

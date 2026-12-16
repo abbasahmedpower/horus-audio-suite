@@ -38,11 +38,8 @@ class AndroidMultipointRepository(
             a2dpConnected = btSnapshot.a2dpConnected,
             hfpConnected = btSnapshot.hfpConnected,
             callActive = callActive,
-            nativeMultipointVerified = if (statusManager.state.value.discoveredPeers.isNotEmpty()) {
-                CapabilityStatus.PARTIALLY_SUPPORTED
-            } else {
-                CapabilityStatus.NOT_TESTED
-            },
+            // Preserve only explicitly verified firmware status; software LAN peers never prove native multipoint.
+            nativeMultipointVerified = statusManager.state.value.nativeMultipointStatus,
         )
     }
 
