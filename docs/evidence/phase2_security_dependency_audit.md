@@ -72,3 +72,155 @@
     - `Room 2.6.1 -> 2.7+` (KSP & schema migration verification).
     - `Media3 1.5.1 -> 1.6+` (player/session API changes).
     - `security-crypto:1.1.0 -> Tink Android` (tracked under `D1` migration plan above).
+
+
+---
+
+## 3. Phase 2B Final Verification (Commit 3)
+
+**Commit 1:** `016d556` — Rust FFI S3 remediation; Rust workspace tests: 53 passed.
+
+**Commit 2:** `2ee2d09` — Android S1/S2 remediation; Android tests: 239 passed, 0 failed.
+
+**D1 remains:** `TEMPORARY / DEFERRED`; `androidx.security:security-crypto:1.1.0` was not changed.
+
+### Python audit environment
+
+Interpreter:
+
+```text
+F:\Temp\horus-audit-venv\Scripts\python.exe
+Python 3.14.7
+```
+
+The frozen project dependency file was captured before `pip-audit` was installed in the isolated audit environment:
+
+```text
+F:\Temp\horus-resolved-reqs.txt
+```
+
+Exact verification command:
+
+```powershell
+& "F:\Temp\horus-audit-venv\Scripts\python.exe" -c "import importlib.metadata as m; from pathlib import Path; names=[x.split('==',1)[0].strip() for x in Path(r'F:/Temp/horus-resolved-reqs.txt').read_text().splitlines() if x and not x.startswith('#')]; print('\\n'.join(f'{n}=={m.version(n)}' for n in names)); print('COUNT',len(names))"
+```
+
+Resolved project tree, 15 packages:
+
+```text
+bleak==3.1.0
+markdown-it-py==4.3.0
+mdurl==0.1.2
+Pygments==2.21.0
+rich==15.0.0
+typing_extensions==4.16.0
+winrt-runtime==4.2.1
+winrt-Windows.Devices.Bluetooth==4!10.0.28000.3231
+winrt-Windows.Devices.Bluetooth.Advertisement==4!10.0.28000.3231
+winrt-Windows.Devices.Bluetooth.GenericAttributeProfile==4!10.0.28000.3231
+winrt-Windows.Devices.Enumeration==4!10.0.28000.3231
+winrt-Windows.Devices.Radios==4!10.0.28000.3231
+winrt-Windows.Foundation==4!10.0.28000.3231
+winrt-Windows.Foundation.Collections==4!10.0.28000.3231
+winrt-Windows.Storage.Streams==4!10.0.28000.3231
+COUNT 15
+```
+
+Exact read-only audit command:
+
+```powershell
+& "F:\Temp\horus-audit-venv\Scripts\python.exe" -m pip_audit -r "F:\Temp\horus-resolved-reqs.txt" --no-deps --disable-pip
+```
+
+Verbatim `pip-audit` output:
+
+```text
+WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies
+WARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes
+No known vulnerabilities found
+```
+
+The audit covered the supplied complete 15-package direct-plus-transitive project tree. `pip-audit` reported no skipped project packages and no known vulnerabilities. The audit tool's own environment dependencies were not included in `horus-resolved-reqs.txt` and were not treated as project dependencies.
+
+### Python regression command and result
+
+Exact command:
+
+```powershell
+$env:PYTHONPATH="src"
+& "F:\Temp\horus-audit-venv\Scripts\python.exe" -m unittest discover -s tests
+```
+
+Observed result:
+
+```text
+Ran 70 tests in 7.854s
+FAILED (errors=1)
+```
+
+The sole error was `test_release_zip_denylist_and_checksum`: the host returned `OSError: [Errno 28] No space left on device` while creating its temporary release ZIP. This was an infrastructure failure, not a test assertion or import error. No package installation or upgrade was performed.
+
+
+
+Exact resolved-environment command:
+
+```powershell
+& "F:\Temp\horus-audit-venv\Scripts\python.exe" -m pip freeze
+```
+
+Verbatim `pip freeze` output at audit time (includes the audit tool's own packages in addition to the frozen project tree):
+
+```text
+bleak==3.1.0
+boolean.py==5.0
+CacheControl==0.15.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+cyclonedx-python-lib==11.14.0
+defusedxml==0.7.1
+filelock==4.6.1
+idna==3.22
+license-expression==30.4.4
+markdown-it-py==4.3.0
+mdurl==0.1.2
+msgpack==1.2.4
+packageurl-python==0.17.6
+packaging==26.4
+pip-requirements-parser==32.0.1
+pip_api==0.0.35
+pip_audit==2.10.1
+platformdirs==4.15.1
+py-serializable==2.2.0
+Pygments==2.21.0
+pyparsing==3.3.4
+requests==2.34.2
+rich==15.0.0
+sortedcontainers==2.4.0
+tomli==2.5.0
+tomli_w==1.2.0
+typing_extensions==4.16.0
+urllib3==2.8.1
+winrt-runtime==4.2.1
+winrt-Windows.Devices.Bluetooth==4!10.0.28000.3231
+winrt-Windows.Devices.Bluetooth.Advertisement==4!10.0.28000.3231
+winrt-Windows.Devices.Bluetooth.GenericAttributeProfile==4!10.0.28000.3231
+winrt-Windows.Devices.Enumeration==4!10.0.28000.3231
+winrt-Windows.Devices.Radios==4!10.0.28000.3231
+winrt-Windows.Foundation==4!10.0.28000.3231
+winrt-Windows.Foundation.Collections==4!10.0.28000.3231
+winrt-Windows.Storage.Streams==4!10.0.28000.3231
+```
+
+### Final Phase 2 matrix
+
+| Finding | Status | Evidence |
+|---|---|---|
+| S1 Network + backup | VERIFIED CLOSED | `4d74159`, `2ee2d09`; redirect/backup tests pass |
+| S2 Runtime/UI redaction | VERIFIED CLOSED | `09570b2`, `2ee2d09`; redaction and loopback tests pass |
+| S3 Rust FFI | VERIFIED CLOSED | `016d556`; 53/53 Rust tests pass |
+| Android component/intent hygiene | Separate audit track | `09570b2`; not used to close Rust S3 |
+| D1 security-crypto 1.1.0 | TEMPORARY / DEFERRED | No crypto implementation changes |
+| D2 Rust dependencies | VERIFIED CLOSED | Workspace contains no external crates; Rust tests pass |
+| D3 Python resolved dependency audit | VERIFIED CLOSED | 15-package frozen tree; `pip-audit` exit 0, no known vulnerabilities |
+
+The Python suite's one disk-space failure remains recorded as an environment limitation; it does not alter the dependency-audit result.
