@@ -3,12 +3,14 @@ package com.horus.audiocompanion.media.iptv
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import com.horus.audiocompanion.engine.HorusLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicLong
@@ -201,6 +203,8 @@ internal object IptvNetworkHelper {
                     }
                     out.toString()
                 }
+            } catch (io: IOException) {
+                throw IOException(HorusLog.redactSecrets(io.message ?: io.javaClass.simpleName))
             } finally {
                 conn.disconnect()
             }

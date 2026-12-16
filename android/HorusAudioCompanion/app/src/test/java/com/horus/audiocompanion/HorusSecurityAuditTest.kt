@@ -29,7 +29,11 @@ class HorusSecurityAuditTest {
     fun androidManifest_enforcesMinimumExportsAndSystemPermissions() {
         val manifest = File(appMainDir(), "AndroidManifest.xml").readText(Charsets.UTF_8)
         assertTrue(manifest.contains("""android:allowBackup="false""""))
+        assertTrue(manifest.contains("""android:fullBackupContent="@xml/backup_rules""""))
         assertTrue(manifest.contains("""android:networkSecurityConfig="@xml/network_security_config""""))
+        // S3: BLUETOOTH_SCAN must declare neverForLocation and debug receivers must never enter src/main manifest
+        assertTrue(manifest.contains("""android:usesPermissionFlags="neverForLocation""""))
+        assertFalse(manifest.contains("HorusDebugVerificationReceiver"))
 
         // WP2.1: MainActivity is the MAIN/LAUNCHER activity; internal services MUST NOT be exported
         assertTrue(manifest.contains("""android:name=".MainActivity""""))
@@ -102,9 +106,12 @@ class HorusSecurityAuditTest {
     @Test
     fun horusLog_automaticallyRedactsPasswordsAndTokens() {
         val sanitized = HorusLog.redactSecrets(
-            "GET https://iptv.local/live/alice/s3cr3t/101.m3u8?username=demo&password=SuperSecret123 token=abc.def Bearer eyJhbGciOi mac=AA:BB:CC:DD:EE:FF",
+            "GET https://bob:TopSecret99@iptv.local/live/alice/s3cr3t/101.m3u8?username=demo&password=SuperSecret123&pass=HiddenPass&auth=AuthVal99 token=abc.def Bearer eyJhbGciOi mac=AA:BB:CC:DD:EE:FF",
         )
         assertFalse(sanitized.contains("SuperSecret123"))
+        assertFalse(sanitized.contains("TopSecret99"))
+        assertFalse(sanitized.contains("HiddenPass"))
+        assertFalse(sanitized.contains("AuthVal99"))
         assertFalse(sanitized.contains("demo"))
         assertFalse(sanitized.contains("alice"))
         assertFalse(sanitized.contains("s3cr3t"))
@@ -112,7 +119,40 @@ class HorusSecurityAuditTest {
         assertFalse(sanitized.contains("eyJhbGciOi"))
         assertFalse(sanitized.contains("AA:BB:CC:DD"))
         assertTrue(sanitized.contains("XX:XX:XX:XX:EE:FF"))
+        assertTrue(sanitized.contains("https://[REDACTED]@iptv.local"))
         assertTrue(sanitized.contains("[REDACTED]"))
+    }
+
+    @Test
+    fun releaseSourceLogs_neverEmitRawBluetoothMacOrCredentials() {
+        val roots = listOfNotNull(
+            File(appMainDir(), "java"),
+            appMainDir().parentFile?.parentFile?.parentFile?.let { File(it, "earbuds-core/src/main") },
+        ).filter { it.exists() }
+        val logCallRe = Regex("""\bLog\.(v|d|i|w|e|wtf)\s*\(""")
+        val unsafeLeakRe = Regex("""\b(xtreamPass|xtreamPassword|selectedDeviceAddress)\b|device\??\.address""")
+        val violations = mutableListOf<String>()
+        roots.forEach { root ->
+            root.walkTopDown()
+                .filter { it.isFile && it.extension == "kt" }
+                .forEach { file ->
+                    file.readLines(Charsets.UTF_8).forEachIndexed { idx, line ->
+                        if (logCallRe.containsMatchIn(line) &&
+                            unsafeLeakRe.containsMatchIn(line) &&
+                            !line.contains("BluetoothMacMasker.mask")
+                        ) {
+                            violations += "${file.name}:${idx + 1}: ${line.trim()}"
+                        }
+                    }
+                }
+        }
+        assertTrue("Unredacted sensitive data in Log.* calls: $violations", violations.isEmpty())
+
+        val settingsSrc = File(appMainDir(), "java/com/horus/audiocompanion/ui/HorusSettingsScreen.kt").readText(Charsets.UTF_8)
+        assertTrue(
+            "Settings feedback exporter must mask Bluetooth MAC address via BluetoothMacMasker.mask",
+            settingsSrc.contains("BluetoothMacMasker.mask(selectedDeviceAddress)"),
+        )
     }
 
     @Test

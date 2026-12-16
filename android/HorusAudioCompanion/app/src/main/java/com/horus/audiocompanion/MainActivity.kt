@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.horus.audiocompanion.audio.ActiveMicMode
 import com.horus.audiocompanion.data.LocalAudioLibraryFilter
+import com.horus.audiocompanion.engine.HorusLog
 import com.horus.audiocompanion.media.video.HorusVideoPlayerScreen
 import com.horus.audiocompanion.media.video.SrtVttSubtitleParser
 import com.horus.audiocompanion.media.video.SubtitleCue
@@ -212,7 +213,12 @@ class MainActivity : ComponentActivity() {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
         }.onFailure { err ->
-            android.util.Log.e("HorusMain", "Failed to start booster FGS action=$action: ${err.message}", err)
+            val safeMsg = HorusLog.redactSecrets(err.message ?: err.javaClass.simpleName)
+            if (BuildConfig.DEBUG) {
+                android.util.Log.e("HorusMain", "Failed to start booster FGS action=$action: $safeMsg", err)
+            } else {
+                android.util.Log.e("HorusMain", "Failed to start booster FGS action=$action: $safeMsg")
+            }
             if (action == HorusBoosterForegroundService.ACTION_START_TRANSPARENCY ||
                 action == HorusBoosterForegroundService.ACTION_TOGGLE_TRANSPARENCY
             ) {
@@ -273,7 +279,12 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
             }.onFailure { err ->
-                android.util.Log.e("HorusMain", "Failed to start booster FGS action=START_TRANSPARENCY: ${err.message}", err)
+                val safeMsg = HorusLog.redactSecrets(err.message ?: err.javaClass.simpleName)
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.e("HorusMain", "Failed to start booster FGS action=START_TRANSPARENCY: $safeMsg", err)
+                } else {
+                    android.util.Log.e("HorusMain", "Failed to start booster FGS action=START_TRANSPARENCY: $safeMsg")
+                }
                 dspVm.reportTransparencyStartRefused(
                     err.message?.takeIf { it.isNotBlank() }
                         ?: "Failed to start Transparency foreground service",

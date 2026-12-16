@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.horus.audiocompanion.BuildConfig
 import com.horus.audiocompanion.R
+import com.horus.audiocompanion.bluetooth.BluetoothMacMasker
 import com.horus.audiocompanion.audio.guards.GuardId
 import com.horus.audiocompanion.data.HorusSettingsBackupCodec
 import com.horus.audiocompanion.data.HorusSettingsSnapshot
@@ -454,7 +455,7 @@ fun HorusSettingsScreen(
                                 appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
                                 appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
                                 if (includeAddressInFeedback && !selectedDeviceAddress.isNullOrBlank()) {
-                                    appendLine("Selected Bluetooth Address (user opt-in): $selectedDeviceAddress")
+                                    appendLine("Selected Bluetooth Address (masked, user opt-in): ${BluetoothMacMasker.mask(selectedDeviceAddress)}")
                                 }
                             }
                             val intent = Intent(Intent.ACTION_SENDTO).apply {

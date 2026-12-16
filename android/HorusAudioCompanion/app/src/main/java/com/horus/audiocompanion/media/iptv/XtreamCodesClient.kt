@@ -1,7 +1,9 @@
 package com.horus.audiocompanion.media.iptv
 
+import com.horus.audiocompanion.engine.HorusLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -256,6 +258,8 @@ class XtreamCodesClient(
                         }
                         out.toString()
                     }
+                } catch (io: IOException) {
+                    throw IOException(HorusLog.redactSecrets(io.message ?: io.javaClass.simpleName))
                 } finally {
                     conn.disconnect()
                 }

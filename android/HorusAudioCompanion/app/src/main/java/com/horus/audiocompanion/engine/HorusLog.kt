@@ -14,14 +14,18 @@ object HorusLog {
     private val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
     private val SECRET_KEY_VALUE_RE = Regex(
-        """(?i)\b(username|user|password|passwd|pwd|token|api[_-]?key|secret|authorization)\s*([=:])\s*([^\s&;,]+)""",
+        """(?i)\b(username|user|password|passwd|pass|pwd|token|auth|api[_-]?key|key|secret|authorization)\s*([=:])\s*([^\s&;,]+)""",
     )
     private val BEARER_RE = Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+""")
+    private val URL_USERINFO_RE = Regex("""(?i)(https?://)([^/\s@]+)@""")
     private val MAC_RE = Regex("""\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b""")
     private val XTREAM_PATH_CRED_RE = Regex("""(?i)(/(?:live|movie|series)/)([^/\s]+)/([^/\s]+)/""")
 
     fun redactSecrets(message: String): String {
-        val pass1 = SECRET_KEY_VALUE_RE.replace(message) { m ->
+        val pass0 = URL_USERINFO_RE.replace(message) { m ->
+            "${m.groupValues[1]}[REDACTED]@"
+        }
+        val pass1 = SECRET_KEY_VALUE_RE.replace(pass0) { m ->
             "${m.groupValues[1]}${m.groupValues[2]}[REDACTED]"
         }
         val pass2 = BEARER_RE.replace(pass1, "Bearer [REDACTED]")

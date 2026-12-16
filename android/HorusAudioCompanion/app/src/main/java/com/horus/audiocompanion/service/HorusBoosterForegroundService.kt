@@ -33,6 +33,7 @@ import com.horus.audiocompanion.audio.TransparencyUiState
 import com.horus.audiocompanion.audio.boost.AudioEffectStatus
 import com.horus.audiocompanion.audio.boost.HorusBoostStatusMapper
 import com.horus.audiocompanion.audio.boost.PerAppBoostOutcome
+import com.horus.audiocompanion.engine.HorusLog
 import com.horus.audiocompanion.touch.HorusTouchGuardController
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -569,7 +570,10 @@ class HorusBoosterForegroundService : Service() {
                 getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notif)
             },
             onWarn = { msg, err ->
-                runCatching { Log.w(TAG, msg, err) }
+                val safeMsg = HorusLog.redactSecrets(msg)
+                runCatching {
+                    if (BuildConfig.DEBUG) Log.w(TAG, safeMsg, err) else Log.w(TAG, "$safeMsg (${err.javaClass.simpleName})")
+                }
             },
         )
         isForegroundStarted = result.foregroundStarted
