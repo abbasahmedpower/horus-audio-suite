@@ -12,6 +12,7 @@
 //!   guard, instant safe bypass on route change / headset disconnect / XRun burst / clock drift).
 
 use core::f32::consts::TAU;
+use core::f64::consts::TAU as TAU_F64;
 
 use crate::anc::{
     AncBypassReason, ANC_OUTPUT_LIMIT_LINEAR, MAX_CALIBRATION_PHASE_ERROR_DEG,
@@ -452,12 +453,13 @@ impl AcousticIntelligenceAnalyzer {
 /// hard `|phi| < 25°` calibration safety gate, and `< 5 ms` residual-energy divergence guard.
 #[derive(Debug, Clone)]
 pub struct PredictiveTonalAncEngine {
-    sample_rate_hz: f32,
-    tau_total_sec: f32,
+    sample_rate_hz: f64,
+    tau_total_sec: f64,
     mu: f32,
     leakage: f32,
-    freqs_hz: [f32; MAX_TRACKED_HARMONICS],
-    phases_rad: [f32; MAX_TRACKED_HARMONICS],
+    freqs_hz: [f64; MAX_TRACKED_HARMONICS],
+    phase_inc_rad: [f64; MAX_TRACKED_HARMONICS],
+    phases_rad: [f64; MAX_TRACKED_HARMONICS],
     w_cos: [f32; MAX_TRACKED_HARMONICS],
     w_sin: [f32; MAX_TRACKED_HARMONICS],
     sec_re: [f32; MAX_TRACKED_HARMONICS],
@@ -478,13 +480,18 @@ pub struct PredictiveTonalAncEngine {
 
 impl PredictiveTonalAncEngine {
     pub fn new(sample_rate_hz: u32, mu: f32) -> Self {
-        let sr = sample_rate_hz.clamp(8_000, 192_000) as f32;
+        let sr = sample_rate_hz.clamp(8_000, 192_000) as f64;
         Self {
             sample_rate_hz: sr,
             tau_total_sec: 0.0,
-            mu: mu.clamp(1e-4, 0.25),
+            mu: if mu.is_finite() {
+                mu.clamp(1e-4, 0.25)
+            } else {
+                0.05
+            },
             leakage: 0.99999,
             freqs_hz: [0.0; MAX_TRACKED_HARMONICS],
+            phase_inc_rad: [0.0; MAX_TRACKED_HARMONICS],
             phases_rad: [0.0; MAX_TRACKED_HARMONICS],
             w_cos: [0.0; MAX_TRACKED_HARMONICS],
             w_sin: [0.0; MAX_TRACKED_HARMONICS],
@@ -506,13 +513,35 @@ impl PredictiveTonalAncEngine {
 
     pub fn set_harmonics(&mut self, freqs: &[f32]) {
         let n = freqs.len().min(MAX_TRACKED_HARMONICS);
+        let max_valid = (TONAL_MAX_HZ as f64).min(0.49 * self.sample_rate_hz);
         self.active_harmonics = 0;
         for &f in freqs.iter().take(n) {
-            if f.is_finite() && (TONAL_MIN_HZ..=TONAL_MAX_HZ).contains(&f) {
-                self.freqs_hz[self.active_harmonics] = f;
+            let f64_hz = f as f64;
+            if f.is_finite() && f64_hz >= (TONAL_MIN_HZ as f64) && f64_hz <= max_valid {
+                self.freqs_hz[self.active_harmonics] = f64_hz;
+                self.phase_inc_rad[self.active_harmonics] = TAU_F64 * f64_hz / self.sample_rate_hz;
                 self.active_harmonics += 1;
             }
         }
+    }
+
+    pub fn phase_rad(&self, idx: usize) -> f64 {
+        if idx < self.active_harmonics {
+            self.phases_rad[idx]
+        } else {
+            0.0
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.phases_rad.fill(0.0);
+        self.w_cos.fill(0.0);
+        self.w_sin.fill(0.0);
+        self.base_energy = 0.0;
+        self.res_energy = 0.0;
+        self.div_count = 0;
+        self.consecutive_div_windows = 0;
+        self.adaptation_frozen = false;
     }
 
     /// Hard safety gate: unlocks anti-noise output ONLY when secondary-path calibration passes
@@ -545,16 +574,16 @@ impl PredictiveTonalAncEngine {
             return false;
         }
 
-        self.tau_total_sec = measured_tau_total_ms / 1000.0;
+        self.tau_total_sec = (measured_tau_total_ms as f64) / 1000.0;
         self.phase_error_deg = estimated_phase_error_deg.abs();
 
         for i in 0..self.active_harmonics {
-            let w0 = TAU * self.freqs_hz[i] / self.sample_rate_hz;
-            let mut re = 0.0_f32;
-            let mut im = 0.0_f32;
+            let w0 = TAU_F64 * self.freqs_hz[i] / self.sample_rate_hz;
+            let mut re = 0.0_f64;
+            let mut im = 0.0_f64;
             for (k, &h) in secondary_ir.iter().enumerate() {
-                let hk = if h.is_finite() { h } else { 0.0 };
-                let ang = w0 * (k as f32);
+                let hk = if h.is_finite() { h as f64 } else { 0.0 };
+                let ang = w0 * (k as f64);
                 re += hk * ang.cos();
                 im -= hk * ang.sin();
             }
@@ -563,8 +592,8 @@ impl PredictiveTonalAncEngine {
                 self.trigger_bypass(AncBypassReason::SecondaryPathUncalibrated);
                 return false;
             }
-            self.sec_re[i] = re;
-            self.sec_im[i] = im;
+            self.sec_re[i] = re as f32;
+            self.sec_im[i] = im as f32;
         }
 
         self.calibration_passed = true;
@@ -612,8 +641,11 @@ impl PredictiveTonalAncEngine {
         }
         let mut y = 0.0_f32;
         for i in 0..self.active_harmonics {
-            let lead_phase = self.phases_rad[i] + TAU * self.freqs_hz[i] * self.tau_total_sec;
-            y -= self.w_cos[i] * lead_phase.cos() + self.w_sin[i] * lead_phase.sin();
+            let lead_phase =
+                (self.phases_rad[i] + TAU_F64 * self.freqs_hz[i] * self.tau_total_sec)
+                    .rem_euclid(TAU_F64);
+            y -= self.w_cos[i] * (lead_phase.cos() as f32)
+                + self.w_sin[i] * (lead_phase.sin() as f32);
         }
         if !y.is_finite() || y.abs() > 1.25 {
             self.trigger_bypass(AncBypassReason::OutputClipped);
@@ -668,9 +700,11 @@ impl PredictiveTonalAncEngine {
 
         for i in 0..self.active_harmonics {
             if !self.adaptation_frozen {
-                let lead_phase = self.phases_rad[i] + TAU * self.freqs_hz[i] * self.tau_total_sec;
-                let c = lead_phase.cos();
-                let s = lead_phase.sin();
+                let lead_phase =
+                    (self.phases_rad[i] + TAU_F64 * self.freqs_hz[i] * self.tau_total_sec)
+                        .rem_euclid(TAU_F64);
+                let c = lead_phase.cos() as f32;
+                let s = lead_phase.sin() as f32;
                 let xf_c = self.sec_re[i] * c - self.sec_im[i] * s;
                 let xf_s = self.sec_re[i] * s + self.sec_im[i] * c;
                 let power = (xf_c * xf_c + xf_s * xf_s).max(1e-4);
@@ -682,10 +716,7 @@ impl PredictiveTonalAncEngine {
                     return;
                 }
             }
-            self.phases_rad[i] += TAU * self.freqs_hz[i] / self.sample_rate_hz;
-            if self.phases_rad[i] >= TAU {
-                self.phases_rad[i] -= TAU;
-            }
+            self.phases_rad[i] = (self.phases_rad[i] + self.phase_inc_rad[i]).rem_euclid(TAU_F64);
         }
     }
 }
@@ -991,5 +1022,33 @@ mod tests {
         assert!(tripped);
         assert!(anc.is_bypassed());
         assert_eq!(anc.bypass_reason(), AncBypassReason::FilterDiverged);
+    }
+
+    #[test]
+    fn predictive_tonal_nco_f64_preserves_phase_continuity_across_freeze_and_reset() {
+        let sr = 48_000_u32;
+        let mut eng = PredictiveTonalAncEngine::new(sr, 0.05);
+        eng.set_harmonics(&[50.0, 100.0, f32::NAN]);
+        assert!(eng.calibrate(&[0.8, 0.2], 1.25, 5.0));
+
+        for _ in 0..1_000 {
+            let _ = eng.predict_anti_noise();
+            eng.adapt_with_error(0.05, None);
+        }
+        eng.set_environment_freeze(AcousticEnvironment::Speech);
+        for _ in 0..1_000 {
+            let _ = eng.predict_anti_noise();
+            eng.adapt_with_error(0.25, None);
+        }
+        let expected_50 = (TAU_F64 * 50.0 * 2_000.0 / (sr as f64)).rem_euclid(TAU_F64);
+        let mut diff = (eng.phase_rad(0) - expected_50).rem_euclid(TAU_F64);
+        if diff > core::f64::consts::PI {
+            diff -= TAU_F64;
+        }
+        assert!(diff.abs() < 1e-9, "PredictiveTonalAncEngine f64 phase error = {:.3e}", diff.abs());
+
+        eng.reset();
+        assert_eq!(eng.phase_rad(0), 0.0);
+        assert!(!eng.is_adaptation_frozen());
     }
 }

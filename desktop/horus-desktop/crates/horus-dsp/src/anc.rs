@@ -11,7 +11,7 @@
 //! - Zero heap allocations on the per-sample processing path.
 
 use core::cell::UnsafeCell;
-use core::f32::consts::TAU;
+use core::f64::consts::TAU as TAU_F64;
 use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
@@ -613,26 +613,44 @@ impl FxLmsAncController {
 /// routes whose loop delay exceeds the 1.5 ms broadband causal limit.
 #[derive(Debug, Clone)]
 pub struct NarrowbandAdaptiveNotchAnc {
-    freq_hz: f32,
-    sample_rate_hz: f32,
+    freq_hz: f64,
+    sample_rate_hz: f64,
+    phase_inc_rad: f64,
     mu: f32,
     leakage: f32,
     max_weight_norm: f32,
-    phase_rad: f32,
+    phase_rad: f64,
     w_cos: f32,
     w_sin: f32,
     sec_re: f32,
     sec_im: f32,
+    adaptation_frozen: bool,
     bypassed: bool,
     bypass_reason: AncBypassReason,
 }
 
 impl NarrowbandAdaptiveNotchAnc {
     pub fn new(freq_hz: f32, sample_rate_hz: f32, mu: f32) -> Self {
+        let sr = if sample_rate_hz.is_finite() {
+            (sample_rate_hz as f64).max(8_000.0)
+        } else {
+            48_000.0
+        };
+        let max_freq = (0.49 * sr).min(2_000.0);
+        let safe_freq = if freq_hz.is_finite() && freq_hz > 0.0 {
+            (freq_hz as f64).clamp(20.0, max_freq)
+        } else {
+            50.0
+        };
         Self {
-            freq_hz: freq_hz.clamp(20.0, 2000.0),
-            sample_rate_hz: sample_rate_hz.max(8_000.0),
-            mu: mu.clamp(1e-4, 0.25),
+            freq_hz: safe_freq,
+            sample_rate_hz: sr,
+            phase_inc_rad: TAU_F64 * safe_freq / sr,
+            mu: if mu.is_finite() {
+                mu.clamp(1e-4, 0.25)
+            } else {
+                0.05
+            },
             leakage: 0.99995,
             max_weight_norm: 4.0,
             phase_rad: 0.0,
@@ -640,26 +658,66 @@ impl NarrowbandAdaptiveNotchAnc {
             w_sin: 0.0,
             sec_re: 1.0,
             sec_im: 0.0,
+            adaptation_frozen: false,
             bypassed: true,
             bypass_reason: AncBypassReason::SecondaryPathUncalibrated,
         }
     }
 
+    /// Updates oscillator frequency smoothly without resetting `phase_rad` (phase-continuous).
+    /// Rejects non-finite, DC (`<= 0`), or `>= 0.49 * Fs` (near-Nyquist) frequencies.
+    pub fn set_frequency_hz(&mut self, freq_hz: f32) -> bool {
+        if !freq_hz.is_finite() || freq_hz <= 0.0 || (freq_hz as f64) >= 0.49 * self.sample_rate_hz {
+            return false;
+        }
+        self.freq_hz = freq_hz as f64;
+        self.phase_inc_rad = TAU_F64 * self.freq_hz / self.sample_rate_hz;
+        true
+    }
+
+    pub fn set_frozen(&mut self, frozen: bool) {
+        self.adaptation_frozen = frozen;
+    }
+
+    pub fn is_frozen(&self) -> bool {
+        self.adaptation_frozen
+    }
+
+    pub fn phase_rad(&self) -> f64 {
+        self.phase_rad
+    }
+
+    pub fn freq_hz(&self) -> f64 {
+        self.freq_hz
+    }
+
+    pub fn weights(&self) -> (f32, f32) {
+        (self.w_cos, self.w_sin)
+    }
+
+    /// Deterministically resets oscillator phase and quadrature weights while keeping calibration.
+    pub fn reset(&mut self) {
+        self.phase_rad = 0.0;
+        self.w_cos = 0.0;
+        self.w_sin = 0.0;
+        self.adaptation_frozen = false;
+    }
+
     /// Evaluates S(e^{jw0}) from a calibrated secondary-path impulse response and enables notch tracking.
     pub fn calibrate_secondary_path(&mut self, ir: &[f32]) {
-        let w0 = TAU * self.freq_hz / self.sample_rate_hz;
-        let mut re = 0.0_f32;
-        let mut im = 0.0_f32;
+        let w0 = TAU_F64 * self.freq_hz / self.sample_rate_hz;
+        let mut re = 0.0_f64;
+        let mut im = 0.0_f64;
         for (k, &h) in ir.iter().enumerate() {
-            let hk = if h.is_finite() { h } else { 0.0 };
-            let angle = w0 * (k as f32);
+            let hk = if h.is_finite() { h as f64 } else { 0.0 };
+            let angle = w0 * (k as f64);
             re += hk * angle.cos();
             im -= hk * angle.sin();
         }
         let mag_sq = re * re + im * im;
         if mag_sq.is_finite() && mag_sq > 1e-6 {
-            self.sec_re = re;
-            self.sec_im = im;
+            self.sec_re = re as f32;
+            self.sec_im = im as f32;
             self.bypassed = false;
             self.bypass_reason = AncBypassReason::None;
         } else {
@@ -686,8 +744,8 @@ impl NarrowbandAdaptiveNotchAnc {
         if self.bypassed {
             return 0.0;
         }
-        let c = self.phase_rad.cos();
-        let s = self.phase_rad.sin();
+        let c = self.phase_rad.cos() as f32;
+        let s = self.phase_rad.sin() as f32;
         let y = -(self.w_cos * c + self.w_sin * s);
         if !y.is_finite() || y.abs() > 1.25 {
             self.trigger_bypass(AncBypassReason::OutputClipped);
@@ -719,15 +777,21 @@ impl NarrowbandAdaptiveNotchAnc {
             };
         }
 
-        let c = self.phase_rad.cos();
-        let s = self.phase_rad.sin();
-        // Filtered quadrature reference: Re/Im of S(e^{jw0}) * [cos(wt), sin(wt)]
-        let xf_cos = self.sec_re * c - self.sec_im * s;
-        let xf_sin = self.sec_re * s + self.sec_im * c;
-        let power = (xf_cos * xf_cos + xf_sin * xf_sin).max(1e-4);
+        if !self.adaptation_frozen {
+            let c = self.phase_rad.cos() as f32;
+            let s = self.phase_rad.sin() as f32;
+            // Filtered quadrature reference: Re/Im of S(e^{jw0}) * [cos(wt), sin(wt)]
+            let xf_cos = self.sec_re * c - self.sec_im * s;
+            let xf_sin = self.sec_re * s + self.sec_im * c;
+            let power = (xf_cos * xf_cos + xf_sin * xf_sin).max(1e-4);
 
-        self.w_cos = self.w_cos * self.leakage + (self.mu / power) * err_sample * xf_cos;
-        self.w_sin = self.w_sin * self.leakage + (self.mu / power) * err_sample * xf_sin;
+            self.w_cos = flush_subnormal(
+                self.w_cos * self.leakage + (self.mu / power) * err_sample * xf_cos,
+            );
+            self.w_sin = flush_subnormal(
+                self.w_sin * self.leakage + (self.mu / power) * err_sample * xf_sin,
+            );
+        }
 
         let norm = (self.w_cos * self.w_cos + self.w_sin * self.w_sin).sqrt();
         if !norm.is_finite() || norm > self.max_weight_norm {
@@ -742,10 +806,7 @@ impl NarrowbandAdaptiveNotchAnc {
             };
         }
 
-        self.phase_rad += TAU * self.freq_hz / self.sample_rate_hz;
-        if self.phase_rad >= TAU {
-            self.phase_rad -= TAU;
-        }
+        self.phase_rad = (self.phase_rad + self.phase_inc_rad).rem_euclid(TAU_F64);
 
         AncStepOutput {
             anti_noise_sample: 0.0,
@@ -761,7 +822,7 @@ impl NarrowbandAdaptiveNotchAnc {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::f32::consts::PI;
+    use core::f32::consts::{PI, TAU};
 
     #[test]
     fn fxlms_starts_unmeasured_and_disabled_until_measured_and_calibrated() {
@@ -1136,6 +1197,123 @@ mod tests {
             seq_a_replay[n] = a.process_sample(x, e).anti_noise_sample;
         }
         assert_eq!(seq_a, seq_a_replay);
+    }
+
+    fn wrapped_phase_error_rad(a: f64, b: f64) -> f64 {
+        let mut d = (a - b).rem_euclid(TAU_F64);
+        if d > core::f64::consts::PI {
+            d -= TAU_F64;
+        }
+        d.abs()
+    }
+
+    #[test]
+    fn nco_f64_eliminates_f32_drift_over_100m_samples_and_all_sample_rates() {
+        // 1. Long-horizon 10^8-sample numerical proof: f32 accumulator drifts by radians,
+        //    whereas f64 rem_euclid stays tightly locked to exact (2*pi*f*N/Fs) mod 2*pi.
+        let n_long: u64 = 100_000_000;
+        let sr = 48_000.0_f64;
+        let freq = 50.0_f64;
+        let exact_phase = (TAU_F64 * freq * (n_long as f64) / sr).rem_euclid(TAU_F64);
+
+        let inc_f32 = (TAU * (freq as f32)) / (sr as f32);
+        let mut ph_f32 = 0.0_f32;
+        let inc_f64 = TAU_F64 * freq / sr;
+        let mut ph_f64 = 0.0_f64;
+        for _ in 0..n_long {
+            ph_f32 += inc_f32;
+            if ph_f32 >= TAU {
+                ph_f32 -= TAU;
+            }
+            ph_f64 += inc_f64;
+            if ph_f64 >= TAU_F64 {
+                ph_f64 -= TAU_F64;
+            }
+        }
+        let err_f32 = wrapped_phase_error_rad(ph_f32 as f64, exact_phase);
+        let err_f64 = wrapped_phase_error_rad(ph_f64, exact_phase);
+        assert!(
+            err_f32 > 0.1,
+            "Expected legacy f32 NCO to exhibit severe >0.1 rad drift over 10^8 samples, got {err_f32:.6} rad"
+        );
+        assert!(
+            err_f64 < 1e-4,
+            "Expected f64 NCO drift < 1e-4 rad over 10^8 samples, got {err_f64:.9} rad"
+        );
+
+        // 2. Live NarrowbandAdaptiveNotchAnc accuracy across 44.1 / 48 / 96 kHz,
+        //    low frequency (20 Hz) and near-Nyquist (0.45 * Fs).
+        let cases: &[(f32, f32)] = &[
+            (20.0, 44_100.0),
+            (50.0, 48_000.0),
+            (120.0, 96_000.0),
+            (19_845.0, 44_100.0), // 0.45 * 44.1 kHz
+            (21_600.0, 48_000.0), // 0.45 * 48 kHz
+            (43_200.0, 96_000.0), // 0.45 * 96 kHz
+        ];
+        let steps = 50_000_u64;
+        for &(f, fs) in cases {
+            let mut notch = NarrowbandAdaptiveNotchAnc::new(100.0, fs, 0.05);
+            assert!(notch.set_frequency_hz(f));
+            notch.calibrate_secondary_path(&[1.0]);
+            for _ in 0..steps {
+                let _ = notch.adapt_with_error(0.0);
+            }
+            let expected = (TAU_F64 * (f as f64) * (steps as f64) / (fs as f64)).rem_euclid(TAU_F64);
+            let err = wrapped_phase_error_rad(notch.phase_rad(), expected);
+            assert!(
+                err < 1e-7,
+                "NCO phase error at f={f} Hz, Fs={fs} Hz was {err:.3e} rad (expected < 1e-7)"
+            );
+        }
+    }
+
+    #[test]
+    fn nco_phase_continuity_frequency_change_freeze_resume_dc_nan_and_reset() {
+        let mut notch = NarrowbandAdaptiveNotchAnc::new(50.0, 48_000.0, 0.05);
+        notch.calibrate_secondary_path(&[1.0]);
+
+        // Reject invalid frequencies (DC, negative, NaN, Inf, >= 0.49 * Fs)
+        assert!(!notch.set_frequency_hz(0.0));
+        assert!(!notch.set_frequency_hz(-10.0));
+        assert!(!notch.set_frequency_hz(f32::NAN));
+        assert!(!notch.set_frequency_hz(f32::INFINITY));
+        assert!(!notch.set_frequency_hz(24_000.0));
+        assert_eq!(notch.freq_hz(), 50.0);
+
+        // Advance 256 samples, then change frequency smoothly -> phase MUST NOT jump
+        for _ in 0..256 {
+            let _ = notch.adapt_with_error(0.1);
+        }
+        let phase_before_change = notch.phase_rad();
+        assert!(notch.set_frequency_hz(120.0));
+        assert_eq!(notch.phase_rad(), phase_before_change);
+        let _ = notch.adapt_with_error(0.1);
+        let expected_next =
+            (phase_before_change + TAU_F64 * 120.0 / 48_000.0).rem_euclid(TAU_F64);
+        assert!(wrapped_phase_error_rad(notch.phase_rad(), expected_next) < 1e-12);
+
+        // Freeze holds weights exact while phase keeps advancing smoothly for coherent resume
+        let w_before_freeze = notch.weights();
+        let ph_before_freeze = notch.phase_rad();
+        notch.set_frozen(true);
+        for _ in 0..128 {
+            let _ = notch.adapt_with_error(0.5);
+        }
+        assert_eq!(notch.weights(), w_before_freeze);
+        let expected_after_freeze =
+            (ph_before_freeze + 128.0 * TAU_F64 * 120.0 / 48_000.0).rem_euclid(TAU_F64);
+        assert!(wrapped_phase_error_rad(notch.phase_rad(), expected_after_freeze) < 1e-10);
+
+        // Resume adapts again; reset zeroes phase & weights cleanly
+        notch.set_frozen(false);
+        let _ = notch.adapt_with_error(0.5);
+        assert_ne!(notch.weights(), w_before_freeze);
+
+        notch.reset();
+        assert_eq!(notch.phase_rad(), 0.0);
+        assert_eq!(notch.weights(), (0.0, 0.0));
+        assert!(!notch.is_frozen());
     }
 }
 
