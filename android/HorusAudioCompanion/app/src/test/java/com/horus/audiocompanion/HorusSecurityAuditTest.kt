@@ -114,4 +114,24 @@ class HorusSecurityAuditTest {
         )
         assertTrue(HorusXtreamConfig("javascript:alert(1)", "u", "p").toM3uUrl() == null)
     }
+
+    @Test
+    fun debugTransparencyExtras_areStrictlyGatedBehindBuildConfigDebugAndDefaultFalse() {
+        val mainActivity = File(appMainDir(), "java/com/horus/audiocompanion/MainActivity.kt").readText(Charsets.UTF_8)
+        val fgsService = File(appMainDir(), "java/com/horus/audiocompanion/service/HorusBoosterForegroundService.kt").readText(Charsets.UTF_8)
+
+        // 1. MainActivity debug extra path must be strictly guarded by BuildConfig.DEBUG and default to false
+        assertTrue(mainActivity.contains("if (BuildConfig.DEBUG && incoming.getBooleanExtra(EXTRA_START_TRANSPARENCY, false))"))
+        assertTrue(mainActivity.contains("incoming.getBooleanExtra(HorusBoosterForegroundService.EXTRA_NS_ENABLED, false)"))
+        assertTrue(mainActivity.contains("incoming.getBooleanExtra(HorusBoosterForegroundService.EXTRA_AEC_ENABLED, false)"))
+
+        // 2. ForegroundService debug toggle must be strictly guarded by BuildConfig.DEBUG, check hasExtra, and default to false
+        assertTrue(fgsService.contains("if (BuildConfig.DEBUG && intent != null &&"))
+        assertTrue(fgsService.contains("intent.getBooleanExtra(EXTRA_NS_ENABLED, false)"))
+        assertTrue(fgsService.contains("intent.getBooleanExtra(EXTRA_AEC_ENABLED, false)"))
+        // 3. Permission check must precede debug extras in startTransparencyFromService
+        val permIdx = fgsService.indexOf("if (!transparencyMonitor.hasMicPermission())")
+        val debugIdx = fgsService.indexOf("intent.getBooleanExtra(EXTRA_NS_ENABLED, false)")
+        assertTrue("RECORD_AUDIO check must execute before reading debug NS/AEC extras", permIdx in 0 until debugIdx)
+    }
 }

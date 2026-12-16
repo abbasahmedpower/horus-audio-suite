@@ -14,6 +14,7 @@ import android.os.IBinder
 import android.os.Process
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.horus.audiocompanion.BuildConfig
 import com.horus.audiocompanion.MainActivity
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.ActiveMicCoordinator
@@ -248,6 +249,9 @@ class HorusBoosterForegroundService : Service() {
         const val ACTION_TOGGLE_TRANSPARENCY = "com.horus.audiocompanion.ACTION_TOGGLE_TRANSPARENCY"
         const val ACTION_START_TRANSPARENCY = "com.horus.audiocompanion.ACTION_START_TRANSPARENCY"
         const val ACTION_STOP_TRANSPARENCY = "com.horus.audiocompanion.ACTION_STOP_TRANSPARENCY"
+        // DEBUG-only extras for off-ear A/B matrix (zero release exposure)
+        const val EXTRA_NS_ENABLED = "horus_ns_enabled"
+        const val EXTRA_AEC_ENABLED = "horus_aec_enabled"
         const val ACTION_START_VIRTUAL_ANC = "com.horus.audiocompanion.ACTION_START_VIRTUAL_ANC"
         const val ACTION_STOP_VIRTUAL_ANC = "com.horus.audiocompanion.ACTION_STOP_VIRTUAL_ANC"
         const val ACTION_TOGGLE_MUTE = "com.horus.audiocompanion.ACTION_TOGGLE_MUTE"
@@ -298,7 +302,7 @@ class HorusBoosterForegroundService : Service() {
                 }
             }
             ACTION_START_TRANSPARENCY -> {
-                startTransparencyFromService()
+                startTransparencyFromService(intent)
             }
             ACTION_STOP_TRANSPARENCY -> {
                 stopMicOwnerAsync("Transparency Monitor stopped")
@@ -308,7 +312,7 @@ class HorusBoosterForegroundService : Service() {
                 if (tState.isEnabled || tState.isSuspendedForInterruption) {
                     stopMicOwnerAsync("Transparency Monitor stopped")
                 } else {
-                    startTransparencyFromService()
+                    startTransparencyFromService(intent)
                 }
             }
             ACTION_START_VIRTUAL_ANC -> {
@@ -400,13 +404,30 @@ class HorusBoosterForegroundService : Service() {
         }
     }
 
-    private fun startTransparencyFromService() {
+    private fun startTransparencyFromService(intent: Intent? = null) {
         transparencyMonitor.refreshPermission()
         noiseCompensation.refreshPermission()
         if (!transparencyMonitor.hasMicPermission()) {
             transparencyMonitor.reportMicPermissionDenied()
             if (!hasAnyActiveFeature()) stopServiceCleanly()
             return
+        }
+        // DEBUG-only: read NS/AEC toggle extras for off-ear A/B matrix (zero release exposure).
+        // Missing or malformed extras safely default to false (OFF), and gain is conservatively
+        // capped to <= +6.0 dB during debug-harness runs.
+        if (BuildConfig.DEBUG && intent != null &&
+            (intent.hasExtra(EXTRA_NS_ENABLED) || intent.hasExtra(EXTRA_AEC_ENABLED))
+        ) {
+            val nsEnabled = intent.getBooleanExtra(EXTRA_NS_ENABLED, false)
+            val aecEnabled = intent.getBooleanExtra(EXTRA_AEC_ENABLED, false)
+            transparencyMonitor.setNoiseSuppressorEnabled(nsEnabled)
+            transparencyMonitor.setAcousticEchoCancelerEnabled(aecEnabled)
+            if (transparencyMonitor.state.value.gainDb > 6.0f) {
+                transparencyMonitor.setGainDb(6.0f)
+            }
+            runCatching {
+                Log.i(TAG, "DEBUG: Transparency NS=$nsEnabled AEC=$aecEnabled gainDb=${transparencyMonitor.state.value.gainDb}")
+            }
         }
         micTransitionInProgress = true
         val notif = buildNotification(

@@ -263,7 +263,22 @@ class MainActivity : ComponentActivity() {
         // in release builds. Allow intent-triggered start strictly in DEBUG builds for ADB verification.
         if (BuildConfig.DEBUG && incoming.getBooleanExtra(EXTRA_START_TRANSPARENCY, false)) {
             dspVm.refreshTransparencyPermission()
-            sendBoosterServiceAction(HorusBoosterForegroundService.ACTION_START_TRANSPARENCY)
+            val nsEnabled = incoming.getBooleanExtra(HorusBoosterForegroundService.EXTRA_NS_ENABLED, false)
+            val aecEnabled = incoming.getBooleanExtra(HorusBoosterForegroundService.EXTRA_AEC_ENABLED, false)
+            val svc = Intent(this, HorusBoosterForegroundService::class.java).apply {
+                action = HorusBoosterForegroundService.ACTION_START_TRANSPARENCY
+                putExtra(HorusBoosterForegroundService.EXTRA_NS_ENABLED, nsEnabled)
+                putExtra(HorusBoosterForegroundService.EXTRA_AEC_ENABLED, aecEnabled)
+            }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+            }.onFailure { err ->
+                android.util.Log.e("HorusMain", "Failed to start booster FGS action=START_TRANSPARENCY: ${err.message}", err)
+                dspVm.reportTransparencyStartRefused(
+                    err.message?.takeIf { it.isNotBlank() }
+                        ?: "Failed to start Transparency foreground service",
+                )
+            }
         }
     }
 
