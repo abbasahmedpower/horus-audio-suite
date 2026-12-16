@@ -1472,10 +1472,138 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Run explicitly in --release mode with -- --ignored --nocapture for R3 timing"]
+    #[ignore = "Run explicitly in --release mode with -- --ignored --nocapture for P2/R3 timing"]
     fn bench_r3_fxlms_and_secondary_path_release() {
         use std::hint::black_box;
         use std::time::Instant;
+
+        // Exact pre-R3 (edb006f) O(N) shift-array reference for fair same-binary BEFORE vs AFTER
+        // comparison with bit-exact (0 ULP) output equivalence verification.
+        struct ShiftFxLmsBefore {
+            taps: usize,
+            sec_taps: usize,
+            mu: f32,
+            leakage: f32,
+            weights: [f32; MAX_ANC_TAPS],
+            ref_history: [f32; MAX_ANC_TAPS],
+            filtered_ref_history: [f32; MAX_ANC_TAPS],
+            secondary_path: [f32; MAX_SECONDARY_TAPS],
+            music_history: [f32; MAX_SECONDARY_TAPS],
+            dc_prev_in: f32,
+            dc_prev_out: f32,
+        }
+        impl ShiftFxLmsBefore {
+            fn new(taps: usize, sec: &[f32], mu: f32) -> Self {
+                let mut sp = [0.0_f32; MAX_SECONDARY_TAPS];
+                for (d, &s) in sp.iter_mut().zip(sec.iter()) {
+                    *d = s;
+                }
+                Self {
+                    taps,
+                    sec_taps: sec.len(),
+                    mu,
+                    leakage: 0.99999,
+                    weights: [0.0; MAX_ANC_TAPS],
+                    ref_history: [0.0; MAX_ANC_TAPS],
+                    filtered_ref_history: [0.0; MAX_ANC_TAPS],
+                    secondary_path: sp,
+                    music_history: [0.0; MAX_SECONDARY_TAPS],
+                    dc_prev_in: 0.0,
+                    dc_prev_out: 0.0,
+                }
+            }
+            fn reset(&mut self) {
+                self.weights.fill(0.0);
+                self.ref_history.fill(0.0);
+                self.filtered_ref_history.fill(0.0);
+                self.music_history.fill(0.0);
+                self.dc_prev_in = 0.0;
+                self.dc_prev_out = 0.0;
+            }
+            fn subtract_music_reference(&mut self, err_sample: f32, music_sample: f32) -> f32 {
+                for k in (1..self.sec_taps).rev() {
+                    self.music_history[k] = self.music_history[k - 1];
+                }
+                self.music_history[0] = music_sample;
+                let mut m_at_e = 0.0_f32;
+                for m in 0..self.sec_taps {
+                    m_at_e += self.secondary_path[m] * self.music_history[m];
+                }
+                err_sample - m_at_e
+            }
+            fn predict_anti_noise(&mut self, ref_sample: f32) -> f32 {
+                let ref_span = self.taps.max(self.sec_taps).min(MAX_ANC_TAPS);
+                for k in (1..ref_span).rev() {
+                    self.ref_history[k] = self.ref_history[k - 1];
+                }
+                self.ref_history[0] = ref_sample;
+                let mut xf = 0.0_f32;
+                for m in 0..self.sec_taps {
+                    xf += self.secondary_path[m] * self.ref_history[m];
+                }
+                for k in (1..self.taps).rev() {
+                    self.filtered_ref_history[k] = self.filtered_ref_history[k - 1];
+                }
+                self.filtered_ref_history[0] = flush_subnormal(xf);
+                let mut y = 0.0_f32;
+                for k in 0..self.taps {
+                    y -= self.weights[k] * self.ref_history[k];
+                }
+                let y_hp = flush_subnormal(y - self.dc_prev_in + 0.995 * self.dc_prev_out);
+                self.dc_prev_in = flush_subnormal(y);
+                self.dc_prev_out = y_hp;
+                y_hp.clamp(-ANC_OUTPUT_LIMIT_LINEAR, ANC_OUTPUT_LIMIT_LINEAR)
+            }
+            fn adapt_with_error(&mut self, err_sample: f32) {
+                let mut energy = 1e-4_f32;
+                for k in 0..self.taps {
+                    let xf = self.filtered_ref_history[k];
+                    energy += xf * xf;
+                }
+                let step = self.mu / energy;
+                for k in 0..self.taps {
+                    self.weights[k] = flush_subnormal(
+                        self.weights[k] * self.leakage + step * err_sample * self.filtered_ref_history[k],
+                    );
+                }
+            }
+        }
+
+        struct ShiftSecPathBefore {
+            taps: usize,
+            mu: f32,
+            weights: [f32; MAX_SECONDARY_TAPS],
+            exc_history: [f32; MAX_SECONDARY_TAPS],
+        }
+        impl ShiftSecPathBefore {
+            fn new(taps: usize, mu: f32) -> Self {
+                Self {
+                    taps,
+                    mu,
+                    weights: [0.0; MAX_SECONDARY_TAPS],
+                    exc_history: [0.0; MAX_SECONDARY_TAPS],
+                }
+            }
+            fn update_sample(&mut self, exc: f32, resp: f32) -> f32 {
+                for k in (1..self.taps).rev() {
+                    self.exc_history[k] = self.exc_history[k - 1];
+                }
+                self.exc_history[0] = exc;
+                let mut pred = 0.0_f32;
+                let mut energy = 1e-4_f32;
+                for k in 0..self.taps {
+                    let x = self.exc_history[k];
+                    pred += self.weights[k] * x;
+                    energy += x * x;
+                }
+                let err = resp - pred;
+                let step = (self.mu * err) / energy;
+                for k in 0..self.taps {
+                    self.weights[k] += step * self.exc_history[k];
+                }
+                err
+            }
+        }
 
         fn summarize_ns(samples: &mut [f64]) -> (f64, f64) {
             samples.sort_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));
@@ -1489,71 +1617,173 @@ mod tests {
         let n_samples = 48_000usize;
         let runs = 15usize;
         let mut ref_sig = Vec::with_capacity(n_samples);
-        let mut err_sig = Vec::with_capacity(n_samples);
+        let mut primary_sig = Vec::with_capacity(n_samples);
         let mut music_sig = Vec::with_capacity(n_samples);
         for i in 0..n_samples {
             let t = (i as f32) / 48_000.0;
             ref_sig.push(0.25 * (TAU * 180.0 * t).sin() + 0.15 * (TAU * 430.0 * t).cos());
-            err_sig.push(0.10 * (TAU * 180.0 * t + 0.3).sin());
-            music_sig.push(0.20 * (TAU * 1000.0 * t).sin());
+            music_sig.push(0.15 * (TAU * 1000.0 * t).sin());
+        }
+        // Stable causal synthetic primary path: 2-sample delay + attenuation
+        for i in 0..n_samples {
+            let x2 = if i >= 2 { ref_sig[i - 2] } else { 0.0 };
+            let x3 = if i >= 3 { ref_sig[i - 3] } else { 0.0 };
+            primary_sig.push(0.45 * x2 - 0.15 * x3);
         }
 
         for &(w_taps, s_taps) in &[(16usize, 8usize), (64, 32), (128, 64)] {
             let mut sec = vec![0.0_f32; s_taps];
             sec[0] = 0.8;
             sec[1] = 0.2;
+
+            // Pre-compute exact secondary-filtered music at error mic for closed-loop plant
+            let mut music_at_err = Vec::with_capacity(n_samples);
+            for i in 0..n_samples {
+                let m0 = music_sig[i];
+                let m1 = if i >= 1 { music_sig[i - 1] } else { 0.0 };
+                music_at_err.push(0.8 * m0 + 0.2 * m1);
+            }
+
             let mut anc = FxLmsAncController::new(w_taps, 0.05, 1.5);
             anc.set_secondary_path(&sec);
             anc.update_measured_telemetry(Some(0.5), true);
+            let mut before = ShiftFxLmsBefore::new(w_taps, &sec, 0.05);
 
-            // Warmup
-            for i in 0..4096 {
-                let cleaned = anc.subtract_music_reference(err_sig[i], music_sig[i]);
-                let out = anc.process_sample(ref_sig[i], cleaned);
-                black_box(out.anti_noise_sample);
+            // 1. Verify 0.0% bypass + bit-exact (0 ULP) equivalence across full 48,000 samples
+            let mut y_prev_a = 0.0_f32;
+            let mut y_prev_b = 0.0_f32;
+            let mut bypassed_count = 0usize;
+            let mut max_abs_err = 0.0_f32;
+            for i in 0..n_samples {
+                let y_a = anc.predict_anti_noise(ref_sig[i]);
+                let err_a = primary_sig[i] + 0.8 * y_a + 0.2 * y_prev_a + music_at_err[i];
+                let cleaned_a = anc.subtract_music_reference(err_a, music_sig[i]);
+                let out_a = anc.adapt_with_error(cleaned_a);
+                if out_a.bypassed || anc.is_bypassed() {
+                    bypassed_count += 1;
+                }
+                assert!(y_a.is_finite() && y_a.abs() <= ANC_OUTPUT_LIMIT_LINEAR + 1e-6);
+                y_prev_a = y_a;
+
+                let y_b = before.predict_anti_noise(ref_sig[i]);
+                let err_b = primary_sig[i] + 0.8 * y_b + 0.2 * y_prev_b + music_at_err[i];
+                let cleaned_b = before.subtract_music_reference(err_b, music_sig[i]);
+                before.adapt_with_error(cleaned_b);
+                y_prev_b = y_b;
+
+                max_abs_err = max_abs_err.max((y_a - y_b).abs());
             }
+            assert_eq!(bypassed_count, 0, "P2 benchmark MUST have 0 bypassed samples for W={w_taps},S={s_taps}");
+            assert_eq!(max_abs_err, 0.0, "BEFORE vs AFTER mismatch for W={w_taps},S={s_taps}");
 
-            let mut ns_per_sample = Vec::with_capacity(runs);
-            for _ in 0..runs {
-                anc.reset();
+            // 2. Warmup + 15 runs BEFORE (O(N) shift)
+            let mut before_ns = Vec::with_capacity(runs);
+            for r in 0..(runs + 2) {
+                before.reset();
+                let mut yp = 0.0_f32;
                 let t0 = Instant::now();
                 let mut acc = 0.0_f32;
                 for i in 0..n_samples {
-                    let cleaned = anc.subtract_music_reference(err_sig[i], music_sig[i]);
-                    let out = anc.process_sample(ref_sig[i], cleaned);
-                    acc += out.anti_noise_sample;
+                    let y = before.predict_anti_noise(ref_sig[i]);
+                    let err = primary_sig[i] + 0.8 * y + 0.2 * yp + music_at_err[i];
+                    let cleaned = before.subtract_music_reference(err, music_sig[i]);
+                    before.adapt_with_error(cleaned);
+                    yp = y;
+                    acc += y;
                 }
                 black_box(acc);
-                let dt_ns = t0.elapsed().as_nanos() as f64;
-                ns_per_sample.push(dt_ns / (n_samples as f64));
+                if r >= 2 {
+                    before_ns.push((t0.elapsed().as_nanos() as f64) / (n_samples as f64));
+                }
             }
-            let (med, iqr) = summarize_ns(&mut ns_per_sample);
-            let throughput_msps = 1_000.0 / med;
+
+            // 3. Warmup + 15 runs AFTER (O(1) circular buffer, asserting 0 bypass every run)
+            let mut after_ns = Vec::with_capacity(runs);
+            for r in 0..(runs + 2) {
+                anc.reset();
+                let mut yp = 0.0_f32;
+                let t0 = Instant::now();
+                let mut acc = 0.0_f32;
+                for i in 0..n_samples {
+                    let y = anc.predict_anti_noise(ref_sig[i]);
+                    let err = primary_sig[i] + 0.8 * y + 0.2 * yp + music_at_err[i];
+                    let cleaned = anc.subtract_music_reference(err, music_sig[i]);
+                    let out = anc.adapt_with_error(cleaned);
+                    if out.bypassed {
+                        bypassed_count += 1;
+                    }
+                    yp = y;
+                    acc += y;
+                }
+                black_box(acc);
+                assert!(!anc.is_bypassed());
+                if r >= 2 {
+                    after_ns.push((t0.elapsed().as_nanos() as f64) / (n_samples as f64));
+                }
+            }
+            assert_eq!(bypassed_count, 0);
+
+            let (b_med, b_iqr) = summarize_ns(&mut before_ns);
+            let (a_med, a_iqr) = summarize_ns(&mut after_ns);
             println!(
-                "BENCH_R3 FxLms(W={w_taps},S={s_taps}): median={med:.2} ns/sample, IQR={iqr:.2} ns/sample, throughput={throughput_msps:.2} MSamples/s"
+                "BENCH_P2 FxLms(W={w_taps},S={s_taps}) [closed-loop, bypass=0.00%, max_err={max_abs_err:.1}]: BEFORE median={b_med:.2} ns/sample (IQR={b_iqr:.2}, {:.2} MSamples/s) -> AFTER median={a_med:.2} ns/sample (IQR={a_iqr:.2}, {:.2} MSamples/s), speedup={:.2}x",
+                1_000.0 / b_med,
+                1_000.0 / a_med,
+                b_med / a_med
             );
         }
 
-        // SecondaryPathEstimator(64)
-        let mut est = SecondaryPathEstimator::new(64, 0.2);
-        for i in 0..4096 {
-            black_box(est.update_sample(ref_sig[i], err_sig[i]));
+        // SecondaryPathEstimator(S=64): active-path + BEFORE vs AFTER + 0 ULP equivalence
+        let mut resp_sig = Vec::with_capacity(n_samples);
+        for i in 0..n_samples {
+            let x0 = ref_sig[i];
+            let x1 = if i >= 1 { ref_sig[i - 1] } else { 0.0 };
+            resp_sig.push(0.8 * x0 + 0.2 * x1);
         }
-        let mut est_ns = Vec::with_capacity(runs);
-        for _ in 0..runs {
+        let mut est_b = ShiftSecPathBefore::new(64, 0.2);
+        let mut est_a = SecondaryPathEstimator::new(64, 0.2);
+        let mut est_max_err = 0.0_f32;
+        for i in 0..n_samples {
+            let eb = est_b.update_sample(ref_sig[i], resp_sig[i]);
+            let ea = est_a.update_sample(ref_sig[i], resp_sig[i]);
+            est_max_err = est_max_err.max((ea - eb).abs());
+        }
+        assert_eq!(est_max_err, 0.0);
+        assert!(est_a.is_calibrated());
+
+        let mut est_b_ns = Vec::with_capacity(runs);
+        for r in 0..(runs + 2) {
+            let mut e = ShiftSecPathBefore::new(64, 0.2);
+            let t0 = Instant::now();
+            let mut acc = 0.0_f32;
+            for i in 0..n_samples {
+                acc += e.update_sample(ref_sig[i], resp_sig[i]);
+            }
+            black_box(acc);
+            if r >= 2 {
+                est_b_ns.push((t0.elapsed().as_nanos() as f64) / (n_samples as f64));
+            }
+        }
+        let mut est_a_ns = Vec::with_capacity(runs);
+        for r in 0..(runs + 2) {
             let mut e = SecondaryPathEstimator::new(64, 0.2);
             let t0 = Instant::now();
             let mut acc = 0.0_f32;
             for i in 0..n_samples {
-                acc += e.update_sample(ref_sig[i], err_sig[i]);
+                acc += e.update_sample(ref_sig[i], resp_sig[i]);
             }
             black_box(acc);
-            est_ns.push((t0.elapsed().as_nanos() as f64) / (n_samples as f64));
+            if r >= 2 {
+                est_a_ns.push((t0.elapsed().as_nanos() as f64) / (n_samples as f64));
+            }
         }
-        let (med, iqr) = summarize_ns(&mut est_ns);
+        let (b_med, b_iqr) = summarize_ns(&mut est_b_ns);
+        let (a_med, a_iqr) = summarize_ns(&mut est_a_ns);
         println!(
-            "BENCH_R3 SecondaryPathEstimator(S=64): median={med:.2} ns/sample, IQR={iqr:.2} ns/sample, throughput={:.2} MSamples/s",
-            1_000.0 / med
+            "BENCH_P2 SecondaryPathEstimator(S=64) [active, bypass=0.00%, max_err={est_max_err:.1}]: BEFORE median={b_med:.2} ns/sample (IQR={b_iqr:.2}, {:.2} MSamples/s) -> AFTER median={a_med:.2} ns/sample (IQR={a_iqr:.2}, {:.2} MSamples/s), speedup={:.2}x",
+            1_000.0 / b_med,
+            1_000.0 / a_med,
+            b_med / a_med
         );
     }
 
