@@ -173,8 +173,17 @@ fun HorusNoiseControlCard(
                     onClick = {
                         if (hardwareAncSupported) {
                             showAncChoiceDialog = true
+                        } else if (noiseCompensationState.isEnabled) {
+                            showUnsupportedAncNotice = false
+                            onStopVirtualAnc()
                         } else {
-                            showUnsupportedAncNotice = !showUnsupportedAncNotice
+                            showUnsupportedAncNotice = true
+                            onStopTransparency()
+                            if (!noiseCompensationState.hasMicPermission) {
+                                onRequestMicPermission()
+                            } else {
+                                onStartVirtualAnc()
+                            }
                         }
                     },
                     label = { Text(stringResource(R.string.anc_chip_label)) },

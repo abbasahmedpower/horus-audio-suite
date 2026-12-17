@@ -18,6 +18,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -26,6 +27,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
+import com.horus.audiocompanion.audio.boost.BoostPolicyTier
+import com.horus.audiocompanion.audio.boost.HorusBoostPolicy
 import com.horus.audiocompanion.audio.boost.TruthProbeFailureReason
 import com.horus.audiocompanion.service.OemBatteryGuidance
 import androidx.compose.runtime.Composable
@@ -86,9 +89,12 @@ fun BoostHeroScreen(
     onAcceptCalibrationConsent: () -> Unit = {},
     onDeclineCalibrationConsent: () -> Unit = {},
     onRequestMicPermission: () -> Unit = {},
+    onSelectPolicyTier: (BoostPolicyTier) -> Unit = {},
+    onUnlockExtremeBoost: (Boolean) -> Unit = {},
     autoEqState: AutoEqUiState? = null,
     onImportAutoEqText: ((rawText: String, fileName: String) -> Boolean)? = null,
 ) {
+    var showExtremeConfirmDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val oemChecklist = remember(context) { OemBatteryGuidance.buildChecklistForContext(context) }
@@ -185,6 +191,14 @@ fun BoostHeroScreen(
                         onRecalibrate = if (needsMicPermission) onRequestMicPermission else onAcceptCalibrationConsent,
                         onToggleBoost = onToggleBoost,
                         onBoostPercentChange = onBoostPercentChange,
+                        onSelectPolicyTier = onSelectPolicyTier,
+                        onRequestExtremeUnlock = {
+                            if (boostState.extremeBoostUnlocked) {
+                                onSelectPolicyTier(BoostPolicyTier.LAB)
+                            } else {
+                                showExtremeConfirmDialog = true
+                            }
+                        },
                     )
                 }
                 item {
@@ -260,6 +274,14 @@ fun BoostHeroScreen(
                 onRecalibrate = if (needsMicPermission) onRequestMicPermission else onAcceptCalibrationConsent,
                 onToggleBoost = onToggleBoost,
                 onBoostPercentChange = onBoostPercentChange,
+                onSelectPolicyTier = onSelectPolicyTier,
+                onRequestExtremeUnlock = {
+                    if (boostState.extremeBoostUnlocked) {
+                        onSelectPolicyTier(BoostPolicyTier.LAB)
+                    } else {
+                        showExtremeConfirmDialog = true
+                    }
+                },
             )
         }
         if (!oemChecklist.ignoringBatteryOptimizations) {
@@ -340,6 +362,26 @@ fun BoostHeroScreen(
             )
         }
     }
+    if (showExtremeConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showExtremeConfirmDialog = false },
+            title = { Text(stringResource(R.string.boost_extreme_dialog_title)) },
+            text = { Text(stringResource(R.string.boost_extreme_dialog_body)) },
+            confirmButton = {
+                Button(onClick = {
+                    showExtremeConfirmDialog = false
+                    onUnlockExtremeBoost(true)
+                }) {
+                    Text(stringResource(R.string.boost_extreme_dialog_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExtremeConfirmDialog = false }) {
+                    Text(stringResource(R.string.boost_extreme_dialog_cancel))
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -360,6 +402,8 @@ private fun BoostPrimaryControlCard(
     onRecalibrate: () -> Unit,
     onToggleBoost: (Boolean) -> Unit,
     onBoostPercentChange: (Int) -> Unit,
+    onSelectPolicyTier: (BoostPolicyTier) -> Unit = {},
+    onRequestExtremeUnlock: () -> Unit = {},
 ) {
     val sliderCd = stringResource(R.string.boost_slider_cd)
     Card(
@@ -406,12 +450,40 @@ private fun BoostPrimaryControlCard(
                 measuredDeltaDb = measuredDeltaDb,
             )
 
+            val displayPct = HorusBoostPolicy.displayPercentForGainDb(
+                if (boostState.volumeBoostEnabled) boostState.requestedGainDb else 0.0f,
+            )
             Text(
-                text = primaryBoostReadout,
+                text = "$primaryBoostReadout  •  $displayPct%",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+                color = if (boostState.requestedGainDb > 64.0f) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
+            ) {
+                FilterChip(
+                    selected = boostState.policyTier == BoostPolicyTier.DEFAULT_SAFE,
+                    onClick = { onSelectPolicyTier(BoostPolicyTier.DEFAULT_SAFE) },
+                    label = { Text(stringResource(R.string.boost_tier_standard), style = MaterialTheme.typography.labelSmall) },
+                )
+                FilterChip(
+                    selected = boostState.policyTier == BoostPolicyTier.EXTENDED,
+                    onClick = { onSelectPolicyTier(BoostPolicyTier.EXTENDED) },
+                    label = { Text(stringResource(R.string.boost_tier_pro), style = MaterialTheme.typography.labelSmall) },
+                )
+                FilterChip(
+                    selected = boostState.policyTier == BoostPolicyTier.LAB,
+                    onClick = onRequestExtremeUnlock,
+                    label = { Text(stringResource(R.string.boost_tier_extreme), style = MaterialTheme.typography.labelSmall) },
+                )
+            }
 
             Slider(
                 value = boostState.volumeBoostPercent.toFloat(),

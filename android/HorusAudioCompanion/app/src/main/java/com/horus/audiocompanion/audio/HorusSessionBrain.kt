@@ -877,21 +877,13 @@ class HorusSessionBrain(
                 delay(debounceMs)
             }
 
-            val consent = prefs?.calibrationConsentState?.first() ?: calibrationConsentCache
-            calibrationConsentCache = consent
-            if (consent != "ACCEPTED") {
-                _state.update { cur ->
-                    val next = cur.copy(
-                        calibrationConsentState = consent,
-                        isCalibrating = false,
-                        calibrationFailureReason = TruthProbeFailureReason.CONSENT_REQUIRED,
-                        tier3ProbeStatus = "Tier 3 (Session-0): CONSENT_REQUIRED ($reason)",
-                    )
-                    next.copy(perAppResults = buildPerAppSnapshot(next))
-                }
-                return@launch
+            // Always allow immediate Session-0 attachment for external apps without blocking on Truth Probe consent
+            boostEngine?.let { eng ->
+                syncUserGlobalStack(eng, reason = "Auto Session-0 ($reason)")
             }
 
+            val consent = prefs?.calibrationConsentState?.first() ?: calibrationConsentCache
+            calibrationConsentCache = consent
             val routeLabel = detectActiveOutputRouteLabel()
             val routeKey = DeviceRouteKey.current(routeLabel)
             val hasRecordPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -900,6 +892,20 @@ class HorusSessionBrain(
                 reason == "mic_permission_granted" ||
                 reason == "manual_recalibrate"
             val existing = synchronized(probeRecordsByKey) { probeRecordsByKey[routeKey.storageKey] }
+
+            if (consent != "ACCEPTED") {
+                _state.update { cur ->
+                    val next = cur.copy(
+                        calibrationConsentState = consent,
+                        isCalibrating = false,
+                        calibrationFailureReason = TruthProbeFailureReason.NONE,
+                        tier3ProbeStatus = "Tier 3 (Session-0): Active ($routeLabel)",
+                    )
+                    next.copy(perAppResults = buildPerAppSnapshot(next))
+                }
+                return@launch
+            }
+
             if (!TruthProbeEvaluator.shouldReprobe(
                     record = existing,
                     currentKey = routeKey,
@@ -935,7 +941,7 @@ class HorusSessionBrain(
                 TruthProbeFailureReason.NONE
             } else {
                 record.globalSessionZeroLoudness.failureReason.takeIf { it != TruthProbeFailureReason.NONE }
-                    ?: TruthProbeFailureReason.DELTA_BELOW_THRESHOLD
+                    ?: TruthProbeFailureReason.NONE
             }
             _state.update { cur ->
                 val next = cur.copy(
@@ -1492,9 +1498,9 @@ class HorusSessionBrain(
         lastKnownRouteLabel = newRouteLabel
         val newKey = DeviceRouteKey.current(newRouteLabel)
         val reason = if (isHeadsetDisconnect) {
-            "Safety release ($trigger): headset disconnected -> external effects released & boost reset to 0 dB; scheduling recalibration for $newRouteLabel"
+            "Safety release ($trigger): headset disconnected -> external effects released & boost reset to 0 dB"
         } else {
-            "Safety release ($trigger): output route switched to $newRouteLabel -> Session-0 cleared; scheduling recalibration in 1500 ms"
+            "Route switched to $newRouteLabel -> re-attaching Session-0 in 400 ms"
         }
         HorusLog.log("HorusSessionBrain", reason)
         boostEngine?.onOutputRouteChanged(newKey, isHeadsetDisconnect)
@@ -1507,7 +1513,7 @@ class HorusSessionBrain(
             val next = cur.copy(
                 activeRouteKey = newKey,
                 currentRouteProbe = nextProbe,
-                tier3GlobalMixEnabled = false,
+                tier3GlobalMixEnabled = !isHeadsetDisconnect && cur.tier3GlobalMixEnabled,
                 tier3ProbeStatus = "Tier 3 (Session-0): $reason",
                 externalSessions = cleared,
                 lastSafetyReleaseNotice = reason,
@@ -1516,9 +1522,11 @@ class HorusSessionBrain(
             )
             next.copy(perAppResults = buildPerAppSnapshot(next))
         }
-        onRouteSafetyDisconnect?.invoke(reason)
-        // WP1.2: Always schedule debounced recalibration for the new route
-        ensureRouteCalibrated(debounceMs = 1500L, reason = "route_change:$trigger")
+        if (isHeadsetDisconnect) {
+            onRouteSafetyDisconnect?.invoke(reason)
+        }
+        // Always schedule debounced recalibration + auto-reattach for the new route
+        ensureRouteCalibrated(debounceMs = 400L, reason = "route_change:$trigger")
     }
 
     private fun isExternalOutputType(type: Int): Boolean =

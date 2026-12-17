@@ -437,6 +437,8 @@ class MainActivity : ComponentActivity() {
                             sendBoosterServiceAction(HorusBoosterForegroundService.ACTION_STOP_VIRTUAL_ANC)
                         },
                         onBoostPercentChange = maxBoostVm::setVolumeBoostPercent,
+                        onSelectPolicyTier = maxBoostVm::setPolicyTier,
+                        onUnlockExtremeBoost = maxBoostVm::setExtremeBoostUnlocked,
                         onSystemVolumePercentChange = maxBoostVm::setSystemSoundPercent,
                         initialLibrarySegment = requestedLibrarySegment,
                         onRunTruthProbe = maxBoostVm::runPerDeviceTruthProbe,

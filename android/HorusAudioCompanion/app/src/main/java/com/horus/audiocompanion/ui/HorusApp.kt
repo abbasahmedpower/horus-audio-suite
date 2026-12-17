@@ -141,6 +141,8 @@ fun HorusApp(
     onStopTransparencyService: () -> Unit = {},
     onStartVirtualAncService: () -> Unit = {},
     onStopVirtualAncService: () -> Unit = {},
+    onSelectPolicyTier: (com.horus.audiocompanion.audio.boost.BoostPolicyTier) -> Unit = {},
+    onUnlockExtremeBoost: (Boolean) -> Unit = {},
 ) {
     val dashState by horusVm.uiState.collectAsStateWithLifecycle()
     val authSnap by horusVm.authoritativeSnapshot.collectAsStateWithLifecycle()
@@ -382,6 +384,8 @@ fun HorusApp(
                                 onAcceptCalibrationConsent = onAcceptCalibrationConsent,
                                 onDeclineCalibrationConsent = onDeclineCalibrationConsent,
                                 onRequestMicPermission = onRequestMicPermission,
+                                onSelectPolicyTier = onSelectPolicyTier,
+                                onUnlockExtremeBoost = onUnlockExtremeBoost,
                                 autoEqState = autoEqState,
                                 onImportAutoEqText = { raw, name ->
                                     val ok = dspVm.importParametricEqText(raw, name, authSnap.deviceName.takeIf { btConnected } ?: name)

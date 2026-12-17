@@ -43,48 +43,49 @@ class HorusVolumeBoostEngineTest {
     fun policy_enforcesGainLimitsAndMillibelConversion() {
         assertEquals(600, HorusBoostPolicy.dbToMillibels(6.0f).millibels)
         assertEquals(0, HorusBoostPolicy.dbToMillibels(0.0f).millibels)
-        assertEquals(3.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(50), BoostPolicyTier.DEFAULT_SAFE).db, 1e-5f)
-        assertEquals(6.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.DEFAULT_SAFE).db, 1e-5f)
-        assertEquals(8.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(50), BoostPolicyTier.EXTENDED).db, 1e-5f)
-        assertEquals(20.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.EXTENDED).db, 1e-5f)
-        assertEquals(8.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(50), BoostPolicyTier.LAB).db, 1e-5f)
-        assertEquals(64.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.LAB).db, 1e-5f)
-        assertEquals(6400, HorusBoostPolicy.dbToMillibels(64.0f).millibels)
+        assertEquals(12.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(50), BoostPolicyTier.DEFAULT_SAFE).db, 1e-5f)
+        assertEquals(24.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.DEFAULT_SAFE).db, 1e-5f)
+        assertEquals(12.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(50), BoostPolicyTier.EXTENDED).db, 1e-5f)
+        assertEquals(64.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.EXTENDED).db, 1e-5f)
+        assertEquals(12.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(50), BoostPolicyTier.LAB).db, 1e-5f)
+        assertEquals(120.0f, HorusBoostPolicy.intensityToTargetGainDb(RequestedBoostIntensity(100), BoostPolicyTier.LAB).db, 1e-5f)
+        assertEquals(12000, HorusBoostPolicy.dbToMillibels(120.0f).millibels)
 
-        assertNull(HorusBoostPolicy.validateGainDb(9.0f, BoostPolicyTier.DEFAULT_SAFE))
-        assertNull(HorusBoostPolicy.validateGainDb(65.0f, BoostPolicyTier.LAB))
+        assertNull(HorusBoostPolicy.validateGainDb(25.0f, BoostPolicyTier.DEFAULT_SAFE))
+        assertNull(HorusBoostPolicy.validateGainDb(121.0f, BoostPolicyTier.LAB))
         assertNull(HorusBoostPolicy.validateGainDb(-1.0f, BoostPolicyTier.LAB))
         assertNull(HorusBoostPolicy.validateGainDb(Float.NaN, BoostPolicyTier.LAB))
 
-        // Warning tiers 20 / 36 / 48
+        // Warning tiers 20 / 36 / 48 / 64
         assertNull(HorusBoostPolicy.requiredWarningTier(20.0f))
         assertEquals(20, HorusBoostPolicy.requiredWarningTier(20.1f))
         assertEquals(36, HorusBoostPolicy.requiredWarningTier(36.1f))
         assertEquals(48, HorusBoostPolicy.requiredWarningTier(48.1f))
+        assertEquals(64, HorusBoostPolicy.requiredWarningTier(64.1f))
 
-        // Warning gate: 20.0 allowed without confirmation; 20.1 blocked until userConfirmedHighGain
-        val at20 = HorusBoostPolicy.applyBoost(audioSessionId = 42, enabled = true, gainDb = 20.0f, userConfirmedHighGain = false)
-        assertTrue(at20.enabled)
-        assertFalse(at20.highBoostWarningShown)
-        assertEquals(2000, at20.targetGainMb)
+        // Pro tier up to +64.0 dB allowed directly; >64.0 dB gated behind Extreme Boost unlock confirmation
+        val at64 = HorusBoostPolicy.applyBoost(audioSessionId = 42, enabled = true, gainDb = 64.0f, userConfirmedHighGain = false)
+        assertTrue(at64.enabled)
+        assertFalse(at64.highBoostWarningShown)
+        assertEquals(6400, at64.targetGainMb)
 
-        val above20Unconfirmed = HorusBoostPolicy.applyBoost(audioSessionId = 42, enabled = true, gainDb = 20.1f, userConfirmedHighGain = false)
-        assertFalse(above20Unconfirmed.enabled)
-        assertTrue(above20Unconfirmed.highBoostWarningShown)
-        assertEquals(0, above20Unconfirmed.targetGainMb)
+        val above64Unconfirmed = HorusBoostPolicy.applyBoost(audioSessionId = 42, enabled = true, gainDb = 64.1f, userConfirmedHighGain = false)
+        assertFalse(above64Unconfirmed.enabled)
+        assertTrue(above64Unconfirmed.highBoostWarningShown)
+        assertEquals(0, above64Unconfirmed.targetGainMb)
 
-        val above20Confirmed = HorusBoostPolicy.applyBoost(audioSessionId = 42, enabled = true, gainDb = 64.0f, userConfirmedHighGain = true)
-        assertTrue(above20Confirmed.enabled)
-        assertFalse(above20Confirmed.highBoostWarningShown)
-        assertEquals(6400, above20Confirmed.targetGainMb)
+        val above64Confirmed = HorusBoostPolicy.applyBoost(audioSessionId = 42, enabled = true, gainDb = 120.0f, userConfirmedHighGain = true)
+        assertTrue(above64Confirmed.enabled)
+        assertFalse(above64Confirmed.highBoostWarningShown)
+        assertEquals(12000, above64Confirmed.targetGainMb)
 
-        // Session <= 0 must be rejected in applyBoost
-        val invalidSession = HorusBoostPolicy.applyBoost(audioSessionId = 0, enabled = true, gainDb = 10.0f, userConfirmedHighGain = true)
+        // Session < 0 must be rejected in applyBoost (Session 0 is valid global mix)
+        val invalidSession = HorusBoostPolicy.applyBoost(audioSessionId = -1, enabled = true, gainDb = 10.0f, userConfirmedHighGain = true)
         assertFalse(invalidSession.enabled)
 
-        // +64 dB full-scale sine (0 dBFS) through SoftwarePcmProcessor must stay <= -1.0 dBTP (0.89125)
+        // +120 dB full-scale sine (0 dBFS) through SoftwarePcmProcessor must stay <= -1.0 dBTP (0.89125)
         val dsp = com.horus.audiocompanion.audio.SoftwarePcmProcessor(sampleRate = 48000, limiterCeilingDb = -1.0f)
-        dsp.updateFilters(FloatArray(10) { 0f }, preampDb = 0f, digitalGainDb = 64.0f)
+        dsp.updateFilters(FloatArray(10) { 0f }, preampDb = 0f, digitalGainDb = 120.0f)
         val sine = FloatArray(2048) { idx ->
             kotlin.math.sin(2.0 * kotlin.math.PI * 440.0 * (idx / 2) / 48000.0).toFloat()
         }
@@ -114,13 +115,13 @@ class HorusVolumeBoostEngineTest {
 
         // Valid third-party session open + duplicate open
         engine.setMasterEnabled(true)
-        engine.setIntensity(50) // +3.0 dB = 300 mB
+        engine.setIntensity(50) // +12.0 dB = 1200 mB
         engine.onThirdPartySessionOpened("com.spotify.music", 101)
         engine.onThirdPartySessionOpened("com.spotify.music", 101) // duplicate must be idempotent
         engine.awaitIdleForTest()
         assertEquals(1, creations.get())
         assertTrue(handle.enabled)
-        assertEquals(300, handle.lastGainMb)
+        assertEquals(1200, handle.lastGainMb)
 
         // Rapid slider drags: 0 re-creations!
         for (pct in listOf(10, 25, 60, 85, 100)) {
@@ -128,7 +129,7 @@ class HorusVolumeBoostEngineTest {
         }
         engine.awaitIdleForTest()
         assertEquals("Slider drag must NEVER recreate AudioEffect", 1, creations.get())
-        assertEquals(600, handle.lastGainMb)
+        assertEquals(2400, handle.lastGainMb)
 
         // Close releases exactly once
         engine.onThirdPartySessionClosed("com.spotify.music", 101)

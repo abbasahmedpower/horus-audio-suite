@@ -126,12 +126,12 @@ object HorusMultiStageDspMapper {
 
         val (dpBoostDb, leBoostDb) = when {
             hasDp && hasLe && totalBoostDb > 0.1f -> {
-                val dpPart = (totalBoostDb * 0.40f).coerceIn(0.0f, 24.0f)
-                val lePart = (totalBoostDb - dpPart).coerceIn(0.0f, 40.0f)
+                val dpPart = (totalBoostDb * 0.40f).coerceIn(0.0f, 48.0f)
+                val lePart = (totalBoostDb - dpPart).coerceIn(0.0f, 72.0f)
                 dpPart to lePart
             }
-            hasDp -> totalBoostDb.coerceIn(0.0f, 36.0f) to 0.0f
-            hasLe -> 0.0f to totalBoostDb.coerceIn(0.0f, 64.0f)
+            hasDp -> totalBoostDb.coerceIn(0.0f, 48.0f) to 0.0f
+            hasLe -> 0.0f to totalBoostDb.coerceIn(0.0f, HorusBoostPolicy.HARD_CEILING_DB)
             else -> 0.0f to 0.0f
         }
 
@@ -155,6 +155,11 @@ object HorusMultiStageDspMapper {
 
     fun effectiveTenBandsDb(params: HorusExternalDspParams): FloatArray {
         val out = FloatArray(10)
+        val makeupBoostDb = if (params.boostEnabled && params.targetGainDb > 24.0f) {
+            ((params.targetGainDb - 24.0f) * 0.125f).coerceIn(0.0f, 12.0f)
+        } else {
+            0.0f
+        }
         for (i in 0 until 10) {
             val base = if (!params.eqBypass && i < params.eqBandsDb.size && params.eqBandsDb[i].isFinite()) {
                 params.eqBandsDb[i].coerceIn(-12.0f, 12.0f)
@@ -162,7 +167,7 @@ object HorusMultiStageDspMapper {
                 0.0f
             }
             val night = if (params.nightModeEnabled) NIGHT_MODE_HF_ROLLOFF_DB[i] else 0.0f
-            out[i] = (base + night).coerceIn(-15.0f, 15.0f)
+            out[i] = (base + night + makeupBoostDb).coerceIn(-15.0f, 15.0f)
         }
         return out
     }
@@ -344,10 +349,27 @@ class HorusMultiStageEffectHandle(
             }
         }
 
-        // Stage 2: LoudnessEnhancer
+        // Stage 2: LoudnessEnhancer (with automatic HAL ceiling binary-search fallback)
         if (leLocal != null) {
             runCatching {
-                leLocal.setTargetGain(stages.loudnessEnhancerMb)
+                var appliedMb = stages.loudnessEnhancerMb
+                val directOk = runCatching { leLocal.setTargetGain(appliedMb) }.isSuccess
+                if (!directOk && appliedMb > 0) {
+                    var lo = 0
+                    var hi = appliedMb
+                    var best = 0
+                    while (lo <= hi) {
+                        val mid = lo + (hi - lo) / 2
+                        if (runCatching { leLocal.setTargetGain(mid) }.isSuccess) {
+                            best = mid
+                            lo = mid + 50
+                        } else {
+                            hi = mid - 50
+                        }
+                    }
+                    appliedMb = best
+                    runCatching { leLocal.setTargetGain(appliedMb) }
+                }
                 val res = leLocal.setEnabled(stages.leEnabled)
                 if (stages.leEnabled && res == AudioEffect.SUCCESS && leLocal.enabled) {
                     anyEnabled = true

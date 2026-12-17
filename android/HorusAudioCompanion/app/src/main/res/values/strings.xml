@@ -524,4 +524,11 @@
     <string name="settings_rating_desc_fmt">You have completed %1$d sessions. Share feedback or star on GitHub!</string>
     <string name="settings_rating_star_btn">Rate / Star</string>
     <string name="settings_rating_dismiss_btn">Dismiss</string>
+    <string name="boost_tier_standard">Standard +24 dB</string>
+    <string name="boost_tier_pro">Pro +64 dB</string>
+    <string name="boost_tier_extreme">Extreme +120 dB</string>
+    <string name="boost_extreme_dialog_title">Unlock Extreme Boost (+120 dB / 1000%)</string>
+    <string name="boost_extreme_dialog_body">Extreme Boost unlocks up to +120 dB digital gain with the -1.0 dBTP True-Peak Limiter active. Start at moderate levels and protect your hearing and speakers.</string>
+    <string name="boost_extreme_dialog_confirm">Unlock +120 dB</string>
+    <string name="boost_extreme_dialog_cancel">Keep +64 dB</string>
 </resources>

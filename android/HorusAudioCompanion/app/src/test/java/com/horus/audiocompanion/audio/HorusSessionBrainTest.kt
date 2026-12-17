@@ -214,18 +214,18 @@ class HorusSessionBrainTest {
         val syncedActive = tracker.syncFromEngineSessions(engine.state.value.activeSessions)
         assertEquals(1, creations)
         assertTrue(enabledFlag)
-        assertEquals(300, lastGainMb)
+        assertEquals(1200, lastGainMb)
         assertEquals(SessionEffectResult.APPLIED, syncedActive.single().result)
-        assertTrue(syncedActive.single().reason.contains("+3.0 dB"))
+        assertTrue(syncedActive.single().reason.contains("+12.0 dB"))
 
-        // User drags slider to 100% -> gain updates to +6.0 dB without recreating handle
+        // User drags slider to 100% -> gain updates to +24.0 dB without recreating handle
         HorusSessionAttachCoordinator.syncBoostParameters(engine, enabled = true, percent = 100)
         assertTrue(engine.awaitIdleForTest())
         val syncedMax = tracker.syncFromEngineSessions(engine.state.value.activeSessions)
         assertEquals(1, creations)
-        assertEquals(600, lastGainMb)
+        assertEquals(2400, lastGainMb)
         assertEquals(SessionEffectResult.APPLIED, syncedMax.single().result)
-        assertTrue(syncedMax.single().reason.contains("+6.0 dB"))
+        assertTrue(syncedMax.single().reason.contains("+24.0 dB"))
 
         // Control loss callback from OEM HAL -> session honestly transitions to REFUSED
         capturedOnControlLost?.invoke(com.horus.audiocompanion.audio.boost.AudioSessionId(202))

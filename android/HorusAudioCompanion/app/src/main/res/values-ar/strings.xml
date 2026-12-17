@@ -524,4 +524,11 @@
     <string name="settings_rating_desc_fmt">أتممت %1$d جلسات. شاركنا رأيك أو ادعمنا بنجمة على GitHub!</string>
     <string name="settings_rating_star_btn">تقييم / نجمة</string>
     <string name="settings_rating_dismiss_btn">تجاهل</string>
+    <string name="boost_tier_standard">قياسي +24 dB</string>
+    <string name="boost_tier_pro">احترافي +64 dB</string>
+    <string name="boost_tier_extreme">فائق +120 dB</string>
+    <string name="boost_extreme_dialog_title">فتح التعزيز الفائق (+120 dB / 1000%)</string>
+    <string name="boost_extreme_dialog_body">يفتح التعزيز الفائق كسباً رقمياً حتى +120 dB مع بقاء محدّد الذروة -1.0 dBTP نشطاً. ابدأ بمستويات معتدلة لحماية سمعك والسماعات.</string>
+    <string name="boost_extreme_dialog_confirm">فتح +120 dB</string>
+    <string name="boost_extreme_dialog_cancel">الإبقاء على +64 dB</string>
 </resources>

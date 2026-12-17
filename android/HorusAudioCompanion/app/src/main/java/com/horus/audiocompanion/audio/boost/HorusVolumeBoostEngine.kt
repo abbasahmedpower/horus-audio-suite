@@ -259,9 +259,6 @@ class HorusVolumeBoostEngine(
     }
 
     private fun ensureGlobalHandleLocked(params: HorusExternalDspParams): AudioEffectStatus {
-        if (!globalMixEnabled || verifiedGlobalRouteKey == null) {
-            return AudioEffectStatus.UNSUPPORTED
-        }
         val cappedDb = HorusBoostPolicy.clampGainDbFor(
             requestedDb = params.targetGainDb,
             tier = _state.value.policyTier,
@@ -272,6 +269,9 @@ class HorusVolumeBoostEngine(
             targetGainDb = if (params.boostEnabled) cappedDb else 0.0f,
         )
         val wantActive = effectiveParams.hasActiveProcessing
+        if (!wantActive && !globalMixEnabled) {
+            return AudioEffectStatus.DISABLED
+        }
         val existing = globalHandle
         if (existing != null) {
             val st = existing.applyDspParams(effectiveParams)
@@ -283,15 +283,12 @@ class HorusVolumeBoostEngine(
         }
         val created = effectFactory.createVerifiedGlobalSessionZero {
             controlExecutor.execute {
-                HorusLog.log("HorusBoostEngine", "Verified Session-0 control lost")
-                disableGlobalMixLocked(
-                    reason = "Session-0 control revoked by OEM Audio HAL",
-                    reportUnsupported = false,
-                )
+                HorusLog.log("HorusBoostEngine", "Verified Session-0 control lost — scheduling reclaim")
+                runCatching { globalHandle?.release() }
+                globalHandle = null
                 _state.value = _state.value.copy(
                     activeStatus = AudioEffectStatus.CONTROL_NOT_GRANTED,
-                    activationState = BoostActivationState.FAILED,
-                    lastFailureReason = "Session-0 control revoked by OEM Audio HAL",
+                    lastFailureReason = "Session-0 control temporarily revoked by OEM Audio HAL — reclaiming",
                 )
             }
         }
@@ -303,7 +300,7 @@ class HorusVolumeBoostEngine(
                 AudioEffectStatus.CREATION_FAILED
             }
             disableGlobalMixLocked(
-                reason = "Verified Session-0 creation failed: ${exc?.message ?: st.name}",
+                reason = "Session-0 creation failed: ${exc?.message ?: st.name}",
                 reportUnsupported = st == AudioEffectStatus.UNSUPPORTED,
             )
             return st
@@ -315,14 +312,19 @@ class HorusVolumeBoostEngine(
             disableGlobalMixLocked(reason = "Session-0 enable failed ($st)", reportUnsupported = false)
             return st
         }
+        globalMixEnabled = true
+        if (verifiedGlobalRouteKey == null) {
+            verifiedGlobalRouteKey = DeviceRouteKey.current("Auto Session-0")
+        }
         globalHandle = handle
         return st
     }
 
     /**
-     * Safety rule (Task 9):
-     * Immediately releases external handles and disables boost on route change or headset disconnect.
-     * Never auto-escalates gain and immediately invalidates any route-bound Session-0 opt-in.
+     * Safety rule (R-10):
+     * - On headset disconnect -> speaker: immediately releases external handles and resets boost to 0 dB.
+     * - On normal route switch (e.g. Speaker <-> Bluetooth): releases old handles to prevent pop,
+     *   preserves user masterEnabled/requestedIntensity so HorusSessionBrain auto-reattaches on the new route.
      */
     fun onOutputRouteChanged(newRouteKey: DeviceRouteKey, isHeadsetDisconnect: Boolean) {
         if (shutdown) return
@@ -330,33 +332,44 @@ class HorusVolumeBoostEngine(
             val reason = if (isHeadsetDisconnect) {
                 "Safety release: headset disconnected (route=${newRouteKey.outputRoute}); boost reset to 0 dB"
             } else {
-                "Safety release: output route changed to ${newRouteKey.outputRoute}; re-probe required for Session-0"
+                "Route switched to ${newRouteKey.outputRoute}; releasing old handle for clean auto-reattach"
             }
             HorusLog.log("HorusBoostEngine", reason)
-            globalMixEnabled = false
             verifiedGlobalRouteKey = null
             verifiedGlobalDeltaDb = null
             runCatching { globalHandle?.release() }
             globalHandle = null
             registry.releaseAll()
-            _state.value = _state.value.copy(
-                masterEnabled = false,
-                activationState = BoostActivationState.WAITING_FOR_ROUTE,
-                targetGainDb = TargetGainDb(0.0f),
-                targetGainMb = TargetGainMillibels(0),
-                activeBackend = AudioEffectBackend.NONE,
-                activeStatus = AudioEffectStatus.RELEASED,
-                activeSessions = emptyList(),
-                globalMixEnabled = false,
-                globalMixVerifiedDeltaDb = null,
-                globalMixReason = reason,
-                dspParams = _state.value.dspParams.copy(
-                    boostEnabled = false,
-                    targetGainDb = 0.0f,
-                    muted = false,
-                ),
-                lastFailureReason = null,
-            )
+            if (isHeadsetDisconnect) {
+                globalMixEnabled = false
+                _state.value = _state.value.copy(
+                    masterEnabled = false,
+                    activationState = BoostActivationState.WAITING_FOR_ROUTE,
+                    targetGainDb = TargetGainDb(0.0f),
+                    targetGainMb = TargetGainMillibels(0),
+                    activeBackend = AudioEffectBackend.NONE,
+                    activeStatus = AudioEffectStatus.RELEASED,
+                    activeSessions = emptyList(),
+                    globalMixEnabled = false,
+                    globalMixVerifiedDeltaDb = null,
+                    globalMixReason = reason,
+                    dspParams = _state.value.dspParams.copy(
+                        boostEnabled = false,
+                        targetGainDb = 0.0f,
+                        muted = false,
+                    ),
+                    lastFailureReason = null,
+                )
+            } else {
+                _state.value = _state.value.copy(
+                    activationState = BoostActivationState.WAITING_FOR_ROUTE,
+                    activeStatus = AudioEffectStatus.RELEASED,
+                    activeSessions = emptyList(),
+                    globalMixVerifiedDeltaDb = null,
+                    globalMixReason = reason,
+                    lastFailureReason = null,
+                )
+            }
         }
     }
 

@@ -8,8 +8,9 @@ import com.horus.audiocompanion.ui.theme.ThemeMode
 data class HorusSettingsSnapshot(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
-    val maxBoostLimitDb: Float = 20.0f,
+    val maxBoostLimitDb: Float = 64.0f,
     val boostWarningThresholdDb: Float = 20.0f,
+    val extremeBoostUnlocked: Boolean = false,
     val enabledGuards: Set<GuardId> = GuardId.entries.toSet(),
     val sessionLaunchCount: Int = 0,
     val ratingPromptDismissed: Boolean = false,
@@ -36,8 +37,9 @@ object HorusSettingsBackupCodec {
               "schema_version": ${HorusSettingsSnapshot.BACKUP_SCHEMA_VERSION},
               "theme_mode": "${snapshot.themeMode.name}",
               "app_language": "${snapshot.appLanguage.name}",
-              "max_boost_limit_db": ${snapshot.maxBoostLimitDb.coerceIn(6.0f, 64.0f)},
-              "boost_warning_threshold_db": ${snapshot.boostWarningThresholdDb.coerceIn(6.0f, 48.0f)},
+              "max_boost_limit_db": ${snapshot.maxBoostLimitDb.coerceIn(6.0f, 120.0f)},
+              "boost_warning_threshold_db": ${snapshot.boostWarningThresholdDb.coerceIn(6.0f, 64.0f)},
+              "extreme_boost_unlocked": ${snapshot.extremeBoostUnlocked},
               "enabled_guards": [$guardsJson]
             }
         """.trimIndent()
@@ -58,10 +60,11 @@ object HorusSettingsBackupCodec {
         val lang = root["app_language"]?.toString()
             ?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() }
             ?: AppLanguage.SYSTEM
-        val maxBoost = ((root["max_boost_limit_db"] as? Number)?.toFloat() ?: 20.0f)
-            .takeIf { it.isFinite() }?.coerceIn(6.0f, 64.0f) ?: 20.0f
+        val maxBoost = ((root["max_boost_limit_db"] as? Number)?.toFloat() ?: 64.0f)
+            .takeIf { it.isFinite() }?.coerceIn(6.0f, 120.0f) ?: 64.0f
         val warnDb = ((root["boost_warning_threshold_db"] as? Number)?.toFloat() ?: 20.0f)
-            .takeIf { it.isFinite() }?.coerceIn(6.0f, 48.0f) ?: 20.0f
+            .takeIf { it.isFinite() }?.coerceIn(6.0f, 64.0f) ?: 20.0f
+        val extremeUnlocked = (root["extreme_boost_unlocked"] as? Boolean) ?: (maxBoost > 64.0f)
 
         val rawGuards = root["enabled_guards"] as? List<*>
         val parsedGuards = if (rawGuards == null) {
@@ -77,6 +80,7 @@ object HorusSettingsBackupCodec {
             appLanguage = lang,
             maxBoostLimitDb = maxBoost,
             boostWarningThresholdDb = warnDb,
+            extremeBoostUnlocked = extremeUnlocked,
             enabledGuards = parsedGuards,
         )
     }

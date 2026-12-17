@@ -63,6 +63,7 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val MAX_BOOST_LIMIT_DB = floatPreferencesKey("max_boost_limit_db")
         val BOOST_WARN_THRESHOLD_DB = floatPreferencesKey("boost_warn_threshold_db")
+        val EXTREME_BOOST_UNLOCKED = booleanPreferencesKey("extreme_boost_unlocked")
         val ENABLED_GUARDS = stringPreferencesKey("enabled_guards")
         val SESSION_LAUNCH_COUNT = intPreferencesKey("session_launch_count")
         val RATING_PROMPT_DISMISSED = booleanPreferencesKey("rating_prompt_dismissed")
@@ -184,8 +185,9 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
     val settingsSnapshot: Flow<HorusSettingsSnapshot> = safeData.map { prefs ->
         val theme = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK
         val lang = prefs[Keys.APP_LANGUAGE]?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() } ?: AppLanguage.SYSTEM
-        val maxLimit = (prefs[Keys.MAX_BOOST_LIMIT_DB] ?: 20.0f).coerceIn(6.0f, 64.0f)
-        val warnThreshold = (prefs[Keys.BOOST_WARN_THRESHOLD_DB] ?: 20.0f).coerceIn(6.0f, 48.0f)
+        val extremeUnlocked = prefs[Keys.EXTREME_BOOST_UNLOCKED] ?: false
+        val maxLimit = (prefs[Keys.MAX_BOOST_LIMIT_DB] ?: 64.0f).coerceIn(6.0f, if (extremeUnlocked) 120.0f else 120.0f)
+        val warnThreshold = (prefs[Keys.BOOST_WARN_THRESHOLD_DB] ?: 20.0f).coerceIn(6.0f, 64.0f)
         val guards = prefs[Keys.ENABLED_GUARDS]?.let { csv ->
             if (csv.isBlank()) emptySet() else csv.split(",").mapNotNull { n -> runCatching { GuardId.valueOf(n) }.getOrNull() }.toSet()
         } ?: GuardId.entries.toSet()
@@ -194,6 +196,7 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
             appLanguage = lang,
             maxBoostLimitDb = maxLimit,
             boostWarningThresholdDb = warnThreshold,
+            extremeBoostUnlocked = extremeUnlocked,
             enabledGuards = guards,
             sessionLaunchCount = (prefs[Keys.SESSION_LAUNCH_COUNT] ?: 0).coerceAtLeast(0),
             ratingPromptDismissed = prefs[Keys.RATING_PROMPT_DISMISSED] ?: false,
@@ -210,8 +213,19 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
 
     suspend fun setBoostLimits(maxBoostLimitDb: Float, warningThresholdDb: Float) {
         context.horusDataStore.edit {
-            it[Keys.MAX_BOOST_LIMIT_DB] = maxBoostLimitDb.coerceIn(6.0f, 64.0f)
-            it[Keys.BOOST_WARN_THRESHOLD_DB] = warningThresholdDb.coerceIn(6.0f, 48.0f)
+            it[Keys.MAX_BOOST_LIMIT_DB] = maxBoostLimitDb.coerceIn(6.0f, 120.0f)
+            it[Keys.BOOST_WARN_THRESHOLD_DB] = warningThresholdDb.coerceIn(6.0f, 64.0f)
+        }
+    }
+
+    suspend fun setExtremeBoostUnlocked(unlocked: Boolean) {
+        context.horusDataStore.edit {
+            it[Keys.EXTREME_BOOST_UNLOCKED] = unlocked
+            if (unlocked) {
+                it[Keys.MAX_BOOST_LIMIT_DB] = 120.0f
+            } else if ((it[Keys.MAX_BOOST_LIMIT_DB] ?: 64.0f) > 64.0f) {
+                it[Keys.MAX_BOOST_LIMIT_DB] = 64.0f
+            }
         }
     }
 
@@ -229,8 +243,9 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         context.horusDataStore.edit {
             it[Keys.THEME_MODE] = snapshot.themeMode.name
             it[Keys.APP_LANGUAGE] = snapshot.appLanguage.name
-            it[Keys.MAX_BOOST_LIMIT_DB] = snapshot.maxBoostLimitDb.coerceIn(6.0f, 64.0f)
-            it[Keys.BOOST_WARN_THRESHOLD_DB] = snapshot.boostWarningThresholdDb.coerceIn(6.0f, 48.0f)
+            it[Keys.MAX_BOOST_LIMIT_DB] = snapshot.maxBoostLimitDb.coerceIn(6.0f, 120.0f)
+            it[Keys.BOOST_WARN_THRESHOLD_DB] = snapshot.boostWarningThresholdDb.coerceIn(6.0f, 64.0f)
+            it[Keys.EXTREME_BOOST_UNLOCKED] = snapshot.extremeBoostUnlocked
             it[Keys.ENABLED_GUARDS] = snapshot.enabledGuards.sortedBy { g -> g.ordinal }.joinToString(",") { g -> g.name }
         }
     }

@@ -10,9 +10,9 @@ class MaxBoostControllerTest {
     fun sliderPercentToGainDb_mapsBoundsAccurately() {
         assertEquals(0.0f, MaxBoostMath.sliderPercentToGainDb(-10), 1e-5f)
         assertEquals(0.0f, MaxBoostMath.sliderPercentToGainDb(0), 1e-5f)
-        assertEquals(32.0f, MaxBoostMath.sliderPercentToGainDb(50), 1e-5f)
-        assertEquals(64.0f, MaxBoostMath.sliderPercentToGainDb(100), 1e-5f)
-        assertEquals(64.0f, MaxBoostMath.sliderPercentToGainDb(250), 1e-5f)
+        assertEquals(60.0f, MaxBoostMath.sliderPercentToGainDb(50), 1e-5f)
+        assertEquals(120.0f, MaxBoostMath.sliderPercentToGainDb(100), 1e-5f)
+        assertEquals(120.0f, MaxBoostMath.sliderPercentToGainDb(250), 1e-5f)
     }
 
     @Test
@@ -55,8 +55,8 @@ class MaxBoostControllerTest {
 
     @Test
     fun sliderPercentToGainDb_respectsPolicyTierCeiling() {
-        assertEquals(6.0f, MaxBoostMath.sliderPercentToGainDb(100, BoostPolicyTier.DEFAULT_SAFE), 1e-5f)
-        assertEquals(20.0f, MaxBoostMath.sliderPercentToGainDb(100, BoostPolicyTier.EXTENDED), 1e-5f)
-        assertEquals(64.0f, MaxBoostMath.sliderPercentToGainDb(100, BoostPolicyTier.LAB), 1e-5f)
+        assertEquals(24.0f, MaxBoostMath.sliderPercentToGainDb(100, BoostPolicyTier.DEFAULT_SAFE), 1e-5f)
+        assertEquals(64.0f, MaxBoostMath.sliderPercentToGainDb(100, BoostPolicyTier.EXTENDED), 1e-5f)
+        assertEquals(120.0f, MaxBoostMath.sliderPercentToGainDb(100, BoostPolicyTier.LAB), 1e-5f)
     }
 }

@@ -198,8 +198,8 @@ class HorusAudioManager(
 
     companion object {
         const val MIN_BOOST_DB = 0.0f
-        const val MAX_PATH_A_BOOST_DB = 64.0f
-        const val MAX_PATH_B_LOUDNESS_MB = 1500 // +15.0 dB safe OS effect ceiling (millibels)
+        const val MAX_PATH_A_BOOST_DB = 120.0f
+        const val MAX_PATH_B_LOUDNESS_MB = 12000 // +120.0 dB full multi-tier range (millibels)
         const val MANDATORY_LIMITER_CEILING_DBTP = -1.0f
     }
 

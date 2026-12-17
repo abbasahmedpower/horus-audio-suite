@@ -86,4 +86,6 @@ class MaxBoostViewModel @Inject constructor(
     fun setExperimentalCaptureOptIn(enabled: Boolean) = sessionBrain.setExperimentalCaptureOptIn(enabled)
     fun setSystemSoundPercent(percent: Int) = controller.setSystemSoundPercent(percent)
     fun setOverlayEnabled(enabled: Boolean) = controller.setOverlayEnabled(enabled)
+    fun setExtremeBoostUnlocked(unlocked: Boolean) = controller.setExtremeBoostUnlocked(unlocked)
+    fun setPolicyTier(tier: com.horus.audiocompanion.audio.boost.BoostPolicyTier) = controller.setPolicyTier(tier)
 }

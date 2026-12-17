@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
  * Zero Android Context dependencies so every boundary can be unit-tested on JVM.
  */
 object MaxBoostMath {
-    const val MAX_GAIN_DB: Float = 64.0f
+    const val MAX_GAIN_DB: Float = 120.0f
     const val WARNING_GATE_DB: Float = 20.0f
     const val LIMITER_CEILING_DB: Float = -1.0f
 
@@ -77,7 +77,8 @@ data class MaxBoostUiState(
     val volumeBoostEnabled: Boolean = false,
     val volumeBoostPercent: Int = 0,
     val policyTier: BoostPolicyTier = BoostPolicyTier.EXTENDED,
-    val userMaxBoostLimitDb: Float = 20.0f,
+    val userMaxBoostLimitDb: Float = 64.0f,
+    val extremeBoostUnlocked: Boolean = false,
     val requestedGainDb: Float = 0.0f,
     val appliedGainDb: Float = 0.0f,
     val limiterCeilingDb: Float = MaxBoostMath.LIMITER_CEILING_DB,
@@ -137,7 +138,7 @@ class MaxBoostController(
             val savedPercent = prefs.maxBoostPercent.first()
             val savedOverlay = prefs.overlayEnabled.first()
             val initialSettings = prefs.settingsSnapshot.first()
-            val maxLimitDb = initialSettings.maxBoostLimitDb.coerceIn(6.0f, 64.0f)
+            val maxLimitDb = initialSettings.maxBoostLimitDb.coerceIn(6.0f, 120.0f)
             val userTier = HorusBoostPolicy.tierForMaxLimitDb(maxLimitDb)
             val reqDb = MaxBoostMath.sliderPercentToGainDb(savedPercent, userTier)
                 .coerceAtMost(maxLimitDb)
@@ -147,6 +148,7 @@ class MaxBoostController(
                 volumeBoostPercent = savedPercent,
                 policyTier = userTier,
                 userMaxBoostLimitDb = maxLimitDb,
+                extremeBoostUnlocked = initialSettings.extremeBoostUnlocked,
                 requestedGainDb = reqDb,
                 appliedGainDb = 0.0f,
                 overlayEnabled = savedOverlay,
@@ -156,16 +158,17 @@ class MaxBoostController(
 
         scope.launch {
             prefs.settingsSnapshot.collect { settings ->
-                val maxLimitDb = settings.maxBoostLimitDb.coerceIn(6.0f, 64.0f)
+                val maxLimitDb = settings.maxBoostLimitDb.coerceIn(6.0f, 120.0f)
                 val userTier = HorusBoostPolicy.tierForMaxLimitDb(maxLimitDb)
                 val cur = _state.value
-                if (cur.userMaxBoostLimitDb != maxLimitDb || cur.policyTier != userTier) {
+                if (cur.userMaxBoostLimitDb != maxLimitDb || cur.policyTier != userTier || cur.extremeBoostUnlocked != settings.extremeBoostUnlocked) {
                     val reqDb = MaxBoostMath.sliderPercentToGainDb(cur.volumeBoostPercent, userTier)
                         .coerceAtMost(maxLimitDb)
                     musicPlayer.setMaxBoost(cur.volumeBoostEnabled, cur.volumeBoostPercent, userTier)
                     _state.value = cur.copy(
                         policyTier = userTier,
                         userMaxBoostLimitDb = maxLimitDb,
+                        extremeBoostUnlocked = settings.extremeBoostUnlocked,
                         requestedGainDb = reqDb,
                     )
                     recomputeDspState(musicPlayer.state.value)
@@ -230,13 +233,22 @@ class MaxBoostController(
     fun setPolicyTier(tier: BoostPolicyTier) {
         val cur = _state.value
         val reqDb = MaxBoostMath.sliderPercentToGainDb(cur.volumeBoostPercent, tier)
-            .coerceAtMost(cur.userMaxBoostLimitDb.coerceAtLeast(tier.maxGainDb))
+            .coerceAtMost(tier.maxGainDb)
         musicPlayer.setMaxBoost(cur.volumeBoostEnabled, cur.volumeBoostPercent, tier)
         _state.value = cur.copy(
             policyTier = tier,
+            userMaxBoostLimitDb = tier.maxGainDb,
             requestedGainDb = reqDb,
         )
         recomputeDspState(musicPlayer.state.value)
+    }
+
+    fun setExtremeBoostUnlocked(unlocked: Boolean) {
+        scope.launch {
+            prefs.setExtremeBoostUnlocked(unlocked)
+        }
+        val targetTier = if (unlocked) BoostPolicyTier.LAB else BoostPolicyTier.EXTENDED
+        setPolicyTier(targetTier)
     }
 
     /**

@@ -186,21 +186,21 @@ class HorusExternalBoostHardeningTest {
 
     @Test
     fun policy_singleSourceOfTruthReconcilesPerTierAndPerBackendCaps() {
-        // DEFAULT_SAFE = 6 dB everywhere
-        assertEquals(6.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.DEFAULT_SAFE, AudioEffectBackend.HORUS_PCM_DSP), 1e-4f)
-        assertEquals(6.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.DEFAULT_SAFE, AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER), 1e-4f)
-        assertEquals(6.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.DEFAULT_SAFE, AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO), 1e-4f)
+        // DEFAULT_SAFE (Standard) = 24 dB everywhere
+        assertEquals(24.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.DEFAULT_SAFE, AudioEffectBackend.HORUS_PCM_DSP), 1e-4f)
+        assertEquals(24.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.DEFAULT_SAFE, AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER), 1e-4f)
+        assertEquals(24.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.DEFAULT_SAFE, AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO), 1e-4f)
 
-        // EXTENDED = 20 dB across PCM, native per-session, and Session-0
-        assertEquals(20.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.EXTENDED, AudioEffectBackend.HORUS_PCM_DSP), 1e-4f)
-        assertEquals(20.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.EXTENDED, AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER), 1e-4f)
-        assertEquals(20.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.EXTENDED, AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO), 1e-4f)
+        // EXTENDED (Pro) = 64 dB across PCM, native per-session, and Session-0
+        assertEquals(64.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.EXTENDED, AudioEffectBackend.HORUS_PCM_DSP), 1e-4f)
+        assertEquals(64.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.EXTENDED, AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER), 1e-4f)
+        assertEquals(64.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.EXTENDED, AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO), 1e-4f)
 
-        // LAB = 64 dB across PCM, Capture, native Android effects, and Session-0
-        assertEquals(64.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.HORUS_PCM_DSP), 1e-4f)
-        assertEquals(64.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.EXPERIMENTAL_PLAYBACK_CAPTURE), 1e-4f)
-        assertEquals(64.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER), 1e-4f)
-        assertEquals(64.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO), 1e-4f)
+        // LAB (Extreme) = 120 dB across PCM, Capture, native Android effects, and Session-0
+        assertEquals(120.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.HORUS_PCM_DSP), 1e-4f)
+        assertEquals(120.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.EXPERIMENTAL_PLAYBACK_CAPTURE), 1e-4f)
+        assertEquals(120.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER), 1e-4f)
+        assertEquals(120.0f, HorusBoostPolicy.maxGainDbFor(BoostPolicyTier.LAB, AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO), 1e-4f)
     }
 
     // --- Task 3: Shizuku Session Discovery ---
