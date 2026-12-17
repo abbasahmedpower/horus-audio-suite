@@ -232,18 +232,18 @@ fun HorusSettingsScreen(
                         style = MaterialTheme.typography.labelLarge,
                     )
                     Slider(
-                        value = settingsSnapshot.maxBoostLimitDb,
+                        value = settingsSnapshot.maxBoostLimitDb.coerceIn(6f, 120f),
                         onValueChange = { onUpdateBoostLimits(it, settingsSnapshot.boostWarningThresholdDb) },
-                        valueRange = 6f..64f,
+                        valueRange = 6f..120f,
                     )
                     Text(
                         stringResource(R.string.settings_warn_threshold_fmt, settingsSnapshot.boostWarningThresholdDb),
                         style = MaterialTheme.typography.labelLarge,
                     )
                     Slider(
-                        value = settingsSnapshot.boostWarningThresholdDb,
+                        value = settingsSnapshot.boostWarningThresholdDb.coerceIn(6f, 64f),
                         onValueChange = { onUpdateBoostLimits(settingsSnapshot.maxBoostLimitDb, it) },
-                        valueRange = 6f..48f,
+                        valueRange = 6f..64f,
                     )
                     OutlinedButton(onClick = onResetHighGainConfirmation) {
                         Text(stringResource(R.string.settings_reset_warn_btn))

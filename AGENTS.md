@@ -25,9 +25,14 @@ R-04 ONE WORK PACKAGE AT A TIME: do only the pasted WP. Max ~12 files changed pe
 R-05 PROOF OF COMPLETION: you may write DONE only after pasting the real command output (tail) of the verification commands listed in the WP and saving it under docs/evidence/. If a command fails, show the error; do not paraphrase success.
 R-06 EARBUDS ARE READ-ONLY: no firmware flashing, no GATT/AT writes except through SafetyGate with dry-run + explicit human confirmation. No remote/cloud AI repair that writes to hardware.
 R-07 LEGAL: decompiled third-party apps (e.g. a commercial volume booster, MX Player) are BEHAVIOR references only. Never copy code, identifiers, strings, assets; never add them to the repo. Do not bypass Android security (no exploits, no privilege escalation tricks). Allowed escalation paths are only: documented audio-effect APIs, opt-in Shizuku, opt-in root-by-owner (documented, off by default).
-R-08 HONEST UI: never show "ANC" for host-side processing; never show "UNSUPPORTED" bare (always a reason); never show a fake value; show measured numbers next to requested ones; "not exposed by this device" for unknown fields.
+R-08 HONEST UI: never show "ANC" for host-side processing without labeling it clearly (e.g., "Noise Shield — Psychoacoustic Masking & Adaptive EQ" on Bluetooth vs "Active Phase Cancellation" on low-latency wired); never show "UNSUPPORTED" bare (always a reason); never show a fake value; show measured numbers next to requested ones; "not exposed by this device" for unknown fields.
 R-09 i18n: every user-visible string in strings.xml (values + values-ar). A string must never contain both Arabic and English sentences. UI language follows the device locale (RTL-aware). Add a test that fails on violations and on hardcoded Composable text.
-R-10 SAFETY: keep the -1.0 dBTP limiter, hearing warnings (20/36/48 dB tiers on Tier-1), instant release on route change/headset disconnect, no auto-escalation of gain, no gain increase to compensate any failure.
+R-10 SAFETY & MULTI-TIER BOOST POLICY:
+- Single source of truth across Kotlin (`HorusBoostPolicy`), Rust (`policy_truth_catalog.rs`), and Python (`core_parity_vectors.json`):
+  - Tier 1 Standard: `0.0..+24.0 dB` (0..200% display scale)
+  - Tier 2 Pro: `0.0..+64.0 dB` (0..500% display scale, default unlocked)
+  - Tier 3 Extreme (Opt-In Unlockable): `0.0..+120.0 dB` (0..1000% display scale, requires one-time persisted safety confirmation)
+- Keep the `-1.0 dBTP` true-peak limiter always active, hearing warnings at `20 / 36 / 48 / 64 dB`, instant safety release to `0 dB` on headset disconnect, and automatic Session-0 attach/re-attach without blocking on manual Truth Probe consent.
 R-11 RESUMABILITY/CREDITS: work in short steps; keep builds in the foreground under the tool timeout or split them; on restart read AGENTS.md + docs/PROGRESS.md and continue; never redo VERIFIED work; do not regenerate large files needlessly.
 R-12 WHEN BLOCKED: stop that step, state the exact human action (tap, command, cable, keystore, photos), continue with independent steps. Never simulate a device result, never edit past evidence files.
 R-13 ANTI-DRIFT CHECK: at the start of every WP print: (a) the WP id, (b) the files you will touch, (c) the verification commands, (d) what is explicitly OUT of scope. At the end print the diff stat and the evidence paths.

@@ -51,6 +51,22 @@
     @javax.inject.Inject *;
 }
 
+# ------------------------------------------------------------------------------
+# 5. Media3 AudioProcessor, Android AudioEffect HAL, Shizuku & DTOs (R8 Parity)
+# ------------------------------------------------------------------------------
+-keep class com.horus.audiocompanion.audio.HorusMedia3AudioProcessor { *; }
+-keep class * implements androidx.media3.common.audio.AudioProcessor { *; }
+-keep class android.media.audiofx.** { *; }
+-keep class rikka.shizuku.** { *; }
+-keepclassmembers class com.horus.audiocompanion.data.HorusSettingsSnapshot { *; }
+-keepclassmembers class com.horus.audiocompanion.bluetooth.PerDeviceAudioProfile { *; }
+-keepclassmembers class com.horus.audiocompanion.media.iptv.** { *; }
+-keepclassmembers class com.horus.audiocompanion.multipoint.** { *; }
+-keepclassmembers enum com.horus.audiocompanion.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
 # Suppress benign JDK/optional library warnings during R8 shrinking
 -dontwarn java.lang.invoke.**
 -dontwarn org.conscrypt.**

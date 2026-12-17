@@ -18,7 +18,7 @@ RUST_DLL_CANDIDATES = (
     REPO_ROOT / "desktop" / "horus-desktop" / "target" / "release" / "horus_dsp.dll",
 )
 
-TIER_MAX = {"DEFAULT_SAFE": 6.0, "EXTENDED": 20.0, "LAB": 64.0}
+TIER_MAX = {"DEFAULT_SAFE": 24.0, "EXTENDED": 64.0, "LAB": 120.0}
 TIER_CODE = {"DEFAULT_SAFE": 0, "EXTENDED": 1, "LAB": 2}
 BACKEND_CODE = {
     "NONE": 0,
@@ -37,11 +37,11 @@ def py_clamp_gain_db(requested_db: float, tier: str, backend: str) -> float:
     if backend == "NONE":
         cap = 0.0
     elif backend in ("HORUS_PCM_DSP", "EXPERIMENTAL_PLAYBACK_CAPTURE"):
-        cap = min(t_max, 64.0)
+        cap = min(t_max, 120.0)
     elif backend in ("ANDROID_LOUDNESS_ENHANCER", "ANDROID_DYNAMICS_PROCESSING"):
-        cap = min(t_max, 64.0)
+        cap = min(t_max, 120.0)
     elif backend == "EXPERIMENTAL_SESSION_ZERO":
-        cap = min(t_max, 64.0)
+        cap = min(t_max, 120.0)
     else:
         cap = 0.0
     return min(max(requested_db, 0.0), cap)
@@ -50,6 +50,8 @@ def py_clamp_gain_db(requested_db: float, tier: str, backend: str) -> float:
 def py_warning_tier(gain_db: float) -> int | None:
     if not math.isfinite(gain_db) or gain_db <= 20.0:
         return None
+    if gain_db > 64.0:
+        return 64
     if gain_db > 48.0:
         return 48
     if gain_db > 36.0:
@@ -60,11 +62,11 @@ def py_warning_tier(gain_db: float) -> int | None:
 def py_intensity_to_db(percent: int, tier: str) -> float:
     pct = float(min(max(percent, 0), 100))
     max_db = TIER_MAX[tier]
-    if max_db <= 8.0:
+    if max_db <= 12.0:
         return (pct / 100.0) * max_db
     if pct <= 50.0:
-        return (pct / 50.0) * 8.0
-    return 8.0 + ((pct - 50.0) / 50.0) * (max_db - 8.0)
+        return (pct / 50.0) * 12.0
+    return 12.0 + ((pct - 50.0) / 50.0) * (max_db - 12.0)
 
 
 def py_truth_state(v: dict[str, object]) -> str:

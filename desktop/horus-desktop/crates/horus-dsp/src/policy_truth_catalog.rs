@@ -1,14 +1,15 @@
 //! Single Source of Truth for HORUS Platform-Independent Policy, Truth Model,
 //! Limiter Math, and Fast Pair / Device Catalog Parsing (iOS/macOS/Android/Desktop ready).
 
-pub const HARD_CEILING_DB: f32 = 64.0;
-pub const EXTERNAL_NATIVE_EFFECT_CAP_DB: f32 = 64.0;
-pub const EXPERIMENTAL_SESSION_ZERO_CAP_DB: f32 = 64.0;
+pub const HARD_CEILING_DB: f32 = 120.0;
+pub const EXTERNAL_NATIVE_EFFECT_CAP_DB: f32 = 120.0;
+pub const EXPERIMENTAL_SESSION_ZERO_CAP_DB: f32 = 120.0;
 pub const WARNING_TIER_1_DB: f32 = 20.0;
 pub const WARNING_TIER_2_DB: f32 = 36.0;
 pub const WARNING_TIER_3_DB: f32 = 48.0;
+pub const WARNING_TIER_4_DB: f32 = 64.0;
 pub const LIMITER_CEILING_DBTP: f32 = -1.0;
-const KNEE_DB: f32 = 8.0;
+const KNEE_DB: f32 = 12.0;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,9 +22,9 @@ pub enum BoostPolicyTier {
 impl BoostPolicyTier {
     pub fn max_gain_db(self) -> f32 {
         match self {
-            Self::DefaultSafe => 6.0,
-            Self::Extended => 20.0,
-            Self::Lab => 64.0,
+            Self::DefaultSafe => 24.0,
+            Self::Extended => 64.0,
+            Self::Lab => 120.0,
         }
     }
 }
@@ -121,7 +122,9 @@ pub fn required_warning_tier_db(gain_db: f32) -> Option<i32> {
     if !gain_db.is_finite() || gain_db <= WARNING_TIER_1_DB {
         return None;
     }
-    if gain_db > WARNING_TIER_3_DB {
+    if gain_db > WARNING_TIER_4_DB {
+        Some(64)
+    } else if gain_db > WARNING_TIER_3_DB {
         Some(48)
     } else if gain_db > WARNING_TIER_2_DB {
         Some(36)
@@ -352,10 +355,10 @@ mod tests {
 
         // Gain policy vectors
         assert_eq!(
-            db_to_millibels_for(64.0, BoostPolicyTier::Lab, AudioEffectBackend::HorusPcmDsp),
-            6400
+            db_to_millibels_for(120.0, BoostPolicyTier::Lab, AudioEffectBackend::HorusPcmDsp),
+            12000
         );
-        assert_eq!(required_warning_tier_db(64.0), Some(48));
+        assert_eq!(required_warning_tier_db(120.0), Some(64));
         assert_eq!(
             db_to_millibels_for(
                 40.0,
@@ -376,11 +379,11 @@ mod tests {
         assert_eq!(required_warning_tier_db(30.0), Some(20));
         assert_eq!(
             db_to_millibels_for(
-                10.0,
+                30.0,
                 BoostPolicyTier::DefaultSafe,
                 AudioEffectBackend::HorusPcmDsp
             ),
-            600
+            2400
         );
         assert_eq!(required_warning_tier_db(10.0), None);
         assert_eq!(
@@ -393,10 +396,10 @@ mod tests {
         );
 
         // Intensity mapping vectors
-        assert!((intensity_to_target_gain_db(50, BoostPolicyTier::DefaultSafe) - 3.0).abs() < 1e-4);
-        assert!((intensity_to_target_gain_db(50, BoostPolicyTier::Extended) - 8.0).abs() < 1e-4);
-        assert!((intensity_to_target_gain_db(100, BoostPolicyTier::Extended) - 20.0).abs() < 1e-4);
-        assert!((intensity_to_target_gain_db(100, BoostPolicyTier::Lab) - 64.0).abs() < 1e-4);
+        assert!((intensity_to_target_gain_db(50, BoostPolicyTier::DefaultSafe) - 12.0).abs() < 1e-4);
+        assert!((intensity_to_target_gain_db(50, BoostPolicyTier::Extended) - 12.0).abs() < 1e-4);
+        assert!((intensity_to_target_gain_db(100, BoostPolicyTier::Extended) - 64.0).abs() < 1e-4);
+        assert!((intensity_to_target_gain_db(100, BoostPolicyTier::Lab) - 120.0).abs() < 1e-4);
 
         // Truth model vectors
         assert_eq!(

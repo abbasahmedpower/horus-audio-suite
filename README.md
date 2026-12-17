@@ -1,6 +1,6 @@
 ![HORUS Audio Suite Banner](docs/assets/horus_banner.png)
 
-# HORUS Audio Suite (v10.1.0) — حورس للصوتيات
+# HORUS Audio Suite (v10.2.0) — حورس للصوتيات
 
 > **Designed & Engineered by Eng. Abbas AboAlatta — المهندس عباس أبو العطا | سيبرحورس تك (CyberHorus Tech)**
 > **Evidence-First, Read-Only-by-Default Cross-Platform Audio Intelligence, DSP, and Bluetooth Earbuds Diagnostics Suite.**
@@ -23,7 +23,7 @@ HORUS never fabricates capabilities or hides OS sandboxing limits:
 
 ## 2. Core Engineering Principles
 
-- **Single Source of Truth (`VERSION` = `10.1.0`):** `VERSION` drives `pyproject.toml`, all Rust `Cargo.toml` crates (`horus-core`, `horus-dsp`, `horus-ui`), Android `app/build.gradle.kts`, and CI releases (`tests/test_version_consistency.py`).
+- **Single Source of Truth (`VERSION` = `10.2.0`):** `VERSION` drives `pyproject.toml`, all Rust `Cargo.toml` crates (`horus-core`, `horus-dsp`, `horus-ui`), Android `app/build.gradle.kts`, and CI releases (`tests/test_version_consistency.py`).
 - **Shared Rust Core (`desktop/horus-desktop/crates/horus-dsp/`):** Gain policy, boost truth model, ITU-R BS.1770-5 limiter math, FxLMS/narrowband ANC safety engine, IPTV parser, and Fast Pair decoder live in Rust with a UniFFI contract (`horus_dsp.udl`) and cross-language parity tests (`tests/fixtures/core_parity_vectors.json`) executed on Rust, Python, and Kotlin.
 - **Read-Only Hardware Default (`SafetyGate`):** Zero undocumented GATT writes and zero firmware flashing. Every earbuds telemetry field displays its provenance (`Fast Pair 0xFE2C`, `GATT 0x180F`, `GATT 0x180A`, `Android Audio/BT API`, or `UNKNOWN`).
 - **Virtual ANC Physics Honesty:** Zero hard-coded latency defaults (`UNMEASURED` keeps anti-noise disabled). Broadband feedforward ANC requires measured loop delay `<= 1.5 ms`; Bluetooth A2DP (`~100–300 ms`) is physically infeasible and reported honestly. Any reduction without a calibrated in-ear/coupler mic is labelled **`digital-only, acoustic NOT measured`**.

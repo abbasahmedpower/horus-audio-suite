@@ -6,10 +6,10 @@
       "id": "lab_horus_pcm_full_64db",
       "tier": "LAB",
       "backend": "HORUS_PCM_DSP",
-      "requested_db": 64.0,
-      "expected_clamped_db": 64.0,
-      "expected_millibels": 6400,
-      "expected_warning_tier_db": 48
+      "requested_db": 120.0,
+      "expected_clamped_db": 120.0,
+      "expected_millibels": 12000,
+      "expected_warning_tier_db": 64
     },
     {
       "id": "lab_external_native_capped_20db",
@@ -33,10 +33,10 @@
       "id": "default_safe_capped_6db",
       "tier": "DEFAULT_SAFE",
       "backend": "HORUS_PCM_DSP",
-      "requested_db": 10.0,
-      "expected_clamped_db": 6.0,
-      "expected_millibels": 600,
-      "expected_warning_tier_db": null
+      "requested_db": 30.0,
+      "expected_clamped_db": 24.0,
+      "expected_millibels": 2400,
+      "expected_warning_tier_db": 20
     },
     {
       "id": "negative_gain_clamped_zero",
@@ -50,12 +50,12 @@
   ],
   "intensity_mapping_vectors": [
     { "percent": 0, "tier": "DEFAULT_SAFE", "expected_db": 0.0 },
-    { "percent": 50, "tier": "DEFAULT_SAFE", "expected_db": 3.0 },
-    { "percent": 100, "tier": "DEFAULT_SAFE", "expected_db": 6.0 },
-    { "percent": 50, "tier": "EXTENDED", "expected_db": 8.0 },
-    { "percent": 100, "tier": "EXTENDED", "expected_db": 20.0 },
-    { "percent": 50, "tier": "LAB", "expected_db": 8.0 },
-    { "percent": 100, "tier": "LAB", "expected_db": 64.0 }
+    { "percent": 50, "tier": "DEFAULT_SAFE", "expected_db": 12.0 },
+    { "percent": 100, "tier": "DEFAULT_SAFE", "expected_db": 24.0 },
+    { "percent": 50, "tier": "EXTENDED", "expected_db": 12.0 },
+    { "percent": 100, "tier": "EXTENDED", "expected_db": 64.0 },
+    { "percent": 50, "tier": "LAB", "expected_db": 12.0 },
+    { "percent": 100, "tier": "LAB", "expected_db": 120.0 }
   ],
   "truth_model_vectors": [
     {
