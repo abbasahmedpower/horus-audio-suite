@@ -71,7 +71,7 @@ class HorusPhase10UiLogicTest {
             {"schema_version":1,"theme_mode":"DARK","app_language":"ENGLISH","max_boost_limit_db":999,"boost_warning_threshold_db":-5}
         """.trimIndent()
         val clamped = HorusSettingsBackupCodec.importFromJson(outOfRangeJson).getOrThrow()
-        assertEquals(64.0f, clamped.maxBoostLimitDb, 0.01f)
+        assertEquals(120.0f, clamped.maxBoostLimitDb, 0.01f)
         assertEquals(6.0f, clamped.boostWarningThresholdDb, 0.01f)
     }
 

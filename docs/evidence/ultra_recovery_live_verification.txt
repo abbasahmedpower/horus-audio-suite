@@ -1,0 +1,64 @@
+﻿=== HORUS v10.2.0 LIVE VERIFICATION ===
+Device: qwwkus4tca9xvwj7 (23117RA68G)
+
+=== LOGCAT ===
+--------- beginning of main
+12-17 23:53:02.880 31685 31793 I HorusLoudness: CREATED_STACK sid=0 dp=true(ctrl=true) le=true(ctrl=true) eq=true(bands=5) bb=true
+
+=== AUDIO_FLINGER ===
+
+Global session refs:
+  session  cnt     pid    uid  name
+Output thread 0xb4000072151b3520, name AudioOut_D, tid 1745, type 0 (MIXER):
+    Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  
+VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+  1 Effect Chains
+    6 effects for session 0
+	Effect ID 11:
+		Session State Registered Internal Enabled Suspended:
+		- implementor: MiSound Audio Effect
+	Effect ID 11 HAL dump:
+	Effect ID 19:
+		Session State Registered Internal Enabled Suspended:
+	Effect ID 19 HAL dump:
+	Effect ID 75867:
+		Session State Registered Internal Enabled Suspended:
+		- name: Loudness Enhancer
+	Effect ID 75867 HAL dump:
+	Effect ID 75875:
+		Session State Registered Internal Enabled Suspended:
+	Effect ID 75875 HAL dump:
+	Effect ID 75883:
+		Session State Registered Internal Enabled Suspended:
+	Effect ID 75883 HAL dump:
+	Effect ID 75859:
+		Session State Registered Internal Enabled Suspended:
+		- name: DynamicsProcessing
+	Effect ID 75859 HAL dump:
+                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   
+Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  
+Flushed BitPerfect InternalMute   Latency
+Output thread 0xb400007214e01520, name AudioOut_15, tid 1857, type 0 (MIXER):
+  0 Effect Chains
+                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   
+Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  
+Flushed BitPerfect InternalMute   Latency
+Output thread 0xb400007212ccf520, name AudioOut_1D, tid 1866, type 0 (MIXER):
+  0 Effect Chains
+                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   
+Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  
+Flushed BitPerfect InternalMute   Latency
+Output thread 0xb4000072121a1520, name AudioOut_25, tid 1875, type 0 (MIXER):
+  0 Effect Chains
+                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   
+Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  
+Flushed BitPerfect InternalMute   Latency
+Output thread 0xb40000720c0f0520, name AudioOut_2D, tid 1879, type 0 (MIXER):
+  0 Effect Chains
+                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   
+Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  
+Flushed BitPerfect InternalMute   Latency
+Device Effects:
+
+
+
