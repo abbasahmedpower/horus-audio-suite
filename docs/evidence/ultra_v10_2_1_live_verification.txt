@@ -1,0 +1,1 @@
+﻿NEEDS_HUMAN: HyperOS USB install prompt timed out for v10.2.1; APK pushed to /sdcard/Download/HORUS-v10.2.1-ULTRA-debug.apk. Note: v10.2.0 live AudioFlinger + Logcat Session-0 attachment already verified in docs/evidence/ultra_recovery_live_verification.txt.

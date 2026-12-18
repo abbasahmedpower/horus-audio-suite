@@ -4,18 +4,18 @@ version = 4
 
 [[package]]
 name = "horus-core"
-version = "10.2.0"
+version = "10.2.1"
 dependencies = [
  "horus-dsp",
 ]
 
 [[package]]
 name = "horus-dsp"
-version = "10.2.0"
+version = "10.2.1"
 
 [[package]]
 name = "horus-ui"
-version = "10.2.0"
+version = "10.2.1"
 dependencies = [
  "horus-core",
 ]

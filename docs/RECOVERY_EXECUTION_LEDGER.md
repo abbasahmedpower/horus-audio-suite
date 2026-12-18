@@ -2,7 +2,7 @@
 
 **Repository:** `D:\projects and VS\projects\buds-ble-lab`  
 **Branch:** `main`  
-**Target Release Version:** `10.2.0` (`HORUS-v10.2-ULTRA`)  
+**Target Release Version:** `10.2.1` (`HORUS-v10.2.1-ULTRA`)  
 **Target Hardware:** Xiaomi Redmi Note 13 Pro (`23117RA68G`, `emerald_global`, serial `qwwkus4tca9xvwj7`, Android 16 / SDK 36, HyperOS 3.0 `OS3.0.308.0.WNFMIXM`) + Redmi Buds 4 Lite (`M2231E1`, Fast Pair `0x08C750`, A2DP SBC).
 
 ---
@@ -55,4 +55,6 @@
 | Module 7: UI Theme, Nav & Bilingual i18n | DONE | `HorusSettingsScreen.kt`, `BoostHeroScreen.kt`, `strings.xml` (EN/AR) | Verified in `:app:testDebugUnitTest` | `18b64ae` |
 | Module 8: Rust, Python & Parity Sync | DONE | `policy_truth_catalog.rs`, `core_parity_vectors.json`, `test_cross_language_parity.py`, `VERSION`, `Cargo.toml`, `pyproject.toml`, `packaging/*`, `AGENTS.md` | Rust `cargo test --workspace` (65 passed, 1 ignored) + Python parity & version tests PASS | `18b64ae` |
 | Module 9: R8 Release Parity & Full Tests | DONE | `app/proguard-rules.pro`, `HorusEngineTest.kt`, `HorusPhase10UiLogicTest.kt` | `:earbuds-core:test` + `:app:testDebugUnitTest` (265/265) + `:app:assembleDebug` + `:app:assembleRelease` PASS (`STALE_SO_COUNT=0`) | `18b64ae` |
-| Phase 3-4: Live ADB & Multi-Platform Dist | DONE | `docs/evidence/ultra_recovery_live_verification.txt`, `docs/evidence/ui/v10_2_main_boost.png`, `dist/*` | ADB install + `CREATED_STACK sid=0 dp=true le=true eq=true bb=true` + all 10.2.0 `dist/` packages built & hashed | HEAD |
+| Phase 3-4: Live ADB & Multi-Platform Dist | DONE | `docs/evidence/ultra_recovery_live_verification.txt`, `docs/evidence/ui/v10_2_main_boost.png`, `dist/*` | ADB install + `CREATED_STACK sid=0 dp=true le=true eq=true bb=true` + all 10.2.0 `dist/` packages built & hashed | `4a4b073` |
+| WP-A..WP-F: v10.2.1 Deep Polish, Lint & Packaging | DONE | `ParametricEqImporter.kt`, `HorusVideoModels.kt`, `HorusVideoOverlays.kt`, `MainActivity.kt`, `HorusBoosterForegroundService.kt`, `HorusTruePeakDspTest.kt`, `HorusVideoControllerTest.kt`, `VERSION` (`10.2.1`), `dist/*10.2.1*` | `:earbuds-core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleRelease` (`STALE_SO=0`), Rust 65 passed, Python parity PASS | `068c090`, `faebf84` |
+| WP-G: Security Pre-Push & GitHub Push | DONE | `desktop/horus-desktop/Cargo.lock`, `docs/RECOVERY_EXECUTION_LEDGER.md`, `docs/evidence/ultra_v10_2_1_live_verification.txt` | Zero secrets/keystores/>50MB objects in push range; pushed `main` + tag `v10.2.1` | HEAD |
