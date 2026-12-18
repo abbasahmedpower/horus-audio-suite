@@ -216,13 +216,20 @@ class BleScannerManager(
             val decoded = svcBytes?.let { FastPairDecoder.decode(it) }
             val mfgData = result.scanRecord?.manufacturerSpecificData
             val mfgIds = mutableSetOf<Int>()
+            var appleBytes: ByteArray? = null
             if (mfgData != null) {
                 for (i in 0 until mfgData.size()) {
-                    mfgIds.add(mfgData.keyAt(i))
+                    val key = mfgData.keyAt(i)
+                    mfgIds.add(key)
+                    if (key == AppleContinuityDecoder.APPLE_MANUFACTURER_ID) {
+                        appleBytes = mfgData.valueAt(i)
+                    }
                 }
             }
+            val appleDecoded = appleBytes?.let { AppleContinuityDecoder.decode(it) }
+                ?.takeIf { it.status == AppleContinuityStatus.SUCCESS }
             val identity = DeviceIdentityEvaluator.assess(
-                deviceName = result.scanRecord?.deviceName,
+                deviceName = result.scanRecord?.deviceName ?: appleDecoded?.modelName,
                 hasFastPairServiceUuid = svcBytes != null,
                 fastPairModelIdHex = decoded?.modelIdHex,
                 manufacturerIds = mfgIds,
@@ -236,12 +243,19 @@ class BleScannerManager(
                     val prev = current[addr]
                     val smoothed = BleScannerPolicy.computeEmaRssi(prev?.smoothedRssiDbm, result.rssi)
 
-                    val hasValidBattery = decoded?.status == FastPairParseStatus.SUCCESS &&
+                    val fastPairValid = decoded?.status == FastPairParseStatus.SUCCESS &&
                         (
                             decoded.left?.isAvailable == true ||
                                 decoded.right?.isAvailable == true ||
                                 decoded.caseSlot?.isAvailable == true
                             )
+                    val appleValid = appleDecoded != null &&
+                        (
+                            appleDecoded.left?.isAvailable == true ||
+                                appleDecoded.right?.isAvailable == true ||
+                                appleDecoded.caseSlot?.isAvailable == true
+                            )
+                    val hasValidBattery = fastPairValid || appleValid
 
                     val batteryTs = if (hasValidBattery) nowElapsed else prev?.lastBatteryUpdateElapsedMs
                     val freshness = BleScannerPolicy.computeBatteryFreshness(
@@ -249,10 +263,35 @@ class BleScannerManager(
                         nowElapsed,
                         batteryStaleThresholdMs(),
                     )
+                    val resolvedSource = when {
+                        fastPairValid -> "Fast Pair 0xFE2C"
+                        appleValid -> "Apple Continuity 0x004C"
+                        else -> prev?.batterySource ?: "None"
+                    }
+                    val resolvedLeft = when {
+                        fastPairValid -> decoded?.left
+                        appleValid -> appleDecoded?.left
+                        else -> null
+                    }
+                    val resolvedRight = when {
+                        fastPairValid -> decoded?.right
+                        appleValid -> appleDecoded?.right
+                        else -> null
+                    }
+                    val resolvedCase = when {
+                        fastPairValid -> decoded?.caseSlot
+                        appleValid -> appleDecoded?.caseSlot
+                        else -> null
+                    }
+                    val resolvedLid = when {
+                        fastPairValid -> decoded?.lidEvent ?: LidEventState.UNKNOWN
+                        appleValid -> appleDecoded?.lidEvent ?: LidEventState.UNKNOWN
+                        else -> LidEventState.UNKNOWN
+                    }
 
                     current[addr] = BleDeviceTelemetry(
                         address = addr,
-                        name = name,
+                        name = appleDecoded?.modelName ?: name,
                         bleRssiDbm = result.rssi,
                         smoothedRssiDbm = smoothed,
                         rssiFresh = true,
@@ -260,9 +299,9 @@ class BleScannerManager(
                         lastRssiUpdateElapsedMs = nowElapsed,
                         lastBatteryUpdateElapsedMs = batteryTs,
                         batteryStatus = freshness,
-                        batterySource = if (hasValidBattery) "Fast Pair 0xFE2C" else prev?.batterySource ?: "None",
+                        batterySource = resolvedSource,
                         batteryConfidence = if (hasValidBattery) "Observed" else "Not Verified",
-                        fastPair = if (hasValidBattery) decoded else prev?.fastPair,
+                        fastPair = if (fastPairValid) decoded else prev?.fastPair,
                         identity = identity,
                     )
                     _devices.value = current
@@ -280,21 +319,25 @@ class BleScannerManager(
                                 val nextConn = if (isRedmi) HorusConnectionState.IDENTIFIED else HorusConnectionState.DISCOVERED
                                 snap.copy(
                                     deviceAddress = addr,
-                                    deviceName = identity.displayTitle,
-                                    modelNumber = identity.modelNumber ?: if (sameOrUnbound) snap.modelNumber else null,
+                                    deviceName = appleDecoded?.modelName ?: identity.displayTitle,
+                                    modelNumber = identity.modelNumber ?: appleDecoded?.modelIdHex ?: if (sameOrUnbound) snap.modelNumber else null,
                                     fastPairModelIdHex = decoded?.modelIdHex ?: if (sameOrUnbound) snap.fastPairModelIdHex else null,
                                     identityConfidence = identity.confidence,
                                     connectionState = nextConn,
-                                    leftPercent = decoded?.left?.levelPercent ?: if (sameOrUnbound) snap.leftPercent else null,
-                                    leftCharging = decoded?.left?.charging ?: if (sameOrUnbound) snap.leftCharging else false,
-                                    rightPercent = decoded?.right?.levelPercent ?: if (sameOrUnbound) snap.rightPercent else null,
-                                    rightCharging = decoded?.right?.charging ?: if (sameOrUnbound) snap.rightCharging else false,
-                                    casePercent = decoded?.caseSlot?.levelPercent ?: if (sameOrUnbound) snap.casePercent else null,
-                                    caseCharging = decoded?.caseSlot?.charging ?: if (sameOrUnbound) snap.caseCharging else false,
-                                    lidEvent = if (hasValidBattery) (decoded?.lidEvent ?: LidEventState.UNKNOWN) else if (sameOrUnbound) snap.lidEvent else LidEventState.UNKNOWN,
+                                    leftPercent = resolvedLeft?.levelPercent ?: if (sameOrUnbound) snap.leftPercent else null,
+                                    leftCharging = resolvedLeft?.charging ?: if (sameOrUnbound) snap.leftCharging else false,
+                                    rightPercent = resolvedRight?.levelPercent ?: if (sameOrUnbound) snap.rightPercent else null,
+                                    rightCharging = resolvedRight?.charging ?: if (sameOrUnbound) snap.rightCharging else false,
+                                    casePercent = resolvedCase?.levelPercent ?: if (sameOrUnbound) snap.casePercent else null,
+                                    caseCharging = resolvedCase?.charging ?: if (sameOrUnbound) snap.caseCharging else false,
+                                    lidEvent = if (hasValidBattery) resolvedLid else if (sameOrUnbound) snap.lidEvent else LidEventState.UNKNOWN,
                                     freshness = freshness,
-                                    batterySource = if (hasValidBattery) "Fast Pair 0xFE2C" else snap.batterySource,
-                                    batteryTelemetrySource = if (hasValidBattery) TelemetrySource.FAST_PAIR_ADVERTISEMENT else snap.batteryTelemetrySource,
+                                    batterySource = if (hasValidBattery) resolvedSource else snap.batterySource,
+                                    batteryTelemetrySource = when {
+                                        fastPairValid -> TelemetrySource.FAST_PAIR_ADVERTISEMENT
+                                        appleValid -> TelemetrySource.VENDOR_PROTOCOL
+                                        else -> snap.batteryTelemetrySource
+                                    },
                                     lastUpdatedEpochMs = if (hasValidBattery) nowWallMs else snap.lastUpdatedEpochMs,
                                     lastError = null,
                                 )

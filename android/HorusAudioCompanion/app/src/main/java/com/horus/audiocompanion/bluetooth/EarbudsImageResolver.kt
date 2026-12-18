@@ -56,13 +56,17 @@ object EarbudsImageResolver {
         )
     }
 
+    private val macAddressRegex = Regex("""([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}""")
+
     fun isPermittedOnlineImage(url: String?, license: String?): Boolean {
         if (url.isNullOrBlank() || license.isNullOrBlank()) return false
         if (!url.startsWith("https://", ignoreCase = true)) return false
+        if (macAddressRegex.containsMatchIn(url)) return false
         return HorusIptvParser.isSafeStreamUrl(url)
     }
 
     fun cacheFileForUrl(cacheRoot: File, url: String): File {
+        require(!macAddressRegex.containsMatchIn(url)) { "Privacy policy forbids BLE MAC in image cache keys" }
         val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
         val hex = digest.joinToString("") { "%02x".format(it) }.take(24)
         return File(File(cacheRoot, CACHE_SUBDIR), "$hex.img")

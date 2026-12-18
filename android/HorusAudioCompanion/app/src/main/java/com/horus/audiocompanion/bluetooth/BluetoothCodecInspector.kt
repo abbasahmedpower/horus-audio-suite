@@ -14,6 +14,13 @@ import android.media.AudioManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 
+enum class BluetoothAudioTransport(val label: String) {
+    A2DP("Classic A2DP"),
+    LE_AUDIO("BLE Audio (LC3)"),
+    SCO_HFP("HFP Voice"),
+    UNKNOWN("Unknown"),
+}
+
 data class ActiveBluetoothCodecSnapshot(
     val activeCodecName: String?,
     val sampleRateHz: Int?,
@@ -23,6 +30,10 @@ data class ActiveBluetoothCodecSnapshot(
     val source: TelemetrySource,
     val activeAudioRouteName: String?,
     val limitationNote: String?,
+    val transport: BluetoothAudioTransport = BluetoothAudioTransport.UNKNOWN,
+    val negotiatedCodecName: String? = activeCodecName,
+    val requestedPreference: BluetoothCodecPreference = BluetoothCodecPreference.SYSTEM_DEFAULT,
+    val supportedCodecs: List<String> = selectableCodecs,
 )
 
 enum class CodecPreferenceOutcome {
@@ -282,8 +293,9 @@ class BluetoothCodecInspector(private val context: Context) {
             .mapNotNull { readIntMethod(it, "getCodecType")?.let(BluetoothCodecFormatter::codecTypeName) }
             .distinct()
 
+        val activeCodec = activeType?.let(BluetoothCodecFormatter::codecTypeName)
         return ActiveBluetoothCodecSnapshot(
-            activeCodecName = activeType?.let(BluetoothCodecFormatter::codecTypeName),
+            activeCodecName = activeCodec,
             sampleRateHz = activeCfg?.let { readIntMethod(it, "getSampleRate")?.let(BluetoothCodecFormatter::sampleRateHz) },
             bitsPerSample = activeCfg?.let { readIntMethod(it, "getBitsPerSample")?.let(BluetoothCodecFormatter::bitsPerSample) },
             channelMode = activeCfg?.let { readIntMethod(it, "getChannelMode")?.let(BluetoothCodecFormatter::channelModeName) },
@@ -291,7 +303,24 @@ class BluetoothCodecInspector(private val context: Context) {
             source = if (activeType != null) TelemetrySource.AUDIO_MANAGER_HEADSET else TelemetrySource.UNKNOWN,
             activeAudioRouteName = routeName ?: activeDevice.name,
             limitationNote = if (activeType == null) "Codec config unavailable from OS." else null,
+            transport = detectActiveBluetoothTransport(),
+            negotiatedCodecName = activeCodec,
+            supportedCodecs = selectableNames,
         )
+    }
+
+    private fun detectActiveBluetoothTransport(): BluetoothAudioTransport {
+        val outputs = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: return BluetoothAudioTransport.UNKNOWN
+        for (out in outputs) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                (out.type == AudioDeviceInfo.TYPE_BLE_HEADSET || out.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+            ) {
+                return BluetoothAudioTransport.LE_AUDIO
+            }
+            if (out.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) return BluetoothAudioTransport.A2DP
+            if (out.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) return BluetoothAudioTransport.SCO_HFP
+        }
+        return BluetoothAudioTransport.UNKNOWN
     }
 
     private fun readIntMethod(target: Any, methodName: String): Int? = runCatching {
