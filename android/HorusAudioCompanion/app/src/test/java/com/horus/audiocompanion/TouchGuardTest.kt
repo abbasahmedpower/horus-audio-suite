@@ -46,10 +46,14 @@ class TouchGuardTest {
             TouchGuardDecision.ALLOWED,
             filter.evaluateKeyEvent(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.ACTION_DOWN, 1000L),
         )
-        // 300ms later -> within 700ms window -> debounced
+        // 300ms later -> within 700ms window -> debounced (both DOWN and paired UP)
         assertEquals(
             TouchGuardDecision.BLOCKED_DEBOUNCE,
             filter.evaluateKeyEvent(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.ACTION_DOWN, 1300L),
+        )
+        assertEquals(
+            TouchGuardDecision.BLOCKED_DEBOUNCE,
+            filter.evaluateKeyEvent(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.ACTION_UP, 1340L),
         )
         // 800ms after first -> allowed
         assertEquals(

@@ -65,6 +65,8 @@ class TouchGuardFilter {
     private var debounceWindowMs: Long = TouchGuardUiState.DEFAULT_DEBOUNCE_WINDOW_MS
     private var lastAllowedKeyCode: Int = -1
     private var lastAllowedElapsedMs: Long = Long.MIN_VALUE / 4
+    private var lastDebouncedKeyCode: Int = -1
+    private var lastDebouncedElapsedMs: Long = Long.MIN_VALUE / 4
 
     fun configure(lockMediaButtons: Boolean, debounceWindowMs: Long) {
         this.lockMediaButtons = lockMediaButtons
@@ -82,14 +84,23 @@ class TouchGuardFilter {
         if (lockMediaButtons) {
             return TouchGuardDecision.BLOCKED_LOCKED
         }
-        // Only count debounced timing on ACTION_DOWN (or coalesce UP of the same key within window)
+        // Coalesce ACTION_UP of a debounced ACTION_DOWN so OEMs dispatching on UP don't leak clicks
         if (action == KeyEvent.ACTION_DOWN) {
             val delta = eventTimeMs - lastAllowedElapsedMs
             if (delta in 0 until debounceWindowMs && (lastAllowedKeyCode == keyCode || delta < debounceWindowMs / 2)) {
+                lastDebouncedKeyCode = keyCode
+                lastDebouncedElapsedMs = eventTimeMs
                 return TouchGuardDecision.BLOCKED_DEBOUNCE
             }
             lastAllowedKeyCode = keyCode
             lastAllowedElapsedMs = eventTimeMs
+            lastDebouncedKeyCode = -1
+        } else if (action == KeyEvent.ACTION_UP &&
+            lastDebouncedKeyCode == keyCode &&
+            (eventTimeMs - lastDebouncedElapsedMs) in 0 until debounceWindowMs
+        ) {
+            lastDebouncedKeyCode = -1
+            return TouchGuardDecision.BLOCKED_DEBOUNCE
         }
         return TouchGuardDecision.ALLOWED
     }
