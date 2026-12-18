@@ -493,6 +493,10 @@
     <string name="iptv_recent">الأخيرة</string>
     <string name="iptv_settings">الإعدادات</string>
     <string name="iptv_import_local">استيراد ملفات محلية</string>
+    <string name="find_case_title">البحث عن علبة الشحن</string>
+    <string name="find_case_ring">رنين العلبة</string>
+    <string name="whistle_emergency_mute">كتم الصفير الفوري</string>
+    <string name="whistle_isolated_note">تم عزل الميكروفون والشفافية وتقليل الضوضاء والمُعادل والباص بأمان.</string>
     <string name="ext_player_title">مشغّل حورس الخارجي</string>
     <string name="ext_player_art_cd">غلاف المقطع</string>
     <string name="ext_player_default_art_cd">غلاف افتراضي</string>

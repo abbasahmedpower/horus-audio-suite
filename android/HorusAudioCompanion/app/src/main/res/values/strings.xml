@@ -493,6 +493,10 @@
     <string name="iptv_recent">Recent</string>
     <string name="iptv_settings">Settings</string>
     <string name="iptv_import_local">Import Local File(s)</string>
+    <string name="find_case_title">Find My Case</string>
+    <string name="find_case_ring">Ring Case</string>
+    <string name="whistle_emergency_mute">Emergency Whistle Mute</string>
+    <string name="whistle_isolated_note">Mic, Transparency, Noise Comp, EQ &amp; Bass Boost isolated safely.</string>
     <string name="ext_player_title">HORUS External Player</string>
     <string name="ext_player_art_cd">Track artwork</string>
     <string name="ext_player_default_art_cd">Default artwork</string>

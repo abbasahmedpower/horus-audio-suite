@@ -13,7 +13,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,8 +31,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.AcousticLocatorUiState
+import com.horus.audiocompanion.audio.FindMyCapabilityGate
 import com.horus.audiocompanion.audio.LocatorChannel
 import com.horus.audiocompanion.audio.LocatorMode
+import com.horus.audiocompanion.audio.WhistleDiagnosticEngine
+import com.horus.audiocompanion.audio.WhistleIsolationState
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 
 /**
@@ -157,6 +162,41 @@ fun FindMyBudsCard(
             }
             locatorState.lastStopReason?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            HorizontalDivider()
+            val caseGate = remember { FindMyCapabilityGate.evaluateCaseSounder(hasVerifiedCaseCommand = false) }
+            var whistleState by remember { mutableStateOf(WhistleIsolationState()) }
+            Text(stringResource(R.string.find_case_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(caseGate.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
+            ) {
+                OutlinedButton(
+                    onClick = {},
+                    enabled = caseGate.buttonEnabled,
+                    shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                ) {
+                    Text(stringResource(R.string.find_case_ring))
+                }
+                OutlinedButton(
+                    onClick = {
+                        onStop()
+                        whistleState = WhistleDiagnosticEngine.isolateAll(whistleState)
+                    },
+                    shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                ) {
+                    Text(stringResource(R.string.whistle_emergency_mute))
+                }
+            }
+            if (whistleState.emergencyMuted) {
+                Text(
+                    text = stringResource(R.string.whistle_isolated_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }
