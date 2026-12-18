@@ -180,7 +180,7 @@ fun HorusIptvScreen(
                             name = it.title,
                             streamUrl = it.streamUrl,
                             groupTitle = cats.firstOrNull { c -> c.categoryId == it.categoryId }?.categoryName ?: "Live",
-                            logoUrl = it.logoUrl,
+                            tvgLogo = it.logoUrl,
                             tvgId = it.tvgId,
                             isFavorite = it.isFavorite,
                         )

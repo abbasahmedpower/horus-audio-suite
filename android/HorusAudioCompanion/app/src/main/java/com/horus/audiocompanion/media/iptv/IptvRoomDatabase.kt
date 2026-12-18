@@ -528,7 +528,7 @@ class RoomIptvProfileStore(private val dao: IptvProfileDao) : IptvProfileStore {
                     name = ch.name,
                     groupTitle = ch.groupTitle,
                     streamUrl = ch.streamUrl,
-                    logoUrl = ch.logoUrl,
+                    logoUrl = ch.tvgLogo,
                     tvgId = ch.tvgId,
                     isFavorite = ch.isFavorite,
                 )
@@ -547,7 +547,7 @@ class RoomIptvProfileStore(private val dao: IptvProfileDao) : IptvProfileStore {
         name = name,
         groupTitle = groupTitle,
         streamUrl = streamUrl,
-        logoUrl = logoUrl,
+        tvgLogo = logoUrl,
         tvgId = tvgId,
         isFavorite = isFavorite,
     )
