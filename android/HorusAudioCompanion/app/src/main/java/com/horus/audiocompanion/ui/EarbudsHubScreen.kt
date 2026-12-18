@@ -95,6 +95,7 @@ fun EarbudsHubScreen(
     onRefreshLocatorRoute: () -> Unit,
     onStartLocator: (Boolean) -> Unit,
     onStopLocator: () -> Unit,
+    onEmergencyWhistleMute: () -> Unit = {},
     onToggleBgMonitoring: (Boolean) -> Unit,
     onToggleCrashReporting: (Boolean) -> Unit,
     onToggleScan: () -> Unit,
@@ -162,6 +163,7 @@ fun EarbudsHubScreen(
                 onRefreshLocatorRoute = onRefreshLocatorRoute,
                 onStartLocator = onStartLocator,
                 onStopLocator = onStopLocator,
+                onEmergencyWhistleMute = onEmergencyWhistleMute,
                 onOpenDetail = { activeDetail = it },
                 onSelectManualModel = onSelectManualModel,
                 modifier = Modifier.weight(1f),
@@ -284,6 +286,7 @@ fun EarbudsHubScreen(
         onRefreshLocatorRoute = onRefreshLocatorRoute,
         onStartLocator = onStartLocator,
         onStopLocator = onStopLocator,
+        onEmergencyWhistleMute = onEmergencyWhistleMute,
         onOpenDetail = { activeDetail = it },
         onSelectManualModel = onSelectManualModel,
         modifier = Modifier.fillMaxSize(),
@@ -309,6 +312,7 @@ private fun EarbudsOverviewList(
     onRefreshLocatorRoute: () -> Unit,
     onStartLocator: (Boolean) -> Unit,
     onStopLocator: () -> Unit,
+    onEmergencyWhistleMute: () -> Unit = {},
     onOpenDetail: (EarbudsDetailSection) -> Unit,
     onSelectManualModel: (EarbudsCatalogEntry?) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -391,6 +395,7 @@ private fun EarbudsOverviewList(
                 onRefreshRoute = onRefreshLocatorRoute,
                 onStart = onStartLocator,
                 onStop = onStopLocator,
+                onEmergencyWhistleMute = onEmergencyWhistleMute,
             )
         }
         item {

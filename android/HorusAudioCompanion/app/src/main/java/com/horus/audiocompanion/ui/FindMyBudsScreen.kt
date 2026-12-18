@@ -49,6 +49,7 @@ fun FindMyBudsCard(
     onRefreshRoute: () -> Unit,
     onStart: (Boolean) -> Unit,
     onStop: () -> Unit,
+    onEmergencyWhistleMute: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var consented by remember { mutableStateOf(false) }
@@ -183,6 +184,7 @@ fun FindMyBudsCard(
                 OutlinedButton(
                     onClick = {
                         onStop()
+                        onEmergencyWhistleMute()
                         whistleState = WhistleDiagnosticEngine.isolateAll(whistleState)
                     },
                     shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),

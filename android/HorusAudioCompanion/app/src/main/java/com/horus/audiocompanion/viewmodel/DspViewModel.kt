@@ -12,6 +12,8 @@ import com.horus.audiocompanion.audio.dsp.AutoEqUiState
 import com.horus.audiocompanion.audio.dsp.ParametricEqImporter
 import com.horus.audiocompanion.bluetooth.BleDeviceTelemetry
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.horus.audiocompanion.audio.WhistleDiagnosticEngine
+import com.horus.audiocompanion.audio.WhistleIsolationState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -141,6 +143,29 @@ class DspViewModel @Inject constructor(
     fun refreshTransparencyPermission() {
         transparencyMonitor.refreshPermission()
         noiseCompensation.refreshPermission()
+    }
+
+    /**
+     * Real Emergency Whistle Mute:
+     * Stops Transparency, Noise Compensation + masking AudioTrack, mutes mic loop,
+     * bypasses EQ & Bass Boost, and safely drops boost gain to 0 dB.
+     */
+    fun triggerEmergencyWhistleMute(): WhistleIsolationState {
+        activeMicCoordinator.switchToAsync(ActiveMicMode.OFF, "Emergency Whistle Mute")
+        transparencyMonitor.setMuted(true)
+        noiseCompensation.stop(NoiseCompensationBypassReason.USER_DISABLED)
+        val cur = sessionBrain.state.value
+        sessionBrain.updateStudioDsp(
+            bandsDb = FloatArray(HorusDspMath.BAND_FREQUENCIES_HZ.size) { 0.0f },
+            preampDb = 0.0f,
+            bassStrength = 0,
+            nightModeEnabled = false,
+            muted = cur.systemMuted,
+            eqBypass = true,
+        )
+        sessionBrain.syncBoostParameters(enabled = false, percent = 0)
+        pushToAudioEngine()
+        return WhistleDiagnosticEngine.isolateAll()
     }
 
     private var pendingMicMode: ActiveMicMode = ActiveMicMode.OFF
