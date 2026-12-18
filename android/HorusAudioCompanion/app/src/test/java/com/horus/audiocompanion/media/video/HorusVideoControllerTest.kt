@@ -75,4 +75,19 @@ class HorusVideoControllerTest {
         assertEquals("01:25", MxGestureMath.formatDurationMs(85_000L))
         assertEquals("+15s  →  01:25", MxGestureMath.formatSeekHud(70_000L, 85_000L))
     }
+
+    @Test
+    fun subtitleDecodeBytes_handlesUtf8BomAndWindows1256Arabic() {
+        val sample = "1\n00:00:01,000 --> 00:00:03,000\nمرحبا حورس\n"
+        val bomBytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + sample.toByteArray(Charsets.UTF_8)
+        val decodedBom = SrtVttSubtitleParser.decodeBytes(bomBytes)
+        assertEquals(1, SrtVttSubtitleParser.parse(decodedBom).size)
+        assertEquals("مرحبا حورس", SrtVttSubtitleParser.parse(decodedBom)[0].text)
+
+        val win1256 = java.nio.charset.Charset.forName("windows-1256")
+        val ansiBytes = sample.toByteArray(win1256)
+        val decodedAnsi = SrtVttSubtitleParser.decodeBytes(ansiBytes)
+        assertEquals(1, SrtVttSubtitleParser.parse(decodedAnsi).size)
+        assertEquals("مرحبا حورس", SrtVttSubtitleParser.parse(decodedAnsi)[0].text)
+    }
 }

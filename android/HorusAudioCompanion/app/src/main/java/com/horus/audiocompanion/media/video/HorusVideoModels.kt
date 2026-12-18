@@ -1,6 +1,9 @@
 package com.horus.audiocompanion.media.video
 
 import android.media.MediaCodecList
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import kotlin.math.roundToInt
 
 enum class VideoDecoderPreference(val label: String) {
@@ -137,6 +140,29 @@ object SrtVttSubtitleParser {
         """^Dialogue:\s*\d+,(\d+:\d{2}:\d{2}\.\d{2}),(\d+:\d{2}:\d{2}\.\d{2}),[^,]*,[^,]*,\d+,\d+,\d+,[^,]*,(.*)$""",
     )
     private val ASS_OVERRIDE_TAG_REGEX = Regex("""\{[^}]*\}""")
+
+    /**
+     * Decodes subtitle bytes with UTF-8 BOM + strict UTF-8 detection, falling back cleanly
+     * to Windows-1256 (Arabic ANSI) so Arabic .srt/.vtt/.ass files never show mojibake.
+     */
+    fun decodeBytes(bytes: ByteArray, length: Int = bytes.size): String {
+        val len = length.coerceIn(0, bytes.size)
+        if (len == 0) return ""
+        val hasUtf8Bom = len >= 3 &&
+            bytes[0] == 0xEF.toByte() &&
+            bytes[1] == 0xBB.toByte() &&
+            bytes[2] == 0xBF.toByte()
+        val offset = if (hasUtf8Bom) 3 else 0
+        val utf8Decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        return try {
+            utf8Decoder.decode(ByteBuffer.wrap(bytes, offset, len - offset)).toString()
+        } catch (_: Exception) {
+            val win1256 = runCatching { Charset.forName("windows-1256") }.getOrDefault(Charsets.UTF_8)
+            String(bytes, offset, len - offset, win1256)
+        }
+    }
 
     fun parse(rawContent: String): List<SubtitleCue> {
         if (rawContent.isBlank() || rawContent.length > MAX_SUBTITLE_BYTES) return emptyList()

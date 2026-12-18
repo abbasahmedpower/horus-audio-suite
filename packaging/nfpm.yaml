@@ -1,13 +1,13 @@
 name: horus-audio-suite
 arch: amd64
 platform: linux
-version: 10.2.0
+version: 10.2.1
 release: "1"
 section: sound
 priority: optional
 maintainer: "Eng. Abbas AboAlatta <abbasahmedower@gmail.com>"
 description: |
-  HORUS Audio Suite 10.2.0 — Cross-platform Audio Studio, Device Center, and Read-Only Engineering Lab.
+  HORUS Audio Suite 10.2.1 — Cross-platform Audio Studio, Device Center, and Read-Only Engineering Lab.
   Owner: CyberHorus Tech. Requires Python 3.10+ and python3-tk on target Linux distributions.
 vendor: CyberHorus Tech
 homepage: https://github.com/abbasahmedpower/horus-audio-suite

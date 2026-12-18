@@ -1,6 +1,6 @@
 # Maintainer: Eng. Abbas AboAlatta <abbasahmedower@gmail.com>
 pkgname=horus-audio-suite
-pkgver=10.2.0
+pkgver=10.2.1
 pkgrel=1
 pkgdesc="HORUS Audio Suite — Evidence-first Audio Studio, Acoustic Intelligence DSP, and Bluetooth Earbuds Lab"
 arch=('x86_64')

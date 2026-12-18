@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
                         contentResolver.openInputStream(uri)?.use { stream ->
                             val buf = ByteArray(SrtVttSubtitleParser.MAX_SUBTITLE_BYTES + 1)
                             val read = stream.read(buf)
-                            if (read <= 0 || read > SrtVttSubtitleParser.MAX_SUBTITLE_BYTES) "" else String(buf, 0, read, Charsets.UTF_8)
+                            if (read <= 0 || read > SrtVttSubtitleParser.MAX_SUBTITLE_BYTES) "" else SrtVttSubtitleParser.decodeBytes(buf, read)
                         }
                     }.getOrNull().orEmpty()
                     SrtVttSubtitleParser.parse(text)

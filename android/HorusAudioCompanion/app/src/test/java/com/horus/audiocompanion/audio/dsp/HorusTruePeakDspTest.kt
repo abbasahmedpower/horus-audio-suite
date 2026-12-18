@@ -117,4 +117,33 @@ class HorusTruePeakDspTest {
         assertEquals(0, flushMetrics.clippingCount)
         assertTrue(flushMetrics.postLimiterTruePeakDbtp <= -1.00f)
     }
+
+    @Test
+    fun multiRate_64And120DbGain_staysFiniteAndBelowMinus1Dbtp() {
+        val rates = intArrayOf(44100, 48000, 96000)
+        val gains = floatArrayOf(64.0f, 120.0f)
+        val ceilingLinear = 0.891251f // -1.0 dBTP
+        for (sr in rates) {
+            for (gainDb in gains) {
+                val pcm = com.horus.audiocompanion.audio.SoftwarePcmProcessor(sampleRate = sr, limiterCeilingDb = -1.0f)
+                pcm.updateFilters(
+                    bandsDb = floatArrayOf(6f, 4f, 0f, -2f, 2f, 4f, 6f, 3f, 0f, -3f),
+                    preampDb = 0.0f,
+                    digitalGainDb = gainDb,
+                )
+                val buf = FloatArray(2048) { idx ->
+                    val n = idx / 2
+                    val ch = idx % 2
+                    val s = sin(2.0 * PI * (if (ch == 0) 997.0 else 18500.0) * n / sr).toFloat()
+                    if (idx == 100) Float.NaN else if (idx == 200) Float.POSITIVE_INFINITY else s * 0.8f
+                }
+                val snap = pcm.processStereoInterleavedRange(buf, buf.size, bypass = false, eqBypass = false, safetyLimiterEnabled = true)
+                for (v in buf) {
+                    assertTrue("Non-finite sample at sr=$sr gain=$gainDb: $v", v.isFinite())
+                    assertTrue("Sample exceeded -1.0 dBTP at sr=$sr gain=$gainDb: $v", abs(v) <= ceilingLinear + 1e-3f)
+                }
+                assertTrue("Output true peak must be finite and <= -1 dBTP at sr=$sr", snap.outputTruePeakDbfs.isFinite() && snap.outputTruePeakDbfs <= -0.95f)
+            }
+        }
+    }
 }

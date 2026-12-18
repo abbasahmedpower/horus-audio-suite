@@ -205,9 +205,9 @@ internal fun HorusAudioStudioOverlayDrawer(
                 style = MaterialTheme.typography.labelSmall,
             )
             Slider(
-                value = studioState.boostDb,
+                value = studioState.boostDb.coerceIn(0f, 120f),
                 onValueChange = onBoostChange,
-                valueRange = 0f..64f,
+                valueRange = 0f..120f,
                 enabled = studioState.dspEnabled,
             )
             Row(

@@ -23,14 +23,17 @@ object ParametricEqImporter {
             val line = rawLine.trim()
             if (line.isEmpty() || line.startsWith("#")) return@forEach
             preampRegex.find(line)?.let { m ->
-                explicitPreamp = m.groupValues[1].toFloatOrNull()?.coerceIn(-12.0f, 0.0f)
+                val parsed = m.groupValues[1].toFloatOrNull()
+                if (parsed != null && parsed.isFinite()) {
+                    explicitPreamp = parsed.coerceIn(-12.0f, 0.0f)
+                }
                 return@forEach
             }
             filterRegex.find(line)?.let { m ->
                 val freq = m.groupValues[1].toFloatOrNull()
                 val gain = m.groupValues[2].toFloatOrNull()
-                if (freq != null && gain != null) {
-                    filters.add(freq to gain)
+                if (freq != null && gain != null && freq.isFinite() && gain.isFinite() && freq in 10.0f..24000.0f) {
+                    filters.add(freq to gain.coerceIn(-24.0f, 24.0f))
                 }
             }
         }
