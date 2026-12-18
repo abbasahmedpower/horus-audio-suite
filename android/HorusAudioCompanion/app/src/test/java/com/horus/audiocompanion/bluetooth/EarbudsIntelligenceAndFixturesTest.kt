@@ -193,6 +193,10 @@ class EarbudsIntelligenceAndFixturesTest {
         assertEquals(BluetoothCodecPreference.LDAC, restored.preferredCodec)
         assertEquals(10, restored.eqBandsDb.size)
 
+        val extremeProfile = original.copy(boostCapDb = 120.0f).normalized()
+        assertEquals(120.0f, extremeProfile.boostCapDb, 0.01f)
+        assertEquals(64.0f, PerDeviceAudioProfile(deviceKey = "test", deviceDisplayName = "Test").boostCapDb, 0.01f)
+
         // Honest codec assessment: requesting LDAC on SBC-only Redmi Buds 4 Lite MUST report UNSUPPORTED_BY_HEADSET_OR_OS
         val assessUnsupported = BluetoothCodecFormatter.assessPreference(
             preferred = BluetoothCodecPreference.LDAC,

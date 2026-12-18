@@ -56,7 +56,7 @@ data class PerDeviceAudioProfile(
     val eqPresetName: String = "OPEN_FIT_BALANCED",
     val eqBandsDb: List<Float> = List(10) { 0.0f },
     val preampDb: Float = 0.0f,
-    val boostCapDb: Float = 20.0f,
+    val boostCapDb: Float = 64.0f,
     val preferredCodec: BluetoothCodecPreference = BluetoothCodecPreference.SYSTEM_DEFAULT,
     val updatedEpochMs: Long = 0L,
 ) {
@@ -68,7 +68,7 @@ data class PerDeviceAudioProfile(
         return copy(
             deviceKey = deviceKey.trim().uppercase(),
             preampDb = if (preampDb.isFinite()) preampDb.coerceIn(-12.0f, 12.0f) else 0.0f,
-            boostCapDb = if (boostCapDb.isFinite()) boostCapDb.coerceIn(0.0f, 64.0f) else 20.0f,
+            boostCapDb = if (boostCapDb.isFinite()) boostCapDb.coerceIn(0.0f, 120.0f) else 64.0f,
             eqBandsDb = safeBands,
         )
     }
