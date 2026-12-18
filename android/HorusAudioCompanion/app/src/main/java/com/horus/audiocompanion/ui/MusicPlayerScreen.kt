@@ -2,6 +2,7 @@ package com.horus.audiocompanion.ui
 
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,12 +106,20 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val currentTrack = playerState.playlist.getOrNull(playerState.currentIndex)
-    var showQueuePanel by remember { mutableStateOf(false) }
-    var expandPlayerCard by remember { mutableStateOf(false) }
+    var showQueuePanel by rememberSaveable { mutableStateOf(false) }
+    var expandPlayerCard by rememberSaveable { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var showDebugDiag by remember { mutableStateOf(false) }
     var selectedGroupFilter by remember { mutableStateOf<String?>(null) }
     var artworkBitmap by remember(currentTrack?.uriString) { mutableStateOf<ImageBitmap?>(null) }
+
+    BackHandler(enabled = expandPlayerCard || showQueuePanel) {
+        if (showQueuePanel) {
+            showQueuePanel = false
+        } else {
+            expandPlayerCard = false
+        }
+    }
 
     LaunchedEffect(currentTrack?.uriString) {
         val uri = currentTrack?.uriString
@@ -156,6 +166,7 @@ fun PlayerScreen(
                     },
                     onOpenSleepDialog = { showSleepDialog = true },
                     onToggleQueuePanel = { showQueuePanel = !showQueuePanel },
+                    onCollapse = { expandPlayerCard = false },
                 )
             } else {
                 CompactMusicNowPlayingBar(
