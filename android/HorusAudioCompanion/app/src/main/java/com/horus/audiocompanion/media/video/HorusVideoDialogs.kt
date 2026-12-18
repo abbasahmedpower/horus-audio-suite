@@ -32,6 +32,12 @@ internal fun VideoSubtitleDialog(
     onSelectTextTrack: (MediaTrackOption) -> Unit,
     onSubtitleDelayChange: (Long) -> Unit,
     onDismiss: () -> Unit,
+    subtitleFontSizeSp: Float = 18f,
+    subtitleBgAlpha: Float = 0.65f,
+    subtitleBottomOffsetDp: Float = 44f,
+    onSubtitleFontSizeChange: (Float) -> Unit = {},
+    onSubtitleBgAlphaChange: (Float) -> Unit = {},
+    onSubtitleBottomOffsetChange: (Float) -> Unit = {},
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -80,6 +86,30 @@ internal fun VideoSubtitleDialog(
                     OutlinedButton(onClick = { onSubtitleDelayChange(0L) }) { Text("0.0s") }
                     OutlinedButton(onClick = { onSubtitleDelayChange(MxGestureMath.clampSubtitleOffsetMs(subtitleDelayMs + 500L)) }) { Text("+0.5s") }
                 }
+                HorizontalDivider()
+                Text(
+                    text = "${stringResource(R.string.video_subtitles_cd)}: ${subtitleFontSizeSp.toInt()}sp",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Slider(
+                    value = subtitleFontSizeSp.coerceIn(14f, 32f),
+                    onValueChange = { onSubtitleFontSizeChange(it.coerceIn(14f, 32f)) },
+                    valueRange = 14f..32f,
+                )
+                Text(
+                    text = "BG ${(subtitleBgAlpha * 100).toInt()}% • Y ${subtitleBottomOffsetDp.toInt()}dp",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Slider(
+                    value = subtitleBgAlpha.coerceIn(0f, 0.85f),
+                    onValueChange = { onSubtitleBgAlphaChange(it.coerceIn(0f, 0.85f)) },
+                    valueRange = 0f..0.85f,
+                )
+                Slider(
+                    value = subtitleBottomOffsetDp.coerceIn(12f, 120f),
+                    onValueChange = { onSubtitleBottomOffsetChange(it.coerceIn(12f, 120f)) },
+                    valueRange = 12f..120f,
+                )
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },

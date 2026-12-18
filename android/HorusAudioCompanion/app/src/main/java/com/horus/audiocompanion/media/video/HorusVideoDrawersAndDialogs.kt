@@ -29,11 +29,17 @@ internal fun BoxScope.HorusVideoOverlayDrawersAndDialogs(
     textTracks: List<MediaTrackOption>,
     speed: Float,
     subtitleDelayMs: Long,
+    subtitleFontSizeSp: Float = 18f,
+    subtitleBgAlpha: Float = 0.65f,
+    subtitleBottomOffsetDp: Float = 44f,
     btAvSyncMs: Long,
     onPushStudioDsp: (VideoStudioDspState) -> Unit,
     onSelectStreamUri: (Uri) -> Unit,
     onPickSubtitle: () -> Unit,
     onUpdateSubtitleDelayMs: (Long) -> Unit,
+    onUpdateSubtitleFontSizeSp: (Float) -> Unit = {},
+    onUpdateSubtitleBgAlpha: (Float) -> Unit = {},
+    onUpdateSubtitleBottomOffsetDp: (Float) -> Unit = {},
     onUpdateBtAvSyncMs: (Long) -> Unit,
     onUpdateSpeed: (Float) -> Unit,
     onUpdatePanels: (VideoOverlayPanelFlags) -> Unit,
@@ -62,11 +68,24 @@ internal fun BoxScope.HorusVideoOverlayDrawersAndDialogs(
         )
     }
     if (panels.showSubtitleDialog) {
-        VideoSubtitleDialog(textTracks, subtitleDelayMs, onPickSubtitle, { tr ->
-            exoPlayer.currentTracks.groups.getOrNull(tr.groupIndex)?.let { g ->
-                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, tr.trackIndex)).build()
-            }
-        }, onUpdateSubtitleDelayMs, { onUpdatePanels(panels.copy(showSubtitleDialog = false)) })
+        VideoSubtitleDialog(
+            textTracks = textTracks,
+            subtitleDelayMs = subtitleDelayMs,
+            onPickSubtitle = onPickSubtitle,
+            onSelectTextTrack = { tr ->
+                exoPlayer.currentTracks.groups.getOrNull(tr.groupIndex)?.let { g ->
+                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, tr.trackIndex)).build()
+                }
+            },
+            onSubtitleDelayChange = onUpdateSubtitleDelayMs,
+            onDismiss = { onUpdatePanels(panels.copy(showSubtitleDialog = false)) },
+            subtitleFontSizeSp = subtitleFontSizeSp,
+            subtitleBgAlpha = subtitleBgAlpha,
+            subtitleBottomOffsetDp = subtitleBottomOffsetDp,
+            onSubtitleFontSizeChange = onUpdateSubtitleFontSizeSp,
+            onSubtitleBgAlphaChange = onUpdateSubtitleBgAlpha,
+            onSubtitleBottomOffsetChange = onUpdateSubtitleBottomOffsetDp,
+        )
     }
     if (panels.showAudioTrackDialog) {
         VideoAudioTrackDialog(audioTracks, activeAudioSessionId, btAvSyncMs, onUpdateBtAvSyncMs, { tr ->

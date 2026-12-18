@@ -3,12 +3,17 @@ package com.horus.audiocompanion.media.video
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,13 +25,18 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -61,14 +71,17 @@ fun HorusVideoPlayerScreen(
     val iptvState by HorusIptvRepository.state.collectAsState()
 
     var isPlaying by remember { mutableStateOf(false) }
-    var positionMs by remember { mutableLongStateOf(0L) }
+    var positionMs by rememberSaveable { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
-    var speed by remember { mutableFloatStateOf(1.0f) }
-    var decoderPref by remember { mutableStateOf(VideoDecoderPreference.HW) }
+    var speed by rememberSaveable { mutableFloatStateOf(1.0f) }
+    var decoderPref by rememberSaveable { mutableStateOf(VideoDecoderPreference.HW) }
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
-    var subtitleDelayMs by remember { mutableLongStateOf(0L) }
-    var btAvSyncMs by remember { mutableLongStateOf(0L) }
-    var aspectMode by remember { mutableStateOf(VideoAspectMode.FIT) }
+    var subtitleDelayMs by rememberSaveable { mutableLongStateOf(0L) }
+    var subtitleFontSizeSp by rememberSaveable { mutableFloatStateOf(18f) }
+    var subtitleBgAlpha by rememberSaveable { mutableFloatStateOf(0.65f) }
+    var subtitleBottomOffsetDp by rememberSaveable { mutableFloatStateOf(44f) }
+    var btAvSyncMs by rememberSaveable { mutableLongStateOf(0L) }
+    var aspectMode by rememberSaveable { mutableStateOf(VideoAspectMode.FIT) }
     var activeAudioSessionId by remember { mutableIntStateOf(0) }
     var panels by remember { mutableStateOf(VideoOverlayPanelFlags()) }
     var studioState by remember { mutableStateOf(VideoStudioDspState(dspEnabled = !horusAudioProcessor.fullDryBypass)) }
@@ -82,11 +95,29 @@ fun HorusVideoPlayerScreen(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var gestureHudText by remember { mutableStateOf<String?>(null) }
     var viewportSize by remember { mutableStateOf(IntSize(1080, 720)) }
-    var isLandscapeLocked by remember { mutableStateOf(false) }
+    var isLandscapeLocked by rememberSaveable { mutableStateOf(false) }
     var showQuickActions by remember { mutableStateOf(false) }
-    var loopEnabled by remember { mutableStateOf(false) }
+    var loopEnabled by rememberSaveable { mutableStateOf(false) }
     var abRepeatStartMs by remember { mutableStateOf<Long?>(null) }
     var abRepeatEndMs by remember { mutableStateOf<Long?>(null) }
+
+    // WP-01.2: Deterministic Back priority — never exit root Activity while inside internal Video Player
+    BackHandler(enabled = true) {
+        when {
+            panels.showSubtitleDialog -> panels = panels.copy(showSubtitleDialog = false)
+            panels.showAudioTrackDialog -> panels = panels.copy(showAudioTrackDialog = false)
+            panels.showSpeedDialog -> panels = panels.copy(showSpeedDialog = false)
+            panels.showAudioDrawer -> panels = panels.copy(showAudioDrawer = false)
+            panels.showIptvDrawer -> panels = panels.copy(showIptvDrawer = false)
+            showQuickActions -> showQuickActions = false
+            panels.controlsLocked -> panels = panels.copy(controlsLocked = false)
+            else -> {
+                isLandscapeLocked = false
+                (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                onBack()
+            }
+        }
+    }
 
     val supportedDecoders = remember { DeviceCodecInspector.listSupportedVideoDecoders() }
     val resumePositions = remember { mutableMapOf<String, Long>() }
@@ -153,8 +184,10 @@ fun HorusVideoPlayerScreen(
         } else {
             errorMsg = null; HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.CONNECTING, null)
             exoPlayer.setMediaItem(MediaItem.fromUri(videoUri)); exoPlayer.prepare()
-            val savedPos = resumePositions[videoUri.toString()] ?: 0L
+            val savedPos = resumePositions[videoUri.toString()] ?: positionMs.takeIf { it > 1000L } ?: 0L
             if (savedPos > 1000L) exoPlayer.seekTo(savedPos)
+            exoPlayer.setPlaybackSpeed(speed)
+            exoPlayer.repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             exoPlayer.playWhenReady = true
         }
     }
@@ -196,7 +229,10 @@ fun HorusVideoPlayerScreen(
             }
             AndroidView(
                 factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer; useController = false; resizeMode = media3ResizeMode } },
-                update = { view -> view.resizeMode = media3ResizeMode },
+                update = { view ->
+                    if (view.player !== exoPlayer) view.player = exoPlayer
+                    view.resizeMode = media3ResizeMode
+                },
                 modifier = videoModifier
                     .graphicsLayer(scaleX = zoomScale, scaleY = zoomScale)
                     .horusVideoGestures(
@@ -275,7 +311,7 @@ fun HorusVideoPlayerScreen(
             VideoBottomTransportBar(
                 hasVideo = videoUri != null,
                 isPlaying = isPlaying,
-                activeSubtitle = activeSub,
+                activeSubtitle = null,
                 displayPositionMs = if (isSeekingPreview) seekPreviewMs else positionMs,
                 durationMs = durationMs,
                 aspectMode = aspectMode,
@@ -285,6 +321,24 @@ fun HorusVideoPlayerScreen(
                 onCycleAspect = { aspectMode = aspectMode.next(); gestureHudText = aspectMode.label; scope.launch { delay(900); gestureHudText = null } },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+        }
+
+        activeSub?.let { sub ->
+            Surface(
+                color = Color.Black.copy(alpha = subtitleBgAlpha.coerceIn(0f, 0.85f)),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp, vertical = (subtitleBottomOffsetDp + if (panels.controlsLocked) 0f else 64f).dp),
+            ) {
+                Text(
+                    text = sub,
+                    color = Color.White,
+                    fontSize = subtitleFontSizeSp.coerceIn(14f, 32f).sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
         }
 
         gestureHudText?.let { VideoGestureHud(it, Modifier.align(Alignment.Center)) }
@@ -310,11 +364,17 @@ fun HorusVideoPlayerScreen(
             textTracks = textTracks,
             speed = speed,
             subtitleDelayMs = subtitleDelayMs,
+            subtitleFontSizeSp = subtitleFontSizeSp,
+            subtitleBgAlpha = subtitleBgAlpha,
+            subtitleBottomOffsetDp = subtitleBottomOffsetDp,
             btAvSyncMs = btAvSyncMs,
             onPushStudioDsp = ::pushStudioDsp,
             onSelectStreamUri = onSelectStreamUri,
             onPickSubtitle = onPickSubtitle,
             onUpdateSubtitleDelayMs = { subtitleDelayMs = it },
+            onUpdateSubtitleFontSizeSp = { subtitleFontSizeSp = it },
+            onUpdateSubtitleBgAlpha = { subtitleBgAlpha = it },
+            onUpdateSubtitleBottomOffsetDp = { subtitleBottomOffsetDp = it },
             onUpdateBtAvSyncMs = { btAvSyncMs = it },
             onUpdateSpeed = { speed = it },
             onUpdatePanels = { panels = it },
