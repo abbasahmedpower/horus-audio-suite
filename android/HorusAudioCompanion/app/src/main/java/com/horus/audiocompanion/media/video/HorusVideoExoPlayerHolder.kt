@@ -85,12 +85,10 @@ internal object HorusVideoExoPlayerFactory {
         decoderPref: VideoDecoderPreference = VideoDecoderPreference.HW,
     ): ExoPlayer {
         val codecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
-            val all = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
-            when (decoderPref) {
-                VideoDecoderPreference.SW -> all.sortedByDescending { it.softwareOnly }
-                VideoDecoderPreference.HW -> all.sortedBy { it.softwareOnly }
-                VideoDecoderPreference.HW_PLUS -> all
-            }
+            val all = runCatching {
+                MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+            }.getOrDefault(emptyList())
+            HorusDecoderSwitch.orderByPreference(all, decoderPref, mimeType) { it.softwareOnly }
         }
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
@@ -132,6 +130,7 @@ internal object HorusVideoExoPlayerFactory {
         onDurationReady: (Long) -> Unit,
         onErrorNotice: (String?) -> Unit,
         onBufferingChanged: (Boolean) -> Unit = {},
+        onDecoderFailure: (PlaybackException) -> Boolean = { false },
     ): Player.Listener = object : Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
             onPlayingChanged(playing)
@@ -160,6 +159,7 @@ internal object HorusVideoExoPlayerFactory {
 
         override fun onPlayerError(error: PlaybackException) {
             onPlayingChanged(false)
+            if (HorusDecoderSwitch.isDecoderFailure(error.errorCode) && runCatching { onDecoderFailure(error) }.getOrDefault(false)) return
             if (isIptvActive()) {
                 when (val action = failoverCoordinator.onStreamError(error.errorCodeName)) {
                     is FailoverAction.RetryCurrent -> {
@@ -231,12 +231,12 @@ internal fun Modifier.horusVideoGestures(
     onHudText: (String?) -> Unit,
     onSingleTap: () -> Unit = {},
 ): Modifier = this
-    .pointerInput(controlsLocked) {
+    .pointerInput(controlsLocked, exoPlayer) {
         if (!controlsLocked) {
             detectTransformGestures { _, _, zoom, _ -> onZoomDelta(zoom) }
         }
     }
-    .pointerInput(durationMs, viewportSize, controlsLocked, speed) {
+    .pointerInput(durationMs, viewportSize, controlsLocked, speed, exoPlayer) {
         if (!controlsLocked) {
             detectTapGestures(
                 onTap = { onSingleTap() },
@@ -259,7 +259,7 @@ internal fun Modifier.horusVideoGestures(
             )
         }
     }
-    .pointerInput(durationMs, viewportSize, systemVolumePercent, brightness, controlsLocked) {
+    .pointerInput(durationMs, viewportSize, systemVolumePercent, brightness, controlsLocked, exoPlayer) {
         if (!controlsLocked) {
             var startPos = 0L
             var startVol = systemVolumePercent

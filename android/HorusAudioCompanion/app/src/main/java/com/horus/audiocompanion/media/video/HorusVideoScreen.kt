@@ -94,6 +94,9 @@ fun HorusVideoPlayerScreen(
     var loopEnabled by rememberSaveable { mutableStateOf(false) }
     var abRepeatStartMs by remember { mutableStateOf<Long?>(null) }
     var abRepeatEndMs by remember { mutableStateOf<Long?>(null) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var pendingSwitchSnapshot by remember { mutableStateOf<DecoderSwitchSnapshot?>(null) }
+    var decoderFallbackTried by remember(videoUri) { mutableStateOf(false) }
 
     BackHandler(enabled = true) {
         when {
@@ -129,52 +132,47 @@ fun HorusVideoPlayerScreen(
         act.window.attributes = lp
     }
 
-    val exoPlayer = remember(context, horusAudioProcessor, iptvState.customUserAgent, decoderPref) {
-        HorusVideoExoPlayerFactory.build(context, horusAudioProcessor, iptvState.customUserAgent, decoderPref)
-    }
+    val exoPlayer = rememberSwitchableExoPlayer(context, horusAudioProcessor, iptvState.customUserAgent, decoderPref, { playerViewRef }) { pendingSwitchSnapshot = it }
 
     DisposableEffect(exoPlayer) {
         val listener = HorusVideoExoPlayerFactory.createListener(
-            exoPlayer = exoPlayer,
-            videoUri = { videoUri },
-            isIptvActive = { iptvState.activeChannel != null },
-            failoverCoordinator = failoverCoordinator,
-            scope = scope,
-            onPlayingChanged = { isPlaying = it },
+            exoPlayer = exoPlayer, videoUri = { videoUri }, isIptvActive = { iptvState.activeChannel != null },
+            failoverCoordinator = failoverCoordinator, scope = scope, onPlayingChanged = { isPlaying = it },
             onAudioSessionBound = { sid -> activeAudioSessionId = sid; onAudioSessionBound(sid) },
             onTracksUpdated = { a, t -> audioTracks = a; textTracks = t },
-            onDurationReady = { durationMs = it },
-            onErrorNotice = { errorMsg = it },
-            onBufferingChanged = { isBuffering = it },
+            onDurationReady = { durationMs = it }, onErrorNotice = { errorMsg = it }, onBufferingChanged = { isBuffering = it },
+            onDecoderFailure = {
+                if (!decoderFallbackTried) {
+                    decoderFallbackTried = true
+                    val failed = decoderPref; val nextPref = HorusDecoderSwitch.fallbackFor(failed)
+                    decoderPref = nextPref; gestureHudText = HorusDecoderSwitch.fallbackNotice(failed, nextPref); true
+                } else false
+            },
         )
         exoPlayer.addListener(listener)
         HorusVideoExoPlayerFactory.setImmersiveFullscreen(context, true)
-        if (exoPlayer.audioSessionId > 0) {
-            activeAudioSessionId = exoPlayer.audioSessionId
-            onAudioSessionBound(exoPlayer.audioSessionId)
-        }
+        if (exoPlayer.audioSessionId > 0) { activeAudioSessionId = exoPlayer.audioSessionId; onAudioSessionBound(exoPlayer.audioSessionId) }
         onDispose {
             HorusVideoExoPlayerFactory.setImmersiveFullscreen(context, false)
-            videoUri?.toString()?.let { resumePositions[it] = exoPlayer.currentPosition.coerceAtLeast(0L) }
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
-            (context as? Activity)?.takeIf { !it.isDestroyed && !it.isFinishing }?.window?.let { w ->
-                w.attributes = w.attributes.apply { screenBrightness = initialBrightness }
-            }
+            runCatching { videoUri?.toString()?.let { resumePositions[it] = exoPlayer.currentPosition.coerceAtLeast(0L) } }
+            runCatching { exoPlayer.removeListener(listener) }; runCatching { playerViewRef?.player = null }; runCatching { exoPlayer.release() }
+            (context as? Activity)?.takeIf { !it.isDestroyed && !it.isFinishing }?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = initialBrightness } }
         }
     }
 
-    LaunchedEffect(videoUri) {
+    LaunchedEffect(videoUri, exoPlayer) {
         if (videoUri == null) {
-            exoPlayer.stop(); isPlaying = false
+            runCatching { exoPlayer.stop() }; isPlaying = false
         } else if (!HorusVideoUriValidator.isSafePlaybackUri(videoUri.toString())) {
-            exoPlayer.stop(); isPlaying = false
+            runCatching { exoPlayer.stop() }; isPlaying = false
             val refusal = "Blocked unsafe media URI scheme or restricted path"
             errorMsg = refusal; HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.FAILED, refusal)
         } else {
             errorMsg = null; HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.CONNECTING, null)
-            val savedPos = resumePositions[videoUri.toString()] ?: positionMs.takeIf { it > 1000L } ?: 0L
-            HorusExternalPlayerLauncher.preparePlaybackSafely(exoPlayer, videoUri, savedPos, speed, loopEnabled) { errorMsg = it }
+            val snap = pendingSwitchSnapshot
+            pendingSwitchSnapshot = null
+            val savedPos = snap?.positionMs ?: resumePositions[videoUri.toString()] ?: positionMs.takeIf { it > 1000L } ?: 0L
+            HorusExternalPlayerLauncher.preparePlaybackSafely(exoPlayer, videoUri, savedPos, snap?.speed ?: speed, loopEnabled, snap?.playWhenReady ?: true) { errorMsg = it }
         }
     }
 
@@ -223,8 +221,9 @@ fun HorusVideoPlayerScreen(
                 Modifier.fillMaxSize()
             }
             AndroidView(
-                factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer; useController = false; resizeMode = media3ResizeMode } },
+                factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer; useController = false; resizeMode = media3ResizeMode; playerViewRef = this } },
                 update = { view ->
+                    playerViewRef = view
                     if (view.player !== exoPlayer) view.player = exoPlayer
                     view.resizeMode = media3ResizeMode
                 },

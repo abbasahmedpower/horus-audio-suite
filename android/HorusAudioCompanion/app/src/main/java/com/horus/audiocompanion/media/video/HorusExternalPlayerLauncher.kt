@@ -49,6 +49,7 @@ object HorusExternalPlayerLauncher {
         savedPosMs: Long,
         speed: Float,
         loopEnabled: Boolean,
+        playWhenReady: Boolean = true,
         onError: (String) -> Unit,
     ) {
         val block = {
@@ -58,7 +59,7 @@ object HorusExternalPlayerLauncher {
                 if (savedPosMs > 1000L) exoPlayer.seekTo(savedPosMs)
                 exoPlayer.setPlaybackSpeed(speed)
                 exoPlayer.repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-                exoPlayer.playWhenReady = true
+                exoPlayer.playWhenReady = playWhenReady
             }.onFailure { err ->
                 val redacted = HorusLog.redactSecrets(err.message ?: err.javaClass.simpleName)
                 HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.FAILED, redacted)

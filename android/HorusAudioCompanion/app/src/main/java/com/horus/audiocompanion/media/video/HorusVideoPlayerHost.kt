@@ -1,0 +1,48 @@
+package com.horus.audiocompanion.media.video
+
+import android.content.Context
+import androidx.annotation.OptIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
+
+/**
+ * Owns the single live [ExoPlayer] and performs ATOMIC decoder-mode switches on the Main thread:
+ * capture snapshot -> pause + detach PlayerView -> release old (runCatching) -> build new ->
+ * hand the snapshot to [onSwitched] so the screen re-prepares at the same position.
+ * Only one player (and one hardware codec / shared audio processor owner) is ever alive.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+internal fun rememberSwitchableExoPlayer(
+    context: Context,
+    audioProcessor: HorusMedia3AudioProcessor,
+    userAgent: String,
+    decoderPref: VideoDecoderPreference,
+    playerView: () -> PlayerView?,
+    onSwitched: (DecoderSwitchSnapshot) -> Unit,
+): ExoPlayer {
+    var player by remember { mutableStateOf(HorusVideoExoPlayerFactory.build(context, audioProcessor, userAgent, decoderPref)) }
+    var active by remember { mutableStateOf(decoderPref) }
+    var activeAgent by remember { mutableStateOf(userAgent) }
+    LaunchedEffect(decoderPref, userAgent) {
+        if (decoderPref == active && userAgent == activeAgent) return@LaunchedEffect
+        val old = player
+        val snapshot = HorusDecoderSwitch.capture(old)
+        runCatching { old.pause() }
+        runCatching { playerView()?.player = null }
+        runCatching { old.release() }
+        player = HorusVideoExoPlayerFactory.build(context, audioProcessor, userAgent, decoderPref)
+        active = decoderPref
+        activeAgent = userAgent
+        onSwitched(snapshot)
+    }
+    return player
+}
