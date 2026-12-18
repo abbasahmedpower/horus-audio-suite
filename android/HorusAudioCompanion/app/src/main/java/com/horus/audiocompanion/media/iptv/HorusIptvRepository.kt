@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 data class HorusIptvRepoState(
+    val profiles: List<IptvPlaylistProfileEntity> = emptyList(),
+    val activeProfileId: String? = null,
     val channels: List<HorusIptvChannel> = emptyList(),
     val favoriteIds: Set<String> = emptySet(),
     val epgPrograms: List<HorusEpgProgram> = emptyList(),
@@ -33,6 +35,10 @@ data class HorusIptvRepoState(
 object HorusIptvRepository {
     private val _state = MutableStateFlow(HorusIptvRepoState())
     val state: StateFlow<HorusIptvRepoState> = _state.asStateFlow()
+
+    fun setProfiles(profiles: List<IptvPlaylistProfileEntity>, activeProfileId: String?) {
+        _state.update { it.copy(profiles = profiles, activeProfileId = activeProfileId) }
+    }
 
     fun setChannels(channels: List<HorusIptvChannel>) {
         _state.update { it.copy(channels = channels) }

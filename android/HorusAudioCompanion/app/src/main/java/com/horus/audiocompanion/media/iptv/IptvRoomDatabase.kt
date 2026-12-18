@@ -11,6 +11,9 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(
     tableName = "iptv_categories",
@@ -54,6 +57,45 @@ data class IptvShortEpgEntity(
     val startEpochSec: Long,
     val stopEpochSec: Long,
     val fetchedAtEpochMs: Long,
+)
+
+enum class IptvProfileSourceType { M3U_LOCAL, M3U_URL, XTREAM }
+
+@Entity(
+    tableName = "iptv_playlist_profiles",
+    indices = [Index("isDefault"), Index("enabled")],
+)
+data class IptvPlaylistProfileEntity(
+    @PrimaryKey val id: String,
+    val displayName: String,
+    val sourceType: String,
+    val sourceUriOrUrl: String,
+    val credentialRef: String?,
+    val importedAtMs: Long,
+    val lastRefreshedAtMs: Long,
+    val lastSyncSuccessAtMs: Long,
+    val channelCount: Int,
+    val categoryCount: Int,
+    val enabled: Boolean = true,
+    val isDefault: Boolean = false,
+    val lastError: String? = null,
+)
+
+@Entity(
+    tableName = "iptv_profile_channels",
+    indices = [Index("profileId"), Index("groupTitle"), Index("isFavorite")],
+)
+data class IptvProfileChannelEntity(
+    @PrimaryKey val channelKey: String,
+    val profileId: String,
+    val channelId: String,
+    val name: String,
+    val groupTitle: String,
+    val streamUrl: String,
+    val logoUrl: String?,
+    val tvgId: String?,
+    val isFavorite: Boolean = false,
+    val lastWatchedEpochMs: Long = 0L,
 )
 
 @Dao
@@ -125,15 +167,118 @@ interface IptvCatalogDao {
     suspend fun pruneExpiredEpg(cutoffMs: Long)
 }
 
+@Dao
+interface IptvProfileDao {
+    @Query("SELECT * FROM iptv_playlist_profiles ORDER BY isDefault DESC, importedAtMs ASC")
+    suspend fun getAllProfiles(): List<IptvPlaylistProfileEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProfile(profile: IptvPlaylistProfileEntity)
+
+    @Query("UPDATE iptv_playlist_profiles SET displayName = :newName WHERE id = :profileId")
+    suspend fun renameProfile(profileId: String, newName: String)
+
+    @Query("UPDATE iptv_playlist_profiles SET enabled = :enabled WHERE id = :profileId")
+    suspend fun setProfileEnabled(profileId: String, enabled: Boolean)
+
+    @Query("UPDATE iptv_playlist_profiles SET isDefault = (id = :profileId)")
+    suspend fun setDefaultProfile(profileId: String)
+
+    @Query("DELETE FROM iptv_playlist_profiles WHERE id = :profileId")
+    suspend fun deleteProfile(profileId: String)
+
+    @Query("DELETE FROM iptv_profile_channels WHERE profileId = :profileId")
+    suspend fun deleteChannelsForProfile(profileId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProfileChannels(channels: List<IptvProfileChannelEntity>)
+
+    @Transaction
+    suspend fun replaceProfileChannels(profileId: String, channels: List<IptvProfileChannelEntity>) {
+        deleteChannelsForProfile(profileId)
+        if (channels.isNotEmpty()) {
+            channels.chunked(500).forEach { batch -> insertProfileChannels(batch) }
+        }
+    }
+
+    @Query("SELECT * FROM iptv_profile_channels WHERE profileId = :profileId ORDER BY name ASC")
+    suspend fun getChannelsForProfile(profileId: String): List<IptvProfileChannelEntity>
+
+    @Query(
+        """
+        SELECT c.* FROM iptv_profile_channels c
+        INNER JOIN iptv_playlist_profiles p ON c.profileId = p.id
+        WHERE p.enabled = 1 AND c.name LIKE '%' || :query || '%'
+        ORDER BY c.name ASC
+        LIMIT :limit
+        """,
+    )
+    suspend fun searchAcrossEnabledProfiles(query: String, limit: Int = 100): List<IptvProfileChannelEntity>
+}
+
 @Database(
-    entities = [IptvCategoryEntity::class, IptvStreamEntity::class, IptvShortEpgEntity::class],
-    version = 1,
+    entities = [
+        IptvCategoryEntity::class,
+        IptvStreamEntity::class,
+        IptvShortEpgEntity::class,
+        IptvPlaylistProfileEntity::class,
+        IptvProfileChannelEntity::class,
+    ],
+    version = 2,
     exportSchema = false,
 )
 abstract class HorusIptvDatabase : RoomDatabase() {
     abstract fun catalogDao(): IptvCatalogDao
+    abstract fun profileDao(): IptvProfileDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `iptv_playlist_profiles` (
+                        `id` TEXT NOT NULL,
+                        `displayName` TEXT NOT NULL,
+                        `sourceType` TEXT NOT NULL,
+                        `sourceUriOrUrl` TEXT NOT NULL,
+                        `credentialRef` TEXT,
+                        `importedAtMs` INTEGER NOT NULL,
+                        `lastRefreshedAtMs` INTEGER NOT NULL,
+                        `lastSyncSuccessAtMs` INTEGER NOT NULL,
+                        `channelCount` INTEGER NOT NULL,
+                        `categoryCount` INTEGER NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `isDefault` INTEGER NOT NULL,
+                        `lastError` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_iptv_playlist_profiles_isDefault` ON `iptv_playlist_profiles` (`isDefault`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_iptv_playlist_profiles_enabled` ON `iptv_playlist_profiles` (`enabled`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `iptv_profile_channels` (
+                        `channelKey` TEXT NOT NULL,
+                        `profileId` TEXT NOT NULL,
+                        `channelId` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `groupTitle` TEXT NOT NULL,
+                        `streamUrl` TEXT NOT NULL,
+                        `logoUrl` TEXT,
+                        `tvgId` TEXT,
+                        `isFavorite` INTEGER NOT NULL,
+                        `lastWatchedEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`channelKey`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_iptv_profile_channels_profileId` ON `iptv_profile_channels` (`profileId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_iptv_profile_channels_groupTitle` ON `iptv_profile_channels` (`groupTitle`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_iptv_profile_channels_isFavorite` ON `iptv_profile_channels` (`isFavorite`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: HorusIptvDatabase? = null
 
@@ -143,7 +288,7 @@ abstract class HorusIptvDatabase : RoomDatabase() {
                     context.applicationContext,
                     HorusIptvDatabase::class.java,
                     "horus_iptv_catalog.db",
-                ).fallbackToDestructiveMigration().build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
             }
     }
 }
@@ -336,5 +481,129 @@ class InMemoryIptvCatalogStore : IptvCatalogStore {
     override suspend fun getFreshShortEpg(streamId: String, minFetchedAtMs: Long): List<XtreamShortEpgEntry> {
         val cached = epg[streamId] ?: return emptyList()
         return if (cached.first >= minFetchedAtMs) cached.second else emptyList()
+    }
+}
+
+interface IptvProfileStore {
+    suspend fun getAllProfiles(): List<IptvPlaylistProfileEntity>
+    suspend fun upsertProfile(profile: IptvPlaylistProfileEntity)
+    suspend fun renameProfile(profileId: String, newName: String)
+    suspend fun setProfileEnabled(profileId: String, enabled: Boolean)
+    suspend fun setDefaultProfile(profileId: String)
+    suspend fun deleteProfile(profileId: String)
+    suspend fun replaceProfileChannels(profileId: String, channels: List<HorusIptvChannel>)
+    suspend fun getChannelsForProfile(profileId: String): List<HorusIptvChannel>
+    suspend fun searchAcrossEnabledProfiles(query: String, limit: Int = 100): List<Pair<String, HorusIptvChannel>>
+}
+
+class RoomIptvProfileStore(private val dao: IptvProfileDao) : IptvProfileStore {
+    override suspend fun getAllProfiles(): List<IptvPlaylistProfileEntity> = dao.getAllProfiles()
+
+    override suspend fun upsertProfile(profile: IptvPlaylistProfileEntity) = dao.upsertProfile(profile)
+
+    override suspend fun renameProfile(profileId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isNotEmpty()) dao.renameProfile(profileId, trimmed)
+    }
+
+    override suspend fun setProfileEnabled(profileId: String, enabled: Boolean) =
+        dao.setProfileEnabled(profileId, enabled)
+
+    override suspend fun setDefaultProfile(profileId: String) =
+        dao.setDefaultProfile(profileId)
+
+    override suspend fun deleteProfile(profileId: String) {
+        dao.deleteChannelsForProfile(profileId)
+        dao.deleteProfile(profileId)
+    }
+
+    override suspend fun replaceProfileChannels(profileId: String, channels: List<HorusIptvChannel>) {
+        dao.replaceProfileChannels(
+            profileId = profileId,
+            channels = channels.map { ch ->
+                IptvProfileChannelEntity(
+                    channelKey = "$profileId:${ch.id}",
+                    profileId = profileId,
+                    channelId = ch.id,
+                    name = ch.name,
+                    groupTitle = ch.groupTitle,
+                    streamUrl = ch.streamUrl,
+                    logoUrl = ch.logoUrl,
+                    tvgId = ch.tvgId,
+                    isFavorite = ch.isFavorite,
+                )
+            },
+        )
+    }
+
+    override suspend fun getChannelsForProfile(profileId: String): List<HorusIptvChannel> =
+        dao.getChannelsForProfile(profileId).map { it.toModel() }
+
+    override suspend fun searchAcrossEnabledProfiles(query: String, limit: Int): List<Pair<String, HorusIptvChannel>> =
+        dao.searchAcrossEnabledProfiles(query.trim(), limit.coerceIn(1, 500)).map { it.profileId to it.toModel() }
+
+    private fun IptvProfileChannelEntity.toModel() = HorusIptvChannel(
+        id = channelId,
+        name = name,
+        groupTitle = groupTitle,
+        streamUrl = streamUrl,
+        logoUrl = logoUrl,
+        tvgId = tvgId,
+        isFavorite = isFavorite,
+    )
+}
+
+class InMemoryIptvProfileStore : IptvProfileStore {
+    private val profiles = linkedMapOf<String, IptvPlaylistProfileEntity>()
+    private val channelsByProfile = linkedMapOf<String, List<HorusIptvChannel>>()
+
+    override suspend fun getAllProfiles(): List<IptvPlaylistProfileEntity> =
+        profiles.values.sortedWith(compareByDescending<IptvPlaylistProfileEntity> { it.isDefault }.thenBy { it.importedAtMs })
+
+    override suspend fun upsertProfile(profile: IptvPlaylistProfileEntity) {
+        profiles[profile.id] = profile
+    }
+
+    override suspend fun renameProfile(profileId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isNotEmpty()) {
+            profiles[profileId]?.let { profiles[profileId] = it.copy(displayName = trimmed) }
+        }
+    }
+
+    override suspend fun setProfileEnabled(profileId: String, enabled: Boolean) {
+        profiles[profileId]?.let { profiles[profileId] = it.copy(enabled = enabled) }
+    }
+
+    override suspend fun setDefaultProfile(profileId: String) {
+        profiles.keys.toList().forEach { id ->
+            profiles[id]?.let { profiles[id] = it.copy(isDefault = id == profileId) }
+        }
+    }
+
+    override suspend fun deleteProfile(profileId: String) {
+        profiles.remove(profileId)
+        channelsByProfile.remove(profileId)
+    }
+
+    override suspend fun replaceProfileChannels(profileId: String, channels: List<HorusIptvChannel>) {
+        channelsByProfile[profileId] = channels.toList()
+    }
+
+    override suspend fun getChannelsForProfile(profileId: String): List<HorusIptvChannel> =
+        channelsByProfile[profileId].orEmpty()
+
+    override suspend fun searchAcrossEnabledProfiles(query: String, limit: Int): List<Pair<String, HorusIptvChannel>> {
+        val q = HorusIptvParser.normalizeSearchText(query)
+        val out = mutableListOf<Pair<String, HorusIptvChannel>>()
+        for (p in getAllProfiles().filter { it.enabled }) {
+            for (ch in channelsByProfile[p.id].orEmpty()) {
+                if (q.isEmpty() || HorusIptvParser.normalizeSearchText(ch.name).contains(q)) {
+                    out.add(p.id to ch)
+                    if (out.size >= limit) return out
+                }
+            }
+        }
+        return out
     }
 }
