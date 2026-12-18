@@ -21,7 +21,7 @@ class HorusPerformanceBenchmarkTest {
             (0.5 * sin(2.0 * PI * 1000.0 * (idx / 2) / 48000.0)).toFloat()
         }
         // Warmup
-        repeat(20) { proc.processStereoInterleaved(block, bypass = false) }
+        repeat(60) { proc.processStereoInterleaved(block, bypass = false) }
 
         val blocks = 200
         val t0 = System.nanoTime()

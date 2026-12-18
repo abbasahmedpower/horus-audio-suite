@@ -2,16 +2,19 @@ package com.horus.audiocompanion.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
@@ -130,6 +133,14 @@ class WidgetRefreshWorker @AssistedInject constructor(
  * - Shows Boost status (Hero) + Honest Earbuds L/R/Case telemetry (localized EN/AR).
  */
 class HorusBudsWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(
+            DpSize(120.dp, 80.dp),
+            DpSize(200.dp, 110.dp),
+            DpSize(280.dp, 180.dp),
+        ),
+    )
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val ep = EntryPointAccessors.fromApplication(context.applicationContext, HorusWidgetEntryPoint::class.java)
         val snap = ep.authoritativeRepo().snapshot.value
@@ -179,43 +190,53 @@ class HorusBudsWidget : GlanceAppWidget() {
         val bodyFg = ColorProvider(day = LightColors.OnSurface, night = DarkColors.OnSurface)
         val mutedFg = ColorProvider(day = LightColors.OnSurfaceVariant, night = DarkColors.OnSurfaceVariant)
 
+        val size = LocalSize.current
+        val isCompact = size.width < 180.dp || size.height < 100.dp
+        val isExpanded = size.width >= 260.dp && size.height >= 160.dp
+
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .cornerRadius(HorusDesignTokens.RadiusCard)
                 .background(surfaceBg)
-                .padding(HorusDesignTokens.SpaceLg)
+                .padding(if (isCompact) HorusDesignTokens.SpaceSm else HorusDesignTokens.SpaceLg)
                 .clickable(actionStartActivity<MainActivity>()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(modifier = GlanceModifier.fillMaxWidth()) {
                 Text(
                     text = snap.deviceName,
-                    style = TextStyle(color = primaryFg, fontWeight = FontWeight.Bold, fontSize = 14.sp),
+                    style = TextStyle(color = primaryFg, fontWeight = FontWeight.Bold, fontSize = if (isCompact) 12.sp else 14.sp),
                 )
             }
-            Spacer(modifier = GlanceModifier.height(4.dp))
+            Spacer(modifier = GlanceModifier.height(if (isCompact) 2.dp else 4.dp))
             Text(
                 text = boostBadge,
-                style = TextStyle(color = secondaryFg, fontWeight = FontWeight.Medium, fontSize = 13.sp),
+                style = TextStyle(color = secondaryFg, fontWeight = FontWeight.Medium, fontSize = if (isCompact) 11.sp else 13.sp),
             )
-            Spacer(modifier = GlanceModifier.height(4.dp))
-            Text(
-                text = "$lrText  |  $caseText",
-                style = TextStyle(color = bodyFg, fontWeight = FontWeight.Medium, fontSize = 14.sp),
-            )
-            Spacer(modifier = GlanceModifier.height(4.dp))
-            Text(
-                text = statusLine,
-                style = TextStyle(color = mutedFg, fontSize = 11.sp),
-            )
-            Spacer(modifier = GlanceModifier.height(6.dp))
-            Row(modifier = GlanceModifier.fillMaxWidth()) {
+            if (!isCompact) {
+                Spacer(modifier = GlanceModifier.height(4.dp))
                 Text(
-                    text = context.getString(R.string.widget_refresh),
-                    modifier = GlanceModifier.clickable(actionRunCallback<RefreshWidgetAction>()),
-                    style = TextStyle(color = primaryFg, fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                    text = "$lrText  |  $caseText",
+                    style = TextStyle(color = bodyFg, fontWeight = FontWeight.Medium, fontSize = 14.sp),
                 )
+            }
+            if (isExpanded) {
+                Spacer(modifier = GlanceModifier.height(4.dp))
+                Text(
+                    text = statusLine,
+                    style = TextStyle(color = mutedFg, fontSize = 11.sp),
+                )
+            }
+            if (!isCompact) {
+                Spacer(modifier = GlanceModifier.height(6.dp))
+                Row(modifier = GlanceModifier.fillMaxWidth()) {
+                    Text(
+                        text = context.getString(R.string.widget_refresh),
+                        modifier = GlanceModifier.clickable(actionRunCallback<RefreshWidgetAction>()),
+                        style = TextStyle(color = primaryFg, fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                    )
+                }
             }
         }
     }

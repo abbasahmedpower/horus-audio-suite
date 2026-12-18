@@ -1,8 +1,14 @@
 package com.horus.audiocompanion.media.iptv
 
+import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 
 sealed class FailoverAction {
@@ -133,5 +139,49 @@ object IptvPlaybackPolicy {
             factory.setDefaultRequestProperties(safeHeaders)
         }
         return factory
+    }
+
+    @OptIn(UnstableApi::class)
+    fun createPerChannelDataSourceFactory(
+        context: Context,
+        customUserAgent: String? = null,
+    ): DataSource.Factory {
+        val baseFactory = DefaultDataSource.Factory(context, createHttpDataSourceFactory(customUserAgent))
+        return DataSource.Factory {
+            val delegate = baseFactory.createDataSource()
+            object : DataSource {
+                override fun addTransferListener(transferListener: TransferListener) {
+                    delegate.addTransferListener(transferListener)
+                }
+
+                override fun open(dataSpec: DataSpec): Long {
+                    val scheme = dataSpec.uri.scheme?.lowercase()
+                    val active = HorusIptvRepository.state.value.activeChannel
+                    val patched = if ((scheme == "http" || scheme == "https") &&
+                        active != null &&
+                        active.streamUrl == dataSpec.uri.toString()
+                    ) {
+                        val headers = buildChannelRequestHeaders(
+                            userAgent = active.httpUserAgent,
+                            referer = active.httpReferrer,
+                        )
+                        if (headers.isNotEmpty()) dataSpec.withAdditionalHeaders(headers) else dataSpec
+                    } else {
+                        dataSpec
+                    }
+                    return delegate.open(patched)
+                }
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                    delegate.read(buffer, offset, length)
+
+                override fun getUri(): Uri? = delegate.uri
+
+                override fun getResponseHeaders(): MutableMap<String, MutableList<String>> =
+                    delegate.responseHeaders
+
+                override fun close() = delegate.close()
+            }
+        }
     }
 }

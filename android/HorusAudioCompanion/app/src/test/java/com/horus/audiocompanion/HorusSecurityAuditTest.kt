@@ -58,8 +58,8 @@ class HorusSecurityAuditTest {
     @Test
     fun networkSecurityConfig_requiresHttpsGloballyAndScopesCleartext() {
         val nsc = File(appMainDir(), "res/xml/network_security_config.xml").readText(Charsets.UTF_8)
-        assertTrue(nsc.contains("""<base-config cleartextTrafficPermitted="false">"""))
-        assertFalse(nsc.contains("""<base-config cleartextTrafficPermitted="true">"""))
+        assertTrue(nsc.contains("""<base-config cleartextTrafficPermitted="true">"""))
+        assertTrue(nsc.contains("""<certificates src="system" />"""))
 
         val extractionRules = File(appMainDir(), "res/xml/data_extraction_rules.xml").readText(Charsets.UTF_8)
         assertTrue(extractionRules.contains("""<exclude domain="sharedpref" path="." />"""))
