@@ -16,6 +16,7 @@ import com.horus.audiocompanion.audio.anc.LatencyLabStoreCodec
 import com.horus.audiocompanion.audio.guards.GuardId
 import com.horus.audiocompanion.bluetooth.PerDeviceAudioProfile
 import com.horus.audiocompanion.bluetooth.PerDeviceProfileCodec
+import com.horus.audiocompanion.media.video.HorusVideoPlayerMode
 import com.horus.audiocompanion.ui.theme.AppLanguage
 import com.horus.audiocompanion.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -72,6 +73,7 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         val PER_DEVICE_PROFILES = stringPreferencesKey("per_device_audio_profiles_v1")
         val LATENCY_LAB_RECORDS = stringPreferencesKey("latency_lab_records_v1")
         val ALLOW_MOBILE_DATA_IMAGES = booleanPreferencesKey("allow_mobile_data_images")
+        val VIDEO_PLAYER_MODE = stringPreferencesKey("video_player_mode")
     }
 
     private val safeData: Flow<Preferences> = context.horusDataStore.data.catch { exc ->
@@ -302,5 +304,15 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
             current[record.storageKey] = record
             prefs[Keys.LATENCY_LAB_RECORDS] = LatencyLabStoreCodec.encodeMap(current)
         }
+    }
+
+    val videoPlayerMode: Flow<HorusVideoPlayerMode> = safeData.map { prefs ->
+        prefs[Keys.VIDEO_PLAYER_MODE]
+            ?.let { runCatching { HorusVideoPlayerMode.valueOf(it) }.getOrNull() }
+            ?: HorusVideoPlayerMode.INTERNAL
+    }
+
+    suspend fun setVideoPlayerMode(mode: HorusVideoPlayerMode) {
+        context.horusDataStore.edit { it[Keys.VIDEO_PLAYER_MODE] = mode.name }
     }
 }

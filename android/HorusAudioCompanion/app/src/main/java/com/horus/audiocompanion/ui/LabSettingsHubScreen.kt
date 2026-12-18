@@ -1,5 +1,6 @@
 package com.horus.audiocompanion.ui
 
+import com.horus.audiocompanion.media.video.HorusVideoPlayerMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
@@ -62,6 +63,8 @@ fun LabSettingsHubScreen(
     onToggleExperimentalCapture: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectAppLanguage: (AppLanguage) -> Unit,
+    videoPlayerMode: HorusVideoPlayerMode = HorusVideoPlayerMode.INTERNAL,
+    onSelectVideoPlayerMode: (HorusVideoPlayerMode) -> Unit = {},
     onUpdateBoostLimits: (Float, Float) -> Unit,
     onToggleGuard: (GuardId, Boolean) -> Unit,
     onRestoreBackupSettings: (HorusSettingsSnapshot) -> Unit,
@@ -124,6 +127,8 @@ fun LabSettingsHubScreen(
                 crashReportingOptIn = crashReportingOptIn,
                 onSelectThemeMode = onSelectThemeMode,
                 onSelectAppLanguage = onSelectAppLanguage,
+                videoPlayerMode = videoPlayerMode,
+                onSelectVideoPlayerMode = onSelectVideoPlayerMode,
                 onUpdateBoostLimits = onUpdateBoostLimits,
                 onToggleGuard = onToggleGuard,
                 onRestoreBackupSettings = onRestoreBackupSettings,

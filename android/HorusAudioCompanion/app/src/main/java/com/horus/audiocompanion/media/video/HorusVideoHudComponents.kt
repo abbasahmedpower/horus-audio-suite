@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.VideoFile
@@ -101,6 +102,7 @@ internal fun VideoTopControlBar(
     onToggleLoop: () -> Unit = {},
     abRepeatActive: Boolean = false,
     onToggleAbRepeat: () -> Unit = {},
+    onOpenExternalPlayer: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val batteryPct = remember(context) {
@@ -152,12 +154,11 @@ internal fun VideoTopControlBar(
                 TextButton(onClick = onCycleDecoder) {
                     Text(decoderPref.name, color = DarkColors.Primary, style = MaterialTheme.typography.labelMedium)
                 }
-                IconButton(onClick = onToggleRotate) {
-                    Icon(
-                        Icons.Rounded.ScreenRotation,
-                        contentDescription = stringResource(R.string.video_rotate_cd),
-                        tint = if (isLandscapeLocked) DarkColors.Primary else DarkColors.OnBackground,
-                    )
+                IconButton(onClick = onOpenExternalPlayer, modifier = Modifier.defaultMinSize(HorusDesignTokens.MinTouchTarget, HorusDesignTokens.MinTouchTarget)) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = stringResource(R.string.ext_player_title), tint = DarkColors.OnBackground)
+                }
+                IconButton(onClick = onToggleRotate, modifier = Modifier.defaultMinSize(HorusDesignTokens.MinTouchTarget, HorusDesignTokens.MinTouchTarget)) {
+                    Icon(Icons.Rounded.ScreenRotation, contentDescription = stringResource(R.string.video_rotate_cd), tint = if (isLandscapeLocked) DarkColors.Primary else DarkColors.OnBackground)
                 }
                 IconButton(onClick = onToggleIptvDrawer) {
                     Icon(

@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import com.horus.audiocompanion.ExternalAudioIntentResolver
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
 import com.horus.audiocompanion.engine.HorusLog
@@ -103,9 +104,11 @@ internal object HorusVideoExoPlayerFactory {
         }.setMediaCodecSelector(codecSelector)
             .setEnableDecoderFallback(true)
         val perChannelFactory = IptvPlaybackPolicy.createPerChannelDataSourceFactory(context, customUserAgent)
+        val extractorsFactory = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
         return ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(perChannelFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(perChannelFactory, extractorsFactory))
             .setLoadControl(IptvPlaybackPolicy.createLiveLoadControl())
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -128,6 +131,7 @@ internal object HorusVideoExoPlayerFactory {
         onTracksUpdated: (List<MediaTrackOption>, List<MediaTrackOption>) -> Unit,
         onDurationReady: (Long) -> Unit,
         onErrorNotice: (String?) -> Unit,
+        onBufferingChanged: (Boolean) -> Unit = {},
     ): Player.Listener = object : Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
             onPlayingChanged(playing)
@@ -147,6 +151,7 @@ internal object HorusVideoExoPlayerFactory {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            onBufferingChanged(playbackState == Player.STATE_BUFFERING)
             if (playbackState == Player.STATE_READY) {
                 onDurationReady(exoPlayer.duration.coerceAtLeast(0L))
                 if (exoPlayer.audioSessionId > 0) onAudioSessionBound(exoPlayer.audioSessionId)
@@ -224,6 +229,7 @@ internal fun Modifier.horusVideoGestures(
     onBrightnessChange: (Float) -> Unit,
     onVolumeChange: (Int) -> Unit,
     onHudText: (String?) -> Unit,
+    onSingleTap: () -> Unit = {},
 ): Modifier = this
     .pointerInput(controlsLocked) {
         if (!controlsLocked) {
@@ -233,6 +239,7 @@ internal fun Modifier.horusVideoGestures(
     .pointerInput(durationMs, viewportSize, controlsLocked, speed) {
         if (!controlsLocked) {
             detectTapGestures(
+                onTap = { onSingleTap() },
                 onDoubleTap = { offset ->
                     val delta = if (offset.x < viewportSize.width / 2f) -10_000L else 10_000L
                     val target = (exoPlayer.currentPosition.coerceAtLeast(0L) + delta).coerceIn(0L, durationMs.coerceAtLeast(0L))

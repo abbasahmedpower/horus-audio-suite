@@ -1,5 +1,6 @@
 package com.horus.audiocompanion.ui
 
+import com.horus.audiocompanion.media.video.HorusVideoPlayerMode
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -76,6 +77,8 @@ fun HorusSettingsScreen(
     crashReportingOptIn: Boolean,
     onSelectThemeMode: (ThemeMode) -> Unit = {},
     onSelectAppLanguage: (AppLanguage) -> Unit = {},
+    videoPlayerMode: HorusVideoPlayerMode = HorusVideoPlayerMode.INTERNAL,
+    onSelectVideoPlayerMode: (HorusVideoPlayerMode) -> Unit = {},
     onUpdateBoostLimits: (maxDb: Float, warnDb: Float) -> Unit = { _, _ -> },
     onToggleGuard: (GuardId, Boolean) -> Unit = { _, _ -> },
     onRestoreBackupSettings: (HorusSettingsSnapshot) -> Unit = {},
@@ -216,6 +219,21 @@ fun HorusSettingsScreen(
                                 selected = settingsSnapshot.appLanguage == lang,
                                 onClick = { onSelectAppLanguage(lang) },
                                 label = { Text(lang.label) },
+                            )
+                        }
+                    }
+                    Text(stringResource(R.string.settings_video_player_mode), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(HorusVideoPlayerMode.entries) { mode ->
+                            val modeLabel = when (mode) {
+                                HorusVideoPlayerMode.INTERNAL -> stringResource(R.string.video_mode_internal)
+                                HorusVideoPlayerMode.EXTERNAL -> stringResource(R.string.video_mode_external)
+                                HorusVideoPlayerMode.ASK -> stringResource(R.string.video_mode_ask)
+                            }
+                            FilterChip(
+                                selected = videoPlayerMode == mode,
+                                onClick = { onSelectVideoPlayerMode(mode) },
+                                label = { Text(modeLabel) },
                             )
                         }
                     }

@@ -240,3 +240,29 @@ object SrtVttSubtitleParser {
         return ((h * 3600L) + (m * 60L) + s) * 1000L + cs * 10L
     }
 }
+
+enum class HorusVideoPlayerMode {
+    INTERNAL,
+    EXTERNAL,
+    ASK,
+}
+
+object VideoHudVisibilityStateMachine {
+    const val AUTO_HIDE_DELAY_MS = 5_000L
+
+    fun shouldAutoHide(
+        controlsVisible: Boolean,
+        isPlaying: Boolean,
+        isBuffering: Boolean,
+        isSeeking: Boolean,
+        anyDialogOrSheetOpen: Boolean,
+        controlsLocked: Boolean,
+    ): Boolean = controlsVisible &&
+        isPlaying &&
+        !isBuffering &&
+        !isSeeking &&
+        !anyDialogOrSheetOpen &&
+        !controlsLocked
+
+    fun onSingleTap(controlsVisible: Boolean): Boolean = !controlsVisible
+}

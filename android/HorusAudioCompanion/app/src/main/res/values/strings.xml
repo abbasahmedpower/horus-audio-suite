@@ -497,6 +497,10 @@
     <string name="find_case_ring">Ring Case</string>
     <string name="whistle_emergency_mute">Emergency Whistle Mute</string>
     <string name="whistle_isolated_note">Mic, Transparency, Noise Comp, EQ &amp; Bass Boost isolated safely.</string>
+    <string name="settings_video_player_mode">Video &amp; IPTV Player Mode</string>
+    <string name="video_mode_internal">HORUS Internal</string>
+    <string name="video_mode_external">External Player</string>
+    <string name="video_mode_ask">Ask Each Time</string>
     <string name="ext_player_title">HORUS External Player</string>
     <string name="ext_player_art_cd">Track artwork</string>
     <string name="ext_player_default_art_cd">Default artwork</string>

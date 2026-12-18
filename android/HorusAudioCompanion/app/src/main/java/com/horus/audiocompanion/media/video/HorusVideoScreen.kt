@@ -63,6 +63,8 @@ fun HorusVideoPlayerScreen(
     val iptvState by HorusIptvRepository.state.collectAsState()
 
     var isPlaying by remember { mutableStateOf(false) }
+    var isBuffering by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(true) }
     var positionMs by rememberSaveable { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var speed by rememberSaveable { mutableFloatStateOf(1.0f) }
@@ -143,6 +145,7 @@ fun HorusVideoPlayerScreen(
             onTracksUpdated = { a, t -> audioTracks = a; textTracks = t },
             onDurationReady = { durationMs = it },
             onErrorNotice = { errorMsg = it },
+            onBufferingChanged = { isBuffering = it },
         )
         exoPlayer.addListener(listener)
         HorusVideoExoPlayerFactory.setImmersiveFullscreen(context, true)
@@ -170,12 +173,17 @@ fun HorusVideoPlayerScreen(
             errorMsg = refusal; HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.FAILED, refusal)
         } else {
             errorMsg = null; HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.CONNECTING, null)
-            exoPlayer.setMediaItem(MediaItem.fromUri(videoUri)); exoPlayer.prepare()
             val savedPos = resumePositions[videoUri.toString()] ?: positionMs.takeIf { it > 1000L } ?: 0L
-            if (savedPos > 1000L) exoPlayer.seekTo(savedPos)
-            exoPlayer.setPlaybackSpeed(speed)
-            exoPlayer.repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-            exoPlayer.playWhenReady = true
+            HorusExternalPlayerLauncher.preparePlaybackSafely(exoPlayer, videoUri, savedPos, speed, loopEnabled) { errorMsg = it }
+        }
+    }
+
+    LaunchedEffect(controlsVisible, isPlaying, isBuffering, isSeekingPreview, panels, showQuickActions) {
+        val anyDialog = panels.showAudioDrawer || panels.showIptvDrawer || panels.showAudioTrackDialog ||
+            panels.showSubtitleDialog || panels.showSpeedDialog || showQuickActions
+        if (VideoHudVisibilityStateMachine.shouldAutoHide(controlsVisible, isPlaying, isBuffering, isSeekingPreview, anyDialog, panels.controlsLocked)) {
+            delay(VideoHudVisibilityStateMachine.AUTO_HIDE_DELAY_MS)
+            controlsVisible = false
         }
     }
 
@@ -234,9 +242,9 @@ fun HorusVideoPlayerScreen(
                         onZoomDelta = { z -> zoomScale = (zoomScale * z).coerceIn(1.0f, 3.0f) },
                         onPositionPreview = { pos, active -> isSeekingPreview = active; seekPreviewMs = pos; positionMs = pos },
                         onCommitSeek = { pos -> exoPlayer.seekTo(pos); positionMs = pos },
-                        onBrightnessChange = ::applyBrightness,
-                        onVolumeChange = onSystemVolumeChange,
+                        onBrightnessChange = ::applyBrightness, onVolumeChange = onSystemVolumeChange,
                         onHudText = { gestureHudText = it },
+                        onSingleTap = { controlsVisible = VideoHudVisibilityStateMachine.onSingleTap(controlsVisible) },
                     ),
             )
         } else {
@@ -245,49 +253,28 @@ fun HorusVideoPlayerScreen(
 
         if (panels.controlsLocked) {
             VideoUnlockPill({ panels = panels.copy(controlsLocked = false) }, Modifier.align(Alignment.TopStart))
-        } else {
+        } else if (controlsVisible) {
             VideoTopControlBar(
-                context = context,
-                title = iptvState.activeChannel?.name ?: (videoUri?.lastPathSegment ?: "HORUS"),
+                context = context, title = iptvState.activeChannel?.name ?: (videoUri?.lastPathSegment ?: "HORUS"),
                 iptvStatus = if (iptvState.activeChannel != null) iptvState.reconnectNotice ?: iptvState.connectionState.name else null,
-                iptvPlaying = iptvState.connectionState == IptvStreamConnectionState.PLAYING,
-                decoderPref = decoderPref,
-                showIptvDrawer = panels.showIptvDrawer,
-                showAudioDrawer = panels.showAudioDrawer,
+                iptvPlaying = iptvState.connectionState == IptvStreamConnectionState.PLAYING, decoderPref = decoderPref,
+                showIptvDrawer = panels.showIptvDrawer, showAudioDrawer = panels.showAudioDrawer,
                 boostHighlighted = studioState.dspEnabled && studioState.boostDb > 0f,
-                subtitlesHighlighted = subtitleCues.isNotEmpty() || textTracks.any { it.selected },
-                speedHighlighted = speed != 1.0f,
+                subtitlesHighlighted = subtitleCues.isNotEmpty() || textTracks.any { it.selected }, speedHighlighted = speed != 1.0f,
                 onBack = onBack,
-                onCycleDecoder = {
-                    decoderPref = when (decoderPref) {
-                        VideoDecoderPreference.HW -> VideoDecoderPreference.HW_PLUS
-                        VideoDecoderPreference.HW_PLUS -> VideoDecoderPreference.SW
-                        VideoDecoderPreference.SW -> VideoDecoderPreference.HW
-                    }
-                },
+                onCycleDecoder = { decoderPref = when (decoderPref) { VideoDecoderPreference.HW -> VideoDecoderPreference.HW_PLUS; VideoDecoderPreference.HW_PLUS -> VideoDecoderPreference.SW; VideoDecoderPreference.SW -> VideoDecoderPreference.HW } },
                 onToggleIptvDrawer = { panels = panels.copy(showIptvDrawer = !panels.showIptvDrawer, showAudioDrawer = false) },
                 onToggleAudioDrawer = { panels = panels.copy(showAudioDrawer = !panels.showAudioDrawer, showIptvDrawer = false) },
-                onOpenAudioTracks = { panels = panels.copy(showAudioTrackDialog = true) },
-                onOpenSubtitles = { panels = panels.copy(showSubtitleDialog = true) },
+                onOpenAudioTracks = { panels = panels.copy(showAudioTrackDialog = true) }, onOpenSubtitles = { panels = panels.copy(showSubtitleDialog = true) },
                 onOpenSpeed = { panels = panels.copy(showSpeedDialog = true) },
                 onLockControls = { panels = panels.copy(controlsLocked = true, showAudioDrawer = false, showIptvDrawer = false) },
                 isLandscapeLocked = isLandscapeLocked,
-                onToggleRotate = {
-                    isLandscapeLocked = !isLandscapeLocked
-                    (context as? Activity)?.requestedOrientation = if (isLandscapeLocked) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                },
-                showQuickActions = showQuickActions,
-                onToggleQuickActions = { showQuickActions = !showQuickActions },
-                loopEnabled = loopEnabled,
-                onToggleLoop = { loopEnabled = !loopEnabled; exoPlayer.repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF },
+                onToggleRotate = { isLandscapeLocked = !isLandscapeLocked; (context as? Activity)?.requestedOrientation = if (isLandscapeLocked) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED },
+                showQuickActions = showQuickActions, onToggleQuickActions = { showQuickActions = !showQuickActions },
+                loopEnabled = loopEnabled, onToggleLoop = { loopEnabled = !loopEnabled; exoPlayer.repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF },
                 abRepeatActive = abRepeatStartMs != null,
-                onToggleAbRepeat = {
-                    when {
-                        abRepeatStartMs == null -> abRepeatStartMs = positionMs
-                        abRepeatEndMs == null -> abRepeatEndMs = positionMs.coerceAtLeast((abRepeatStartMs ?: 0L) + 1000L)
-                        else -> { abRepeatStartMs = null; abRepeatEndMs = null }
-                    }
-                },
+                onToggleAbRepeat = { when { abRepeatStartMs == null -> abRepeatStartMs = positionMs; abRepeatEndMs == null -> abRepeatEndMs = positionMs.coerceAtLeast((abRepeatStartMs ?: 0L) + 1000L); else -> { abRepeatStartMs = null; abRepeatEndMs = null } } },
+                onOpenExternalPlayer = { videoUri?.let { u -> HorusExternalPlayerLauncher.launchExternalPlayer(context, u).onFailure { errorMsg = it.message } } },
                 modifier = Modifier.align(Alignment.TopCenter),
             )
             VideoBottomTransportBar(
@@ -308,6 +295,8 @@ fun HorusVideoPlayerScreen(
             VideoErrorBanner(
                 errorMessage = err, showTrySoftwareDecoder = decoderPref != VideoDecoderPreference.SW,
                 onTrySoftwareDecoder = { decoderPref = VideoDecoderPreference.SW; errorMsg = null },
+                onRetry = { videoUri?.let { u -> errorMsg = null; HorusExternalPlayerLauncher.preparePlaybackSafely(exoPlayer, u, positionMs, speed, loopEnabled) { errorMsg = it } } },
+                onOpenExternalPlayer = { videoUri?.let { u -> HorusExternalPlayerLauncher.launchExternalPlayer(context, u).onFailure { errorMsg = it.message } } },
                 onDismiss = { errorMsg = null }, modifier = Modifier.align(Alignment.Center),
             )
         }

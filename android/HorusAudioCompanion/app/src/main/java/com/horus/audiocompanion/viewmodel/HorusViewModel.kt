@@ -27,6 +27,7 @@ import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
 import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import com.horus.audiocompanion.data.HorusPreferencesRepository
 import com.horus.audiocompanion.data.HorusSettingsSnapshot
+import com.horus.audiocompanion.media.video.HorusVideoPlayerMode
 import com.horus.audiocompanion.touch.HorusTouchGuardController
 import com.horus.audiocompanion.touch.TouchGuardUiState
 import com.horus.audiocompanion.ui.theme.AppLanguage
@@ -128,6 +129,15 @@ class HorusViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = HorusSettingsSnapshot(),
     )
+    val videoPlayerMode: StateFlow<HorusVideoPlayerMode> = prefs.videoPlayerMode.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = HorusVideoPlayerMode.INTERNAL,
+    )
+
+    fun setVideoPlayerMode(mode: HorusVideoPlayerMode) {
+        viewModelScope.launch { prefs.setVideoPlayerMode(mode) }
+    }
     val touchGuardTelemetry: StateFlow<TouchGuardUiState> = touchGuardController.state
 
     fun setTouchGuardEnabled(enabled: Boolean) {

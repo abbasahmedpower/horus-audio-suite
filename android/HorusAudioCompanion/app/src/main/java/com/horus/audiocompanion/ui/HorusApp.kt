@@ -21,7 +21,11 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Tune
+import com.horus.audiocompanion.media.video.HorusExternalPlayerLauncher
+import com.horus.audiocompanion.media.video.HorusVideoPlayerMode
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -155,7 +159,9 @@ fun HorusApp(
     val playerState by playerVm.playerState.collectAsStateWithLifecycle()
     val libraryState by playerVm.libraryState.collectAsStateWithLifecycle()
     val guardStatuses by horusVm.guardStatuses.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val settingsSnap by horusVm.settingsSnapshot.collectAsStateWithLifecycle()
+    val videoPlayerMode by horusVm.videoPlayerMode.collectAsStateWithLifecycle()
     val transparencyState by dspVm.transparencyState.collectAsStateWithLifecycle()
     val noiseCompensationState by dspVm.noiseCompensationState.collectAsStateWithLifecycle()
     val touchGuardTelemetry by horusVm.touchGuardTelemetry.collectAsStateWithLifecycle()
@@ -176,6 +182,30 @@ fun HorusApp(
     var labInitialSegment by remember { mutableStateOf(LabSettingsSegment.DIAGNOSTICS) }
     var highGainResetCount by remember { mutableIntStateOf(0) }
     var updateCheckCount by remember { mutableIntStateOf(0) }
+    var pendingAskPlayAction by remember { mutableStateOf<Pair<Uri, () -> Unit>?>(null) }
+
+    pendingAskPlayAction?.let { (targetUri, internalLaunch) ->
+        AlertDialog(
+            onDismissRequest = { pendingAskPlayAction = null },
+            title = { Text(stringResource(R.string.settings_video_player_mode)) },
+            text = { Text(com.horus.audiocompanion.engine.HorusLog.redactSecrets(targetUri.toString())) },
+            confirmButton = {
+                TextButton(onClick = { pendingAskPlayAction = null; internalLaunch() }) {
+                    Text(stringResource(R.string.video_mode_internal))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingAskPlayAction = null
+                        HorusExternalPlayerLauncher.launchExternalPlayer(context, targetUri)
+                    },
+                ) {
+                    Text(stringResource(R.string.video_mode_external))
+                }
+            },
+        )
+    }
 
     LaunchedEffect(initialShowSettings) {
         if (initialShowSettings) {
@@ -438,6 +468,7 @@ fun HorusApp(
                                 onRefreshLocatorRoute = { playerVm.refreshLocatorRoute() },
                                 onStartLocator = playerVm::startLocator,
                                 onStopLocator = playerVm::stopLocator,
+                                onEmergencyWhistleMute = { dspVm.triggerEmergencyWhistleMute() },
                                 onToggleBgMonitoring = {
                                     horusVm.setBackgroundMonitoring(it)
                                     onToggleBackgroundMonitoring(it)
@@ -485,8 +516,20 @@ fun HorusApp(
                                 onSetPlaybackSpeed = playerVm::setPlaybackSpeed,
                                 onSetSleepTimerMinutes = playerVm::setSleepTimerMinutes,
                                 onOpenVideoPlayer = onOpenVideoPlayer,
-                                onPlayLocalVideo = onPlayLocalVideo,
-                                onPlayIptvStream = onPlayIptvStream,
+                                onPlayLocalVideo = { uri ->
+                                    when (videoPlayerMode) {
+                                        HorusVideoPlayerMode.INTERNAL -> onPlayLocalVideo(uri)
+                                        HorusVideoPlayerMode.EXTERNAL -> HorusExternalPlayerLauncher.launchExternalPlayer(context, uri)
+                                        HorusVideoPlayerMode.ASK -> pendingAskPlayAction = uri to { onPlayLocalVideo(uri) }
+                                    }
+                                },
+                                onPlayIptvStream = { uri ->
+                                    when (videoPlayerMode) {
+                                        HorusVideoPlayerMode.INTERNAL -> onPlayIptvStream(uri)
+                                        HorusVideoPlayerMode.EXTERNAL -> HorusExternalPlayerLauncher.launchExternalPlayer(context, uri)
+                                        HorusVideoPlayerMode.ASK -> pendingAskPlayAction = uri to { onPlayIptvStream(uri) }
+                                    }
+                                },
                             )
                             HorusNavTab.LAB_SETTINGS -> LabSettingsHubScreen(
                                 initialSegment = labInitialSegment,
@@ -510,6 +553,8 @@ fun HorusApp(
                                 onToggleExperimentalCapture = onToggleExperimentalCapture,
                                 onSelectThemeMode = horusVm::setThemeMode,
                                 onSelectAppLanguage = horusVm::setAppLanguage,
+                                videoPlayerMode = videoPlayerMode,
+                                onSelectVideoPlayerMode = horusVm::setVideoPlayerMode,
                                 onUpdateBoostLimits = horusVm::setBoostLimits,
                                 onToggleGuard = horusVm::setGuardEnabled,
                                 onRestoreBackupSettings = horusVm::applyRestoredSettings,
