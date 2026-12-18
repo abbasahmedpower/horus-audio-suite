@@ -134,7 +134,7 @@ internal object BoosterFgsMicLifecyclePolicy {
             )
         } catch (t: Throwable) {
             val isExpectedFgsError = t is SecurityException ||
-                (sdkInt >= Build.VERSION_CODES.S && t is ForegroundServiceStartNotAllowedException) ||
+                (sdkInt >= Build.VERSION_CODES.S && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t is ForegroundServiceStartNotAllowedException) ||
                 t is IllegalStateException
             onWarn(
                 "startForeground(includeMic=$canUseMicFgs, expected=$isExpectedFgsError) failed, falling back to mediaPlayback",
