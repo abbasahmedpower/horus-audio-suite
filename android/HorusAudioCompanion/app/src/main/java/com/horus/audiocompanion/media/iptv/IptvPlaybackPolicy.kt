@@ -68,18 +68,39 @@ class StreamFailoverCoordinator(
  * Live-tuned ExoPlayer LoadControl & HTTP DataSource factory with custom per-playlist User-Agent.
  */
 object IptvPlaybackPolicy {
-    const val LIVE_MIN_BUFFER_MS = 15_000
+    const val LIVE_MIN_BUFFER_MS = 12_000
     const val LIVE_MAX_BUFFER_MS = 45_000
-    const val LIVE_BUFFER_FOR_PLAYBACK_MS = 1_500
-    const val LIVE_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 3_000
+    const val LIVE_BUFFER_FOR_PLAYBACK_MS = 1_200
+    const val LIVE_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 2_500
     const val LIVE_BACK_BUFFER_MS = 5_000
+    const val HTTP_CONNECT_TIMEOUT_MS = 12_000
+    const val HTTP_READ_TIMEOUT_MS = 15_000
 
     fun sanitizeUserAgent(raw: String?): String =
         raw?.trim()
-            ?.filter { it.code >= 0x20 && it.code != 0x7F }
+            ?.filter { it.code >= 0x20 && it.code != 0x7F && it != '\r' && it != '\n' }
             ?.take(180)
             ?.ifBlank { StoredIptvCredentials.DEFAULT_IPTV_USER_AGENT }
             ?: StoredIptvCredentials.DEFAULT_IPTV_USER_AGENT
+
+    fun sanitizeHeaderValue(raw: String?): String? =
+        raw?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.contains('\r') && !it.contains('\n') && it.none { c -> c.code < 0x20 || c.code == 0x7F } }
+            ?.take(512)
+
+    fun buildChannelRequestHeaders(
+        userAgent: String? = null,
+        referer: String? = null,
+    ): Map<String, String> {
+        val out = linkedMapOf<String, String>()
+        out["User-Agent"] = sanitizeUserAgent(userAgent)
+        sanitizeHeaderValue(referer)?.let { ref ->
+            if (HorusIptvParser.isSafeStreamUrl(ref)) {
+                out["Referer"] = ref
+            }
+        }
+        return out
+    }
 
     @OptIn(UnstableApi::class)
     fun createLiveLoadControl(): DefaultLoadControl = DefaultLoadControl.Builder()
@@ -93,10 +114,24 @@ object IptvPlaybackPolicy {
         .build()
 
     @OptIn(UnstableApi::class)
-    fun createHttpDataSourceFactory(customUserAgent: String? = null): DefaultHttpDataSource.Factory =
-        DefaultHttpDataSource.Factory()
+    fun createHttpDataSourceFactory(
+        customUserAgent: String? = null,
+        perChannelHeaders: Map<String, String> = emptyMap(),
+    ): DefaultHttpDataSource.Factory {
+        val factory = DefaultHttpDataSource.Factory()
             .setUserAgent(sanitizeUserAgent(customUserAgent))
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
+            .setConnectTimeoutMs(HTTP_CONNECT_TIMEOUT_MS)
+            .setReadTimeoutMs(HTTP_READ_TIMEOUT_MS)
             .setAllowCrossProtocolRedirects(true)
+        val safeHeaders = linkedMapOf<String, String>()
+        perChannelHeaders.forEach { (k, v) ->
+            if (k.equals("User-Agent", ignoreCase = true) || k.equals("Referer", ignoreCase = true)) {
+                sanitizeHeaderValue(v)?.let { clean -> safeHeaders[k] = clean }
+            }
+        }
+        if (safeHeaders.isNotEmpty()) {
+            factory.setDefaultRequestProperties(safeHeaders)
+        }
+        return factory
+    }
 }

@@ -75,13 +75,93 @@ class StreamReconnectBackoff(
     }
 }
 
+object XtreamOriginNormalizer {
+    fun parsePort(portRaw: String?): Result<Int?> {
+        val trimmed = portRaw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return Result.success(null)
+        val parsed = trimmed.toIntOrNull()
+            ?: return Result.failure(IllegalArgumentException("Invalid port '$trimmed': must be 1..65535"))
+        if (parsed !in 1..65535) {
+            return Result.failure(IllegalArgumentException("Port $parsed out of range (1..65535)"))
+        }
+        return Result.success(parsed)
+    }
+
+    fun normalize(
+        hostInput: String,
+        portInput: String? = null,
+        defaultScheme: String = "https",
+    ): Result<String> {
+        val raw = hostInput.trim()
+        if (raw.isEmpty()) return Result.failure(IllegalArgumentException("Server host is required"))
+        if (raw.any { it.code <= 0x20 || it.code == 0x7F }) {
+            return Result.failure(IllegalArgumentException("Server host contains whitespace or control characters"))
+        }
+        val explicitPort = parsePort(portInput).getOrElse { return Result.failure(it) }
+        val schemeLower = when {
+            raw.startsWith("https://", ignoreCase = true) -> "https"
+            raw.startsWith("http://", ignoreCase = true) -> "http"
+            raw.contains("://") -> return Result.failure(IllegalArgumentException("Only http:// or https:// schemes are supported"))
+            else -> if (defaultScheme.equals("http", ignoreCase = true)) "http" else "https"
+        }
+        val afterScheme = if (raw.contains("://")) raw.substringAfter("://") else raw
+        val authority = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+        if (authority.contains('@')) {
+            return Result.failure(IllegalArgumentException("Embedded userinfo in host is not allowed"))
+        }
+        val pathIdx = afterScheme.indexOfAny(charArrayOf('/', '?', '#'))
+        val suffix = if (pathIdx >= 0) afterScheme.substring(pathIdx).trimEnd('/') else ""
+
+        val parsedHost: String
+        val embeddedPort: Int?
+        if (authority.startsWith("[")) {
+            val closeIdx = authority.indexOf(']')
+            if (closeIdx <= 1) return Result.failure(IllegalArgumentException("Malformed IPv6 authority"))
+            parsedHost = authority.substring(0, closeIdx + 1)
+            val rest = authority.substring(closeIdx + 1)
+            embeddedPort = when {
+                rest.isEmpty() -> null
+                rest.startsWith(":") -> parsePort(rest.substring(1)).getOrElse { return Result.failure(it) }
+                else -> return Result.failure(IllegalArgumentException("Malformed IPv6 port suffix"))
+            }
+        } else {
+            val colonIdx = authority.indexOf(':')
+            if (colonIdx >= 0) {
+                if (authority.indexOf(':', colonIdx + 1) >= 0) {
+                    return Result.failure(IllegalArgumentException("IPv6 addresses must be enclosed in brackets [...]"))
+                }
+                parsedHost = authority.substring(0, colonIdx)
+                embeddedPort = parsePort(authority.substring(colonIdx + 1)).getOrElse { return Result.failure(it) }
+            } else {
+                parsedHost = authority
+                embeddedPort = null
+            }
+        }
+        if (parsedHost.isEmpty() || parsedHost == "." || parsedHost == "..") {
+            return Result.failure(IllegalArgumentException("Invalid server hostname"))
+        }
+        val finalPort = when {
+            embeddedPort != null && explicitPort != null && embeddedPort != explicitPort ->
+                return Result.failure(IllegalArgumentException("Conflicting ports: host has :$embeddedPort but Port field has :$explicitPort"))
+            embeddedPort != null -> embeddedPort
+            else -> explicitPort
+        }
+        val portPart = finalPort?.let { ":$it" }.orEmpty()
+        return Result.success("$schemeLower://$parsedHost$portPart$suffix")
+    }
+}
+
 data class HorusXtreamConfig(
     val serverUrl: String = "",
     val username: String = "",
     val password: String = "",
+    val port: String = "",
+    val defaultScheme: String = "https",
 ) {
+    fun normalizedOrigin(): Result<String> = XtreamOriginNormalizer.normalize(serverUrl, port, defaultScheme)
+
     fun toM3uUrl(): String? {
-        val base = serverUrl.trim().trimEnd('/')
+        val base = normalizedOrigin().getOrNull()?.trimEnd('/') ?: return null
         val user = username.trim()
         val pass = password.trim()
         if (base.isEmpty() || user.isEmpty() || pass.isEmpty()) return null
@@ -123,8 +203,26 @@ object HorusIptvParser {
             trimmed.startsWith("http://", ignoreCase = true) -> trimmed.substring(7)
             else -> return false
         }
-        val hostPort = rest.substringBefore('/').substringBefore('?').substringBefore('#')
-        val host = hostPort.substringAfterLast('@').substringBefore(':')
+        val hostPort = rest.substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@')
+        if (hostPort.startsWith("[")) {
+            val closeIdx = hostPort.indexOf(']')
+            if (closeIdx <= 1) return false
+            val portSuffix = hostPort.substring(closeIdx + 1)
+            if (portSuffix.isNotEmpty()) {
+                if (!portSuffix.startsWith(":")) return false
+                val p = portSuffix.substring(1).toIntOrNull() ?: return false
+                if (p !in 1..65535) return false
+            }
+            return true
+        }
+        val colonIdx = hostPort.indexOf(':')
+        val host = if (colonIdx >= 0) {
+            val p = hostPort.substring(colonIdx + 1).toIntOrNull() ?: return false
+            if (p !in 1..65535) return false
+            hostPort.substring(0, colonIdx)
+        } else {
+            hostPort
+        }
         return host.isNotEmpty() && host != "." && host != ".."
     }
 

@@ -50,6 +50,7 @@ internal fun IptvSourceConfigCard(
     onSelectMode: (IptvSourceMode) -> Unit,
     onPlaylistUrlChange: (String) -> Unit,
     onXtreamServerChange: (String) -> Unit,
+    onXtreamPortChange: (String) -> Unit = {},
     onXtreamUserChange: (String) -> Unit,
     onXtreamPassChange: (String) -> Unit,
     onUserAgentChange: (String) -> Unit,
@@ -99,14 +100,36 @@ internal fun IptvSourceConfigCard(
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                OutlinedTextField(
-                    value = ui.xtreamServer,
-                    onValueChange = onXtreamServerChange,
-                    label = { Text("Xtream URL (http/https)") },
-                    shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
-                    singleLine = true,
+                val originResult = XtreamOriginNormalizer.normalize(ui.xtreamServer, ui.xtreamPort)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
                     modifier = Modifier.fillMaxWidth(),
-                )
+                ) {
+                    OutlinedTextField(
+                        value = ui.xtreamServer,
+                        onValueChange = onXtreamServerChange,
+                        label = { Text("Xtream URL (http/https)") },
+                        shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+                        singleLine = true,
+                        modifier = Modifier.weight(2.2f),
+                    )
+                    OutlinedTextField(
+                        value = ui.xtreamPort,
+                        onValueChange = { raw -> onXtreamPortChange(raw.filter { it.isDigit() }.take(5)) },
+                        label = { Text("Port") },
+                        placeholder = { Text("25463") },
+                        shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (ui.xtreamServer.isNotBlank() && originResult.isFailure) {
+                    Text(
+                        text = originResult.exceptionOrNull()?.message ?: "Invalid host/port",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
                     modifier = Modifier.fillMaxWidth(),
@@ -151,8 +174,9 @@ internal fun IptvSourceConfigCard(
                         Text(stringResource(R.string.iptv_add_m3u))
                     }
                 } else {
+                    val xtreamValid = XtreamOriginNormalizer.normalize(ui.xtreamServer, ui.xtreamPort).isSuccess
                     Button(
-                        enabled = !ui.isLoading && HorusIptvParser.isSafeStreamUrl(ui.xtreamServer) &&
+                        enabled = !ui.isLoading && xtreamValid &&
                             ui.xtreamUser.isNotBlank() && ui.xtreamPass.isNotBlank(),
                         onClick = onSyncXtream,
                         shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),

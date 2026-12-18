@@ -135,10 +135,12 @@ fun HorusIptvScreen(
         val gen = uiStore.beginXtreamSync()
         val ua = IptvPlaybackPolicy.sanitizeUserAgent(snap.customUserAgent)
         HorusIptvRepository.setCustomUserAgent(ua)
-        val cfg = HorusXtreamConfig(snap.xtreamServer.trim(), snap.xtreamUser.trim(), snap.xtreamPass)
+        val normalizedOrigin = XtreamOriginNormalizer.normalize(snap.xtreamServer, snap.xtreamPort)
+            .getOrElse { err -> uiStore.failLoad(gen, err.message ?: "Invalid Xtream host/port"); return }
+        val cfg = HorusXtreamConfig(normalizedOrigin, snap.xtreamUser.trim(), snap.xtreamPass, snap.xtreamPort)
         loadJob = scope.launch {
             withContext(Dispatchers.IO) {
-                credentialStore.save(StoredIptvCredentials(snap.playlistUrl, snap.xtreamServer, snap.xtreamUser, snap.xtreamPass, ua))
+                credentialStore.save(StoredIptvCredentials(snap.playlistUrl, normalizedOrigin, snap.xtreamUser, snap.xtreamPass, ua))
             }
             runCatching {
                 IptvNetworkHelper.syncXtreamCatalog(xtreamClient, catalogStore, cfg, snap.selectedMediaType, ua)
@@ -180,6 +182,7 @@ fun HorusIptvScreen(
                 onSelectMode = { mode -> uiStore.update { it.copy(sourceMode = mode) } },
                 onPlaylistUrlChange = { url -> uiStore.update { it.copy(playlistUrl = url) } },
                 onXtreamServerChange = { srv -> uiStore.update { it.copy(xtreamServer = srv) } },
+                onXtreamPortChange = { port -> uiStore.update { it.copy(xtreamPort = port) } },
                 onXtreamUserChange = { user -> uiStore.update { it.copy(xtreamUser = user) } },
                 onXtreamPassChange = { pass -> uiStore.update { it.copy(xtreamPass = pass) } },
                 onUserAgentChange = { ua -> uiStore.update { it.copy(customUserAgent = ua) }; HorusIptvRepository.setCustomUserAgent(ua) },
@@ -217,6 +220,7 @@ fun HorusIptvScreen(
                 ui = ui, onSelectMode = { mode -> uiStore.update { it.copy(sourceMode = mode) } },
                 onPlaylistUrlChange = { url -> uiStore.update { it.copy(playlistUrl = url) } },
                 onXtreamServerChange = { srv -> uiStore.update { it.copy(xtreamServer = srv) } },
+                onXtreamPortChange = { port -> uiStore.update { it.copy(xtreamPort = port) } },
                 onXtreamUserChange = { user -> uiStore.update { it.copy(xtreamUser = user) } },
                 onXtreamPassChange = { pass -> uiStore.update { it.copy(xtreamPass = pass) } },
                 onUserAgentChange = { ua -> uiStore.update { it.copy(customUserAgent = ua) }; HorusIptvRepository.setCustomUserAgent(ua) },

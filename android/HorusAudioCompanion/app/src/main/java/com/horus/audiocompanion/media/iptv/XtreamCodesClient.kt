@@ -199,7 +199,7 @@ class XtreamCodesClient(
             action: String? = null,
             extraParams: Map<String, String> = emptyMap(),
         ): String? {
-            val base = config.serverUrl.trim().trimEnd('/')
+            val base = config.normalizedOrigin().getOrNull()?.trimEnd('/') ?: return null
             val user = config.username.trim()
             val pass = config.password
             if (base.isEmpty() || user.isEmpty() || pass.isEmpty()) return null
@@ -377,7 +377,7 @@ class XtreamCodesClient(
     }
 
     fun parseLiveStreamsJson(raw: String, config: HorusXtreamConfig): List<XtreamStreamItem> {
-        val base = config.serverUrl.trim().trimEnd('/')
+        val base = config.normalizedOrigin().getOrNull()?.trimEnd('/') ?: return emptyList()
         if (!HorusIptvParser.isSafeStreamUrl(base)) return emptyList()
         val arr = HorusMiniJson.parse(raw) as? List<*> ?: return emptyList()
         val user = URLEncoder.encode(config.username.trim(), StandardCharsets.UTF_8.name())
@@ -408,7 +408,7 @@ class XtreamCodesClient(
     }
 
     fun parseVodStreamsJson(raw: String, config: HorusXtreamConfig): List<XtreamStreamItem> {
-        val base = config.serverUrl.trim().trimEnd('/')
+        val base = config.normalizedOrigin().getOrNull()?.trimEnd('/') ?: return emptyList()
         if (!HorusIptvParser.isSafeStreamUrl(base)) return emptyList()
         val arr = HorusMiniJson.parse(raw) as? List<*> ?: return emptyList()
         val user = URLEncoder.encode(config.username.trim(), StandardCharsets.UTF_8.name())
@@ -439,7 +439,7 @@ class XtreamCodesClient(
     }
 
     fun parseSeriesJson(raw: String, config: HorusXtreamConfig): List<XtreamStreamItem> {
-        val base = config.serverUrl.trim().trimEnd('/')
+        val base = config.normalizedOrigin().getOrNull()?.trimEnd('/') ?: return emptyList()
         if (!HorusIptvParser.isSafeStreamUrl(base)) return emptyList()
         val arr = HorusMiniJson.parse(raw) as? List<*> ?: return emptyList()
         return arr.mapNotNull { item ->

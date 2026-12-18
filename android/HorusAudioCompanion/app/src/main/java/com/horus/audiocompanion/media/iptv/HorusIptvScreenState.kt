@@ -21,6 +21,7 @@ internal data class IptvScreenUiState(
     val sourceMode: IptvSourceMode = IptvSourceMode.M3U,
     val playlistUrl: String = "",
     val xtreamServer: String = "",
+    val xtreamPort: String = "",
     val xtreamUser: String = "",
     val xtreamPass: String = "",
     val customUserAgent: String = StoredIptvCredentials.DEFAULT_IPTV_USER_AGENT,
