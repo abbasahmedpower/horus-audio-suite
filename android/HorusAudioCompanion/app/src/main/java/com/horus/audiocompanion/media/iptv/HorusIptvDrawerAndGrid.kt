@@ -67,6 +67,7 @@ internal fun IptvDrawerSheetContent(
     onXtreamPassChange: (String) -> Unit,
     onUserAgentChange: (String) -> Unit,
     onLoadM3u: () -> Unit,
+    onImportLocalFiles: () -> Unit = {},
     onSyncXtream: () -> Unit,
     onCancelLoad: () -> Unit,
     onToggleParental: (Boolean) -> Unit,
@@ -88,6 +89,7 @@ internal fun IptvDrawerSheetContent(
                 onXtreamPassChange = onXtreamPassChange,
                 onUserAgentChange = onUserAgentChange,
                 onLoadM3u = onLoadM3u,
+                onImportLocalFiles = onImportLocalFiles,
                 onSyncXtream = onSyncXtream,
                 onCancelLoad = onCancelLoad,
             )

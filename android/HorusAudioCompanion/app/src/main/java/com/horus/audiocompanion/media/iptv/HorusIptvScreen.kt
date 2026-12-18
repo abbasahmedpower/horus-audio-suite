@@ -1,6 +1,8 @@
 package com.horus.audiocompanion.media.iptv
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +61,13 @@ fun HorusIptvScreen(
     var isOnline by remember { mutableStateOf(IptvNetworkHelper.isOnline(context)) }
     var loadJob by remember { mutableStateOf<Job?>(null) }
 
+    val localFilesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            loadJob?.cancel()
+            IptvLocalImportHelper.launchImport(scope, context, uris, profileStore, uiStore) { loadJob = it }
+        }
+    }
+
     LaunchedEffect(Unit) {
         val stored = withContext(Dispatchers.IO) { credentialStore.load() }
         val savedProfiles = withContext(Dispatchers.IO) { profileStore.getAllProfiles() }
@@ -77,19 +86,14 @@ fun HorusIptvScreen(
     val enriched = remember(channels, repoState.favoriteIds) { repoState.enrichedChannels }
     val visibleM3u = remember(enriched, ui.selectedCategory, ui.searchQuery, ui.favoritesOnly, ui.parentalControlEnabled) {
         HorusIptvParser.filterChannels(enriched, ui.selectedCategory, ui.searchQuery, ui.favoritesOnly)
-            .filter { ch ->
-                !ui.parentalControlEnabled ||
-                    (!ch.groupTitle.contains("adult", ignoreCase = true) && !ch.name.contains("18+", ignoreCase = true))
-            }
+            .filter { ch -> !ui.parentalControlEnabled || (!ch.groupTitle.contains("adult", ignoreCase = true) && !ch.name.contains("18+", ignoreCase = true)) }
             .sortedWith(compareBy { it.name.lowercase() })
     }
     val visibleXtream = remember(ui.xtreamItems, ui.selectedXtreamCatId, ui.searchQuery, ui.favoritesOnly, ui.showRecentsOnly) {
         val normQuery = HorusIptvParser.normalizeSearchText(ui.searchQuery)
         ui.xtreamItems.filter { item ->
-            (ui.selectedXtreamCatId == null || item.categoryId == ui.selectedXtreamCatId) &&
-                (!ui.favoritesOnly || item.isFavorite) &&
-                (!ui.showRecentsOnly || item.lastWatchedEpochMs > 0L) &&
-                (normQuery.isEmpty() || HorusIptvParser.normalizeSearchText(item.title).contains(normQuery))
+            (ui.selectedXtreamCatId == null || item.categoryId == ui.selectedXtreamCatId) && (!ui.favoritesOnly || item.isFavorite) &&
+                (!ui.showRecentsOnly || item.lastWatchedEpochMs > 0L) && (normQuery.isEmpty() || HorusIptvParser.normalizeSearchText(item.title).contains(normQuery))
         }.sortedWith(compareBy { it.title.lowercase() })
     }
 
@@ -178,15 +182,13 @@ fun HorusIptvScreen(
         drawerState = drawerState,
         drawerContent = {
             IptvDrawerSheetContent(
-                ui = ui,
-                onSelectMode = { mode -> uiStore.update { it.copy(sourceMode = mode) } },
-                onPlaylistUrlChange = { url -> uiStore.update { it.copy(playlistUrl = url) } },
-                onXtreamServerChange = { srv -> uiStore.update { it.copy(xtreamServer = srv) } },
-                onXtreamPortChange = { port -> uiStore.update { it.copy(xtreamPort = port) } },
-                onXtreamUserChange = { user -> uiStore.update { it.copy(xtreamUser = user) } },
+                ui = ui, onSelectMode = { mode -> uiStore.update { it.copy(sourceMode = mode) } },
+                onPlaylistUrlChange = { url -> uiStore.update { it.copy(playlistUrl = url) } }, onXtreamServerChange = { srv -> uiStore.update { it.copy(xtreamServer = srv) } },
+                onXtreamPortChange = { port -> uiStore.update { it.copy(xtreamPort = port) } }, onXtreamUserChange = { user -> uiStore.update { it.copy(xtreamUser = user) } },
                 onXtreamPassChange = { pass -> uiStore.update { it.copy(xtreamPass = pass) } },
                 onUserAgentChange = { ua -> uiStore.update { it.copy(customUserAgent = ua) }; HorusIptvRepository.setCustomUserAgent(ua) },
                 onLoadM3u = { triggerM3uLoad(); scope.launch { drawerState.close() } },
+                onImportLocalFiles = { localFilesLauncher.launch(arrayOf("*/*")); scope.launch { drawerState.close() } },
                 onSyncXtream = { triggerXtreamSync(); scope.launch { drawerState.close() } },
                 onCancelLoad = { loadJob?.cancel(); uiStore.cancelLoad() },
                 onToggleParental = { enabled -> uiStore.update { it.copy(parentalControlEnabled = enabled) } },
@@ -224,7 +226,10 @@ fun HorusIptvScreen(
                 onXtreamUserChange = { user -> uiStore.update { it.copy(xtreamUser = user) } },
                 onXtreamPassChange = { pass -> uiStore.update { it.copy(xtreamPass = pass) } },
                 onUserAgentChange = { ua -> uiStore.update { it.copy(customUserAgent = ua) }; HorusIptvRepository.setCustomUserAgent(ua) },
-                onLoadM3u = ::triggerM3uLoad, onSyncXtream = ::triggerXtreamSync, onCancelLoad = { loadJob?.cancel(); uiStore.cancelLoad() },
+                onLoadM3u = ::triggerM3uLoad,
+                onImportLocalFiles = { localFilesLauncher.launch(arrayOf("*/*")) },
+                onSyncXtream = ::triggerXtreamSync,
+                onCancelLoad = { loadJob?.cancel(); uiStore.cancelLoad() },
             )
         }
         ui.errorMessage?.let { err ->
@@ -236,12 +241,9 @@ fun HorusIptvScreen(
 
         if (channels.isNotEmpty() || ui.xtreamItems.isNotEmpty()) {
             OutlinedTextField(
-                value = ui.searchQuery,
-                onValueChange = { q -> uiStore.update { it.copy(searchQuery = q) } },
-                label = { Text(stringResource(R.string.iptv_search_hint)) },
-                shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                value = ui.searchQuery, onValueChange = { q -> uiStore.update { it.copy(searchQuery = q) } },
+                label = { Text(stringResource(R.string.iptv_search_hint)) }, shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
         }
 

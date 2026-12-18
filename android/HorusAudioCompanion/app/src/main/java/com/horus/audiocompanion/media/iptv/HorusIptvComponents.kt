@@ -55,6 +55,7 @@ internal fun IptvSourceConfigCard(
     onXtreamPassChange: (String) -> Unit,
     onUserAgentChange: (String) -> Unit,
     onLoadM3u: () -> Unit,
+    onImportLocalFiles: () -> Unit = {},
     onSyncXtream: () -> Unit,
     onCancelLoad: () -> Unit,
 ) {
@@ -172,6 +173,14 @@ internal fun IptvSourceConfigCard(
                         modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
                     ) {
                         Text(stringResource(R.string.iptv_add_m3u))
+                    }
+                    OutlinedButton(
+                        enabled = !ui.isLoading,
+                        onClick = onImportLocalFiles,
+                        shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+                        modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                    ) {
+                        Text(stringResource(R.string.iptv_import_local))
                     }
                 } else {
                     val xtreamValid = XtreamOriginNormalizer.normalize(ui.xtreamServer, ui.xtreamPort).isSuccess

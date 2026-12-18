@@ -2,10 +2,29 @@ package com.horus.audiocompanion.media.iptv
 
 import kotlinx.coroutines.ensureActive
 import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.Calendar
 import java.util.TimeZone
 import kotlin.coroutines.coroutineContext
+
+enum class PlaylistFormat {
+    M3U,
+    M3U8,
+    M3U_PLUS,
+    ENIGMA2,
+    MEDIASTAR,
+    PLAIN_LIST,
+}
+
+data class PlaylistParseResult(
+    val format: PlaylistFormat,
+    val channels: List<HorusIptvChannel>,
+    val epgUrls: List<String> = emptyList(),
+)
 
 data class HorusIptvChannel(
     val id: String,
@@ -16,6 +35,8 @@ data class HorusIptvChannel(
     val tvgId: String? = null,
     val tvgName: String? = null,
     val isFavorite: Boolean = false,
+    val httpUserAgent: String? = null,
+    val httpReferrer: String? = null,
 )
 
 data class HorusEpgProgram(
@@ -248,109 +269,324 @@ object HorusIptvParser {
 
     fun parseM3uSync(rawText: String): List<HorusIptvChannel> {
         if (rawText.isBlank() || rawText.length > MAX_PLAYLIST_BYTES) return emptyList()
-        val content = rawText.removePrefix("\uFEFF")
-        val lines = content.lineSequence().iterator()
-        val result = ArrayList<HorusIptvChannel>()
-        val seenUrls = HashSet<String>()
-        var lineCount = 0
-        var pendingName: String? = null
-        var pendingTvgName: String? = null
-        var pendingGroup = "Uncategorized"
-        var pendingLogo: String? = null
-        var pendingTvgId: String? = null
-
-        while (lines.hasNext() && lineCount < MAX_PLAYLIST_LINES && result.size < MAX_CHANNELS) {
-            lineCount++
-            val line = lines.next().trim()
-            if (line.isEmpty()) continue
-            if (line.startsWith("#EXTINF:", ignoreCase = true)) {
-                val attrs = mutableMapOf<String, String>()
-                attrRegex.findAll(line).forEach { m ->
-                    attrs[m.groupValues[1].lowercase()] = m.groupValues[2].trim()
-                }
-                pendingGroup = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: "Uncategorized"
-                pendingLogo = attrs["tvg-logo"]?.takeIf { isSafeStreamUrl(it) }
-                pendingTvgId = attrs["tvg-id"]?.takeIf { it.isNotBlank() }
-                pendingTvgName = attrs["tvg-name"]?.takeIf { it.isNotBlank() }
-                pendingName = extractDisplayTitle(line) ?: pendingTvgName ?: "Channel ${result.size + 1}"
-            } else if (!line.startsWith("#")) {
-                if (isSafeStreamUrl(line) && seenUrls.add(line)) {
-                    val idx = result.size + 1
-                    val name = pendingName?.takeIf { it.isNotBlank() } ?: "Stream $idx"
-                    result += HorusIptvChannel(
-                        id = "${pendingTvgId ?: "ch"}_$idx",
-                        name = name,
-                        streamUrl = line,
-                        groupTitle = pendingGroup,
-                        tvgLogo = pendingLogo,
-                        tvgId = pendingTvgId,
-                        tvgName = pendingTvgName,
-                    )
-                }
-                pendingName = null
-                pendingTvgName = null
-                pendingGroup = "Uncategorized"
-                pendingLogo = null
-                pendingTvgId = null
-            }
-        }
-        return result
+        return runCatching { parseUniversalSync(rawText).channels }.getOrDefault(emptyList())
     }
 
     suspend fun parseM3uCancellable(
         rawText: String,
         onProgress: (parsedCount: Int) -> Unit = {},
     ): List<HorusIptvChannel> {
-        if (rawText.isBlank() || rawText.length > MAX_PLAYLIST_BYTES) return emptyList()
+        if (rawText.isBlank() || rawText.length > MAX_PLAYLIST_BYTES) {
+            onProgress(0)
+            return emptyList()
+        }
+        return runCatching { parseUniversalCancellable(rawText, onProgress).channels }
+            .getOrElse {
+                onProgress(0)
+                emptyList()
+            }
+    }
+
+    /**
+     * Strict UTF-8 (with BOM strip) -> Windows-1256 Arabic fallback -> binary rejection.
+     */
+    fun decodePlaylistBytes(bytes: ByteArray): String {
+        if (bytes.isEmpty()) throw IllegalArgumentException("Unsupported IPTV playlist format: empty file")
+        if (bytes.size > MAX_PLAYLIST_BYTES) {
+            throw IllegalArgumentException("Playlist exceeds maximum size of ${MAX_PLAYLIST_BYTES / (1024 * 1024)} MB")
+        }
+        // Reject common binary signatures (ELF, ZIP/APK, PNG, PE/MZ, PDF, GZIP)
+        if (bytes.size >= 4) {
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            val b2 = bytes[2].toInt() and 0xFF
+            val b3 = bytes[3].toInt() and 0xFF
+            val isBinaryMagic = (b0 == 0x7F && b1 == 0x45 && b2 == 0x4C && b3 == 0x46) ||
+                (b0 == 0x50 && b1 == 0x4B && b2 == 0x03 && b3 == 0x04) ||
+                (b0 == 0x89 && b1 == 0x50 && b2 == 0x4E && b3 == 0x47) ||
+                (b0 == 0x4D && b1 == 0x5A) ||
+                (b0 == 0x25 && b1 == 0x50 && b2 == 0x44 && b3 == 0x46) ||
+                (b0 == 0x1F && b1 == 0x8B)
+            if (isBinaryMagic) throw IllegalArgumentException("Unsupported IPTV playlist format: binary file")
+        }
+        var nulCount = 0
+        val sampleLimit = minOf(bytes.size, 8192)
+        for (i in 0 until sampleLimit) {
+            if (bytes[i].toInt() == 0) nulCount++
+        }
+        if (nulCount > 0) throw IllegalArgumentException("Unsupported IPTV playlist format: binary content")
+
+        val hasUtf8Bom = bytes.size >= 3 &&
+            (bytes[0].toInt() and 0xFF) == 0xEF &&
+            (bytes[1].toInt() and 0xFF) == 0xBB &&
+            (bytes[2].toInt() and 0xFF) == 0xBF
+        val offset = if (hasUtf8Bom) 3 else 0
+        val len = bytes.size - offset
+
+        return try {
+            val decoder = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            decoder.decode(ByteBuffer.wrap(bytes, offset, len)).toString()
+        } catch (_: CharacterCodingException) {
+            String(bytes, offset, len, Charset.forName("windows-1256"))
+        }
+    }
+
+    private fun decodePercentUrlPreservePlus(encoded: String): String {
+        val sb = StringBuilder(encoded.length)
+        var i = 0
+        while (i < encoded.length) {
+            val ch = encoded[i]
+            if (ch == '%' && i + 2 < encoded.length) {
+                val hi = Character.digit(encoded[i + 1], 16)
+                val lo = Character.digit(encoded[i + 2], 16)
+                if (hi >= 0 && lo >= 0) {
+                    sb.append(((hi shl 4) or lo).toChar())
+                    i += 3
+                    continue
+                }
+            }
+            sb.append(ch)
+            i++
+        }
+        return sb.toString()
+    }
+
+    private fun extractEpgUrls(headerLine: String): List<String> {
+        val urls = LinkedHashSet<String>()
+        attrRegex.findAll(headerLine).forEach { m ->
+            val key = m.groupValues[1].lowercase()
+            if (key == "url-tvg" || key == "x-tvg-url") {
+                m.groupValues[2].split(',').forEach { raw ->
+                    val u = raw.trim()
+                    if (isSafeStreamUrl(u)) urls.add(u)
+                }
+            }
+        }
+        return urls.toList()
+    }
+
+    fun parseUniversalSync(rawText: String): PlaylistParseResult {
+        if (rawText.isBlank() || rawText.length > MAX_PLAYLIST_BYTES) {
+            throw IllegalArgumentException("Unsupported IPTV playlist format")
+        }
         val content = rawText.removePrefix("\uFEFF")
-        val lines = content.split('\n')
+        val lines = content.lineSequence().take(MAX_PLAYLIST_LINES).map { it.trim() }.toList()
+        return parseUniversalLines(lines, ctx = null, onProgress = {})
+    }
+
+    suspend fun parseUniversalCancellable(
+        rawText: String,
+        onProgress: (parsedCount: Int) -> Unit = {},
+    ): PlaylistParseResult {
+        if (rawText.isBlank() || rawText.length > MAX_PLAYLIST_BYTES) {
+            throw IllegalArgumentException("Unsupported IPTV playlist format")
+        }
+        val content = rawText.removePrefix("\uFEFF")
+        val lines = content.split('\n').take(MAX_PLAYLIST_LINES).map { it.trim() }
+        return parseUniversalLines(lines, ctx = coroutineContext, onProgress = onProgress)
+    }
+
+    private fun parseUniversalLines(
+        lines: List<String>,
+        ctx: kotlin.coroutines.CoroutineContext?,
+        onProgress: (Int) -> Unit,
+    ): PlaylistParseResult {
+        val hasService = lines.any { it.startsWith("#SERVICE ", ignoreCase = true) }
+        val hasExtM3u = lines.any {
+            it.startsWith("#EXTM3U", ignoreCase = true) ||
+                it.startsWith("#EXTINF:", ignoreCase = true) ||
+                it.startsWith("#EXTVLCOPT:", ignoreCase = true) ||
+                it.startsWith("#EXTGRP:", ignoreCase = true)
+        }
+        val hasMediaStar = !hasService && !hasExtM3u && lines.any { it.startsWith("I:", ignoreCase = true) }
+
         val result = ArrayList<HorusIptvChannel>()
         val seenUrls = HashSet<String>()
+        val epgUrls = LinkedHashSet<String>()
+
+        if (hasService) {
+            var pendingUrl: String? = null
+            var pendingName: String? = null
+            var currentGroup = "Enigma2"
+            for (i in lines.indices) {
+                if (i % 128 == 0) ctx?.ensureActive()
+                if (result.size >= MAX_CHANNELS) break
+                val line = lines[i]
+                if (line.isEmpty()) continue
+                if (line.startsWith("#NAME ", ignoreCase = true)) {
+                    currentGroup = line.substring(6).trim().takeIf { it.isNotEmpty() } ?: currentGroup
+                } else if (line.startsWith("#SERVICE ", ignoreCase = true)) {
+                    if (pendingUrl != null && seenUrls.add(pendingUrl)) {
+                        val idx = result.size + 1
+                        result += HorusIptvChannel("e2_$idx", pendingName ?: "Channel $idx", pendingUrl, currentGroup)
+                    }
+                    pendingUrl = null
+                    pendingName = null
+                    val payload = line.substring(9).trim()
+                    val parts = payload.split(':')
+                    if (parts.size >= 11) {
+                        val rawUrl = decodePercentUrlPreservePlus(parts[10].trim())
+                        if (isSafeStreamUrl(rawUrl)) {
+                            pendingUrl = rawUrl
+                            pendingName = parts.getOrNull(11)?.trim()?.takeIf { it.isNotEmpty() }
+                        }
+                    }
+                } else if (line.startsWith("#DESCRIPTION ", ignoreCase = true)) {
+                    val desc = line.substring(13).trim()
+                    if (pendingUrl != null && desc.isNotEmpty()) {
+                        if (seenUrls.add(pendingUrl)) {
+                            val idx = result.size + 1
+                            result += HorusIptvChannel("e2_$idx", desc, pendingUrl, currentGroup)
+                        }
+                        pendingUrl = null
+                        pendingName = null
+                    }
+                }
+            }
+            if (pendingUrl != null && seenUrls.add(pendingUrl) && result.size < MAX_CHANNELS) {
+                val idx = result.size + 1
+                result += HorusIptvChannel("e2_$idx", pendingName ?: "Channel $idx", pendingUrl, currentGroup)
+            }
+            if (result.isEmpty()) throw IllegalArgumentException("Unsupported IPTV playlist format")
+            onProgress(result.size)
+            return PlaylistParseResult(PlaylistFormat.ENIGMA2, result, emptyList())
+        }
+
+        var isM3uPlus = false
+        var isM3u8 = false
         var pendingName: String? = null
         var pendingTvgName: String? = null
         var pendingGroup = "Uncategorized"
         var pendingLogo: String? = null
         var pendingTvgId: String? = null
+        var pendingUa: String? = null
+        var pendingRef: String? = null
 
-        val limit = minOf(lines.size, MAX_PLAYLIST_LINES)
-        for (i in 0 until limit) {
-            if (i % 128 == 0) coroutineContext.ensureActive()
+        for (i in lines.indices) {
+            if (i % 128 == 0) ctx?.ensureActive()
             if (result.size >= MAX_CHANNELS) break
-            val line = lines[i].trim()
+            val line = lines[i]
             if (line.isEmpty()) continue
-            if (line.startsWith("#EXTINF:", ignoreCase = true)) {
-                val attrs = mutableMapOf<String, String>()
-                attrRegex.findAll(line).forEach { m ->
-                    attrs[m.groupValues[1].lowercase()] = m.groupValues[2].trim()
+            when {
+                line.startsWith("#EXTM3U", ignoreCase = true) -> {
+                    val extracted = extractEpgUrls(line)
+                    if (extracted.isNotEmpty()) {
+                        epgUrls.addAll(extracted)
+                        isM3uPlus = true
+                    }
+                    if (line.contains("tvg-", ignoreCase = true) || line.contains("catchup", ignoreCase = true)) {
+                        isM3uPlus = true
+                    }
                 }
-                pendingGroup = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: "Uncategorized"
-                pendingLogo = attrs["tvg-logo"]?.takeIf { isSafeStreamUrl(it) }
-                pendingTvgId = attrs["tvg-id"]?.takeIf { it.isNotBlank() }
-                pendingTvgName = attrs["tvg-name"]?.takeIf { it.isNotBlank() }
-                pendingName = extractDisplayTitle(line) ?: pendingTvgName ?: "Channel ${result.size + 1}"
-            } else if (!line.startsWith("#")) {
-                if (isSafeStreamUrl(line) && seenUrls.add(line)) {
-                    val idx = result.size + 1
-                    result += HorusIptvChannel(
-                        id = "${pendingTvgId ?: "ch"}_$idx",
-                        name = pendingName?.takeIf { it.isNotBlank() } ?: "Stream $idx",
-                        streamUrl = line,
-                        groupTitle = pendingGroup,
-                        tvgLogo = pendingLogo,
-                        tvgId = pendingTvgId,
-                        tvgName = pendingTvgName,
-                    )
-                    if (result.size % 50 == 0) onProgress(result.size)
+                line.startsWith("#EXTINF:", ignoreCase = true) -> {
+                    val attrs = mutableMapOf<String, String>()
+                    attrRegex.findAll(line).forEach { m ->
+                        attrs[m.groupValues[1].lowercase()] = m.groupValues[2].trim()
+                    }
+                    if (attrs.keys.any { it.startsWith("tvg-") || it == "group-title" || it.startsWith("catchup") }) {
+                        isM3uPlus = true
+                    }
+                    if (attrs.containsKey("group-title")) {
+                        pendingGroup = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: pendingGroup
+                    }
+                    pendingLogo = attrs["tvg-logo"]?.takeIf { isSafeStreamUrl(it) }
+                    pendingTvgId = attrs["tvg-id"]?.takeIf { it.isNotBlank() }
+                    pendingTvgName = attrs["tvg-name"]?.takeIf { it.isNotBlank() }
+                    pendingName = extractDisplayTitle(line) ?: pendingTvgName ?: "Channel ${result.size + 1}"
                 }
-                pendingName = null
-                pendingTvgName = null
-                pendingGroup = "Uncategorized"
-                pendingLogo = null
-                pendingTvgId = null
+                line.startsWith("#EXTGRP:", ignoreCase = true) -> {
+                    isM3uPlus = true
+                    pendingGroup = line.substring(8).trim().takeIf { it.isNotBlank() } ?: "Uncategorized"
+                }
+                line.startsWith("#EXTVLCOPT:", ignoreCase = true) -> {
+                    isM3uPlus = true
+                    val opt = line.substring(11).trim()
+                    when {
+                        opt.startsWith("http-user-agent=", ignoreCase = true) ->
+                            pendingUa = IptvPlaybackPolicy.sanitizeHeaderValue(opt.substring(16))
+                        opt.startsWith("http-referrer=", ignoreCase = true) ->
+                            pendingRef = IptvPlaybackPolicy.sanitizeHeaderValue(opt.substring(14))
+                    }
+                }
+                line.startsWith("#KODIPROP:", ignoreCase = true) -> {
+                    isM3uPlus = true
+                    // Treated strictly as inert metadata; never executes commands
+                }
+                line.startsWith("I:", ignoreCase = true) && !hasExtM3u -> {
+                    val body = line.substring(2).trim()
+                    val pipeParts = body.split('|', limit = 2)
+                    val spaceParts = body.split(Regex("""\s+"""), limit = 2)
+                    val (urlCandidate, nameCandidate) = when {
+                        pipeParts.size == 2 && isSafeStreamUrl(pipeParts[0].trim()) -> pipeParts[0].trim() to pipeParts[1].trim()
+                        spaceParts.size == 2 && isSafeStreamUrl(spaceParts[0].trim()) -> spaceParts[0].trim() to spaceParts[1].trim()
+                        isSafeStreamUrl(body) -> body to "Channel ${result.size + 1}"
+                        else -> "" to ""
+                    }
+                    if (isSafeStreamUrl(urlCandidate) && seenUrls.add(urlCandidate)) {
+                        val idx = result.size + 1
+                        result += HorusIptvChannel("ms_$idx", nameCandidate.ifBlank { "Channel $idx" }, urlCandidate, "MediaStar")
+                    }
+                }
+                !line.startsWith("#") -> {
+                    var urlCandidate = line
+                    var fallbackName = pendingName
+                    if (!isSafeStreamUrl(urlCandidate)) {
+                        val commaIdx = line.lastIndexOf(',')
+                        if (commaIdx in 1 until line.length - 1) {
+                            val afterComma = line.substring(commaIdx + 1).trim()
+                            if (isSafeStreamUrl(afterComma)) {
+                                fallbackName = line.substring(0, commaIdx).trim()
+                                urlCandidate = afterComma
+                            }
+                        } else {
+                            val wsIdx = line.lastIndexOf(' ')
+                            if (wsIdx in 1 until line.length - 1) {
+                                val afterWs = line.substring(wsIdx + 1).trim()
+                                if (isSafeStreamUrl(afterWs)) {
+                                    fallbackName = line.substring(0, wsIdx).trim()
+                                    urlCandidate = afterWs
+                                }
+                            }
+                        }
+                    }
+                    if (isSafeStreamUrl(urlCandidate) && seenUrls.add(urlCandidate)) {
+                        if (urlCandidate.contains(".m3u8", ignoreCase = true)) isM3u8 = true
+                        val idx = result.size + 1
+                        result += HorusIptvChannel(
+                            id = "${pendingTvgId ?: "ch"}_$idx",
+                            name = fallbackName?.takeIf { it.isNotBlank() } ?: "Stream $idx",
+                            streamUrl = urlCandidate,
+                            groupTitle = pendingGroup,
+                            tvgLogo = pendingLogo,
+                            tvgId = pendingTvgId,
+                            tvgName = pendingTvgName,
+                            httpUserAgent = pendingUa,
+                            httpReferrer = pendingRef,
+                        )
+                        if (ctx != null && result.size % 50 == 0) onProgress(result.size)
+                    }
+                    pendingName = null
+                    pendingTvgName = null
+                    pendingGroup = "Uncategorized"
+                    pendingLogo = null
+                    pendingTvgId = null
+                    pendingUa = null
+                    pendingRef = null
+                }
             }
         }
+        if (result.isEmpty()) throw IllegalArgumentException("Unsupported IPTV playlist format")
         onProgress(result.size)
-        return result
+        val format = when {
+            hasMediaStar -> PlaylistFormat.MEDIASTAR
+            isM3uPlus -> PlaylistFormat.M3U_PLUS
+            isM3u8 -> PlaylistFormat.M3U8
+            hasExtM3u -> PlaylistFormat.M3U
+            else -> PlaylistFormat.PLAIN_LIST
+        }
+        return PlaylistParseResult(format, result, epgUrls.toList())
     }
 
     fun filterChannels(

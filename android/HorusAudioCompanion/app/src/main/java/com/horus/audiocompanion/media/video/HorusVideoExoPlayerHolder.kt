@@ -21,7 +21,10 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -104,9 +107,45 @@ internal object HorusVideoExoPlayerFactory {
         }.setMediaCodecSelector(codecSelector)
             .setEnableDecoderFallback(true)
         val httpFactory = IptvPlaybackPolicy.createHttpDataSourceFactory(customUserAgent)
-            .setAllowCrossProtocolRedirects(false)
+        val baseFactory = DefaultDataSource.Factory(context, httpFactory)
+        val perChannelFactory = DataSource.Factory {
+            val delegate = baseFactory.createDataSource()
+            object : DataSource {
+                override fun addTransferListener(transferListener: TransferListener) {
+                    delegate.addTransferListener(transferListener)
+                }
+
+                override fun open(dataSpec: DataSpec): Long {
+                    val scheme = dataSpec.uri.scheme?.lowercase()
+                    val active = HorusIptvRepository.state.value.activeChannel
+                    val patched = if ((scheme == "http" || scheme == "https") &&
+                        active != null &&
+                        active.streamUrl == dataSpec.uri.toString()
+                    ) {
+                        val headers = IptvPlaybackPolicy.buildChannelRequestHeaders(
+                            userAgent = active.httpUserAgent,
+                            referer = active.httpReferrer,
+                        )
+                        if (headers.isNotEmpty()) dataSpec.withAdditionalHeaders(headers) else dataSpec
+                    } else {
+                        dataSpec
+                    }
+                    return delegate.open(patched)
+                }
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                    delegate.read(buffer, offset, length)
+
+                override fun getUri(): Uri? = delegate.uri
+
+                override fun getResponseHeaders(): MutableMap<String, MutableList<String>> =
+                    delegate.responseHeaders
+
+                override fun close() = delegate.close()
+            }
+        }
         return ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(perChannelFactory))
             .setLoadControl(IptvPlaybackPolicy.createLiveLoadControl())
             .setAudioAttributes(
                 AudioAttributes.Builder()
