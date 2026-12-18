@@ -129,6 +129,12 @@ internal fun MusicNowPlayingCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Text(
+                        text = currentTrack?.artist ?: stringResource(R.string.import_music_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 IconButton(
                     onClick = onCollapse,
@@ -137,18 +143,6 @@ internal fun MusicNowPlayingCard(
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = stringResource(R.string.action_close),
-                    )
-                }
-            }
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = currentTrack?.artist ?: stringResource(R.string.import_music_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
