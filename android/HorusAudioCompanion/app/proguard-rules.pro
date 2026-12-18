@@ -56,6 +56,8 @@
 # ------------------------------------------------------------------------------
 -keep class com.horus.audiocompanion.audio.HorusMedia3AudioProcessor { *; }
 -keep class * implements androidx.media3.common.audio.AudioProcessor { *; }
+-keep class androidx.media3.exoplayer.hls.HlsMediaSource$Factory { *; }
+-keep class androidx.media3.exoplayer.dash.DashMediaSource$Factory { *; }
 -keep class android.media.audiofx.** { *; }
 -keep class rikka.shizuku.** { *; }
 -keepclassmembers class com.horus.audiocompanion.data.HorusSettingsSnapshot { *; }

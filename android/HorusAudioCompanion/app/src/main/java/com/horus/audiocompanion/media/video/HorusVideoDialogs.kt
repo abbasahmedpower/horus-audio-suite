@@ -211,6 +211,8 @@ internal fun VideoErrorBanner(
     errorMessage: String,
     showTrySoftwareDecoder: Boolean,
     onTrySoftwareDecoder: () -> Unit,
+    onRetry: () -> Unit = {},
+    onOpenExternalPlayer: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -235,8 +237,22 @@ internal fun VideoErrorBanner(
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm)) {
+                Button(
+                    onClick = onRetry,
+                    modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                ) {
+                    Text(stringResource(R.string.action_retry))
+                }
+                OutlinedButton(
+                    onClick = onOpenExternalPlayer,
+                    modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                ) {
+                    Text(stringResource(R.string.ext_player_title))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm)) {
                 if (showTrySoftwareDecoder) {
-                    Button(
+                    OutlinedButton(
                         onClick = onTrySoftwareDecoder,
                         modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
                     ) {
