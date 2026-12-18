@@ -62,25 +62,12 @@ fun HorusIptvScreen(
     LaunchedEffect(Unit) {
         val stored = withContext(Dispatchers.IO) { credentialStore.load() }
         val savedProfiles = withContext(Dispatchers.IO) { profileStore.getAllProfiles() }
-        val activeProf = savedProfiles.firstOrNull { it.isDefault && it.enabled }
-            ?: savedProfiles.firstOrNull { it.enabled }
-        val initialChannels = if (activeProf != null && repoState.channels.isEmpty()) {
-            withContext(Dispatchers.IO) { profileStore.getChannelsForProfile(activeProf.id) }
-        } else {
-            emptyList()
-        }
+        val activeProf = savedProfiles.firstOrNull { it.isDefault && it.enabled } ?: savedProfiles.firstOrNull { it.enabled }
+        val initialChannels = if (activeProf != null && repoState.channels.isEmpty()) withContext(Dispatchers.IO) { profileStore.getChannelsForProfile(activeProf.id) } else emptyList()
         HorusIptvRepository.setProfiles(savedProfiles, activeProf?.id)
-        if (initialChannels.isNotEmpty()) {
-            HorusIptvRepository.setChannels(initialChannels)
-        }
+        if (initialChannels.isNotEmpty()) HorusIptvRepository.setChannels(initialChannels)
         uiStore.update {
-            it.copy(
-                playlistUrl = stored.m3uUrl,
-                xtreamServer = stored.xtreamServerUrl,
-                xtreamUser = stored.xtreamUsername,
-                xtreamPass = stored.xtreamPassword,
-                customUserAgent = stored.customUserAgent,
-            )
+            it.copy(playlistUrl = stored.m3uUrl, xtreamServer = stored.xtreamServerUrl, xtreamUser = stored.xtreamUsername, xtreamPass = stored.xtreamPassword, customUserAgent = stored.customUserAgent)
         }
         HorusIptvRepository.setCustomUserAgent(stored.customUserAgent)
     }
@@ -125,30 +112,13 @@ fun HorusIptvScreen(
                 }
             }.onSuccess { list ->
                 if (uiStore.completeM3uLoad(gen, list.size)) {
-                    val now = System.currentTimeMillis()
                     val cleanUrl = snap.playlistUrl.trim()
                     val profileId = "m3u_${cleanUrl.hashCode().toUInt().toString(16)}"
                     val label = Uri.parse(cleanUrl).host?.takeIf { it.isNotBlank() } ?: "M3U Playlist"
-                    val profile = IptvPlaylistProfileEntity(
-                        id = profileId,
-                        displayName = label,
-                        sourceType = IptvProfileSourceType.M3U_URL.name,
-                        sourceUriOrUrl = cleanUrl,
-                        credentialRef = null,
-                        importedAtMs = now,
-                        lastRefreshedAtMs = now,
-                        lastSyncSuccessAtMs = now,
-                        channelCount = list.size,
-                        categoryCount = list.map { it.groupTitle }.distinct().size,
-                        enabled = true,
-                        isDefault = true,
+                    IptvNetworkHelper.persistProfileAndChannels(
+                        profileStore, profileId, label, IptvProfileSourceType.M3U_URL,
+                        cleanUrl, null, list, list.map { it.groupTitle }.distinct().size,
                     )
-                    withContext(Dispatchers.IO) {
-                        profileStore.upsertProfile(profile)
-                        profileStore.setDefaultProfile(profileId)
-                        profileStore.replaceProfileChannels(profileId, list)
-                        HorusIptvRepository.setProfiles(profileStore.getAllProfiles(), profileId)
-                    }
                     HorusIptvRepository.setChannels(list)
                 }
             }.onFailure { err ->
@@ -185,30 +155,13 @@ fun HorusIptvScreen(
                             isFavorite = it.isFavorite,
                         )
                     }
-                    val now = System.currentTimeMillis()
                     val srv = snap.xtreamServer.trim()
                     val profileId = "xtream_${srv.hashCode().toUInt().toString(16)}"
                     val label = Uri.parse(srv).host?.takeIf { it.isNotBlank() } ?: "Xtream"
-                    val profile = IptvPlaylistProfileEntity(
-                        id = profileId,
-                        displayName = label,
-                        sourceType = IptvProfileSourceType.XTREAM.name,
-                        sourceUriOrUrl = srv,
-                        credentialRef = profileId,
-                        importedAtMs = now,
-                        lastRefreshedAtMs = now,
-                        lastSyncSuccessAtMs = now,
-                        channelCount = mapped.size,
-                        categoryCount = cats.size,
-                        enabled = true,
-                        isDefault = true,
+                    IptvNetworkHelper.persistProfileAndChannels(
+                        profileStore, profileId, label, IptvProfileSourceType.XTREAM,
+                        srv, profileId, mapped, cats.size,
                     )
-                    withContext(Dispatchers.IO) {
-                        profileStore.upsertProfile(profile)
-                        profileStore.setDefaultProfile(profileId)
-                        profileStore.replaceProfileChannels(profileId, mapped)
-                        HorusIptvRepository.setProfiles(profileStore.getAllProfiles(), profileId)
-                    }
                     HorusIptvRepository.setChannels(mapped)
                 }
             }.onFailure { err ->
@@ -229,10 +182,7 @@ fun HorusIptvScreen(
                 onXtreamServerChange = { srv -> uiStore.update { it.copy(xtreamServer = srv) } },
                 onXtreamUserChange = { user -> uiStore.update { it.copy(xtreamUser = user) } },
                 onXtreamPassChange = { pass -> uiStore.update { it.copy(xtreamPass = pass) } },
-                onUserAgentChange = { ua ->
-                    uiStore.update { it.copy(customUserAgent = ua) }
-                    HorusIptvRepository.setCustomUserAgent(ua)
-                },
+                onUserAgentChange = { ua -> uiStore.update { it.copy(customUserAgent = ua) }; HorusIptvRepository.setCustomUserAgent(ua) },
                 onLoadM3u = { triggerM3uLoad(); scope.launch { drawerState.close() } },
                 onSyncXtream = { triggerXtreamSync(); scope.launch { drawerState.close() } },
                 onCancelLoad = { loadJob?.cancel(); uiStore.cancelLoad() },
@@ -241,76 +191,41 @@ fun HorusIptvScreen(
             )
         },
     ) {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
-    ) {
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm)) {
         if (!isOnline) {
-            HorusScreenStateCard(
-                kind = HorusScreenStateKind.OFFLINE,
-                actionLabel = stringResource(R.string.action_retry),
-                onAction = { isOnline = IptvNetworkHelper.isOnline(context) },
-            )
+            HorusScreenStateCard(kind = HorusScreenStateKind.OFFLINE, actionLabel = stringResource(R.string.action_retry), onAction = { isOnline = IptvNetworkHelper.isOnline(context) })
         }
-
         IptvTopTabsBar(
-            favoritesOnly = ui.favoritesOnly,
-            gridMode = ui.gridMode,
-            onOpenDrawer = { scope.launch { drawerState.open() } },
-            onSelectFavorites = { fav -> uiStore.update { it.copy(favoritesOnly = fav) } },
-            onToggleGrid = { uiStore.update { it.copy(gridMode = !it.gridMode) } },
+            favoritesOnly = ui.favoritesOnly, gridMode = ui.gridMode, onOpenDrawer = { scope.launch { drawerState.open() } },
+            onSelectFavorites = { fav -> uiStore.update { it.copy(favoritesOnly = fav) } }, onToggleGrid = { uiStore.update { it.copy(gridMode = !it.gridMode) } },
         )
 
-        if (repoState.profiles.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
-            ) {
-                items(repoState.profiles, key = { it.id }) { prof ->
-                    FilterChip(
-                        selected = prof.id == repoState.activeProfileId,
-                        onClick = {
-                            scope.launch {
-                                val chs = withContext(Dispatchers.IO) {
-                                    profileStore.setDefaultProfile(prof.id)
-                                    profileStore.getChannelsForProfile(prof.id)
-                                }
-                                HorusIptvRepository.setProfiles(
-                                    withContext(Dispatchers.IO) { profileStore.getAllProfiles() },
-                                    prof.id,
-                                )
-                                HorusIptvRepository.setChannels(chs)
-                            }
-                        },
-                        label = { Text("${prof.displayName} (${prof.channelCount})") },
-                    )
+        IptvProfileSwitcherBar(
+            profiles = repoState.profiles,
+            activeProfileId = repoState.activeProfileId,
+            onSelectProfile = { prof ->
+                scope.launch {
+                    val chs = withContext(Dispatchers.IO) { profileStore.setDefaultProfile(prof.id); profileStore.getChannelsForProfile(prof.id) }
+                    HorusIptvRepository.setProfiles(withContext(Dispatchers.IO) { profileStore.getAllProfiles() }, prof.id)
+                    HorusIptvRepository.setChannels(chs)
                 }
-            }
-        }
+            },
+        )
 
         if (channels.isEmpty() && ui.xtreamItems.isEmpty()) {
             IptvSourceConfigCard(
-                ui = ui,
-                onSelectMode = { mode -> uiStore.update { it.copy(sourceMode = mode) } },
+                ui = ui, onSelectMode = { mode -> uiStore.update { it.copy(sourceMode = mode) } },
                 onPlaylistUrlChange = { url -> uiStore.update { it.copy(playlistUrl = url) } },
                 onXtreamServerChange = { srv -> uiStore.update { it.copy(xtreamServer = srv) } },
                 onXtreamUserChange = { user -> uiStore.update { it.copy(xtreamUser = user) } },
                 onXtreamPassChange = { pass -> uiStore.update { it.copy(xtreamPass = pass) } },
-                onUserAgentChange = { ua ->
-                    uiStore.update { it.copy(customUserAgent = ua) }
-                    HorusIptvRepository.setCustomUserAgent(ua)
-                },
-                onLoadM3u = ::triggerM3uLoad,
-                onSyncXtream = ::triggerXtreamSync,
-                onCancelLoad = { loadJob?.cancel(); uiStore.cancelLoad() },
+                onUserAgentChange = { ua -> uiStore.update { it.copy(customUserAgent = ua) }; HorusIptvRepository.setCustomUserAgent(ua) },
+                onLoadM3u = ::triggerM3uLoad, onSyncXtream = ::triggerXtreamSync, onCancelLoad = { loadJob?.cancel(); uiStore.cancelLoad() },
             )
         }
-
         ui.errorMessage?.let { err ->
             HorusScreenStateCard(
-                kind = HorusScreenStateKind.ERROR,
-                description = err,
-                actionLabel = stringResource(R.string.action_retry),
+                kind = HorusScreenStateKind.ERROR, description = err, actionLabel = stringResource(R.string.action_retry),
                 onAction = { if (ui.sourceMode == IptvSourceMode.M3U) triggerM3uLoad() else triggerXtreamSync() },
             )
         }

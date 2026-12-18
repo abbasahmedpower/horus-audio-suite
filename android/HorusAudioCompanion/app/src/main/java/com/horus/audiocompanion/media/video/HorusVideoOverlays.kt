@@ -36,7 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.HorusDspMath
 import com.horus.audiocompanion.audio.HorusDspPreset
@@ -243,5 +245,29 @@ internal fun HorusAudioStudioOverlayDrawer(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun VideoSubtitleOverlay(
+    text: String,
+    fontSizeSp: Float,
+    bgAlpha: Float,
+    bottomOffsetDp: Float,
+    controlsLocked: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = DarkColors.Background.copy(alpha = bgAlpha.coerceIn(0f, 0.85f)),
+        shape = RoundedCornerShape(HorusDesignTokens.RadiusChip),
+        modifier = modifier.padding(horizontal = 20.dp, vertical = (bottomOffsetDp + if (controlsLocked) 0f else 64f).dp),
+    ) {
+        Text(
+            text = text,
+            color = DarkColors.OnBackground,
+            fontSize = fontSizeSp.coerceIn(14f, 32f).sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
     }
 }

@@ -10,10 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,14 +25,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -101,7 +93,6 @@ fun HorusVideoPlayerScreen(
     var abRepeatStartMs by remember { mutableStateOf<Long?>(null) }
     var abRepeatEndMs by remember { mutableStateOf<Long?>(null) }
 
-    // WP-01.2: Deterministic Back priority — never exit root Activity while inside internal Video Player
     BackHandler(enabled = true) {
         when {
             panels.showSubtitleDialog -> panels = panels.copy(showSubtitleDialog = false)
@@ -111,11 +102,7 @@ fun HorusVideoPlayerScreen(
             panels.showIptvDrawer -> panels = panels.copy(showIptvDrawer = false)
             showQuickActions -> showQuickActions = false
             panels.controlsLocked -> panels = panels.copy(controlsLocked = false)
-            else -> {
-                isLandscapeLocked = false
-                (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                onBack()
-            }
+            else -> { isLandscapeLocked = false; (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; onBack() }
         }
     }
 
@@ -292,29 +279,20 @@ fun HorusVideoPlayerScreen(
                 showQuickActions = showQuickActions,
                 onToggleQuickActions = { showQuickActions = !showQuickActions },
                 loopEnabled = loopEnabled,
-                onToggleLoop = {
-                    loopEnabled = !loopEnabled
-                    exoPlayer.repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-                },
+                onToggleLoop = { loopEnabled = !loopEnabled; exoPlayer.repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF },
                 abRepeatActive = abRepeatStartMs != null,
                 onToggleAbRepeat = {
-                    if (abRepeatStartMs == null) {
-                        abRepeatStartMs = positionMs
-                    } else if (abRepeatEndMs == null) {
-                        abRepeatEndMs = positionMs.coerceAtLeast((abRepeatStartMs ?: 0L) + 1000L)
-                    } else {
-                        abRepeatStartMs = null; abRepeatEndMs = null
+                    when {
+                        abRepeatStartMs == null -> abRepeatStartMs = positionMs
+                        abRepeatEndMs == null -> abRepeatEndMs = positionMs.coerceAtLeast((abRepeatStartMs ?: 0L) + 1000L)
+                        else -> { abRepeatStartMs = null; abRepeatEndMs = null }
                     }
                 },
                 modifier = Modifier.align(Alignment.TopCenter),
             )
             VideoBottomTransportBar(
-                hasVideo = videoUri != null,
-                isPlaying = isPlaying,
-                activeSubtitle = null,
-                displayPositionMs = if (isSeekingPreview) seekPreviewMs else positionMs,
-                durationMs = durationMs,
-                aspectMode = aspectMode,
+                hasVideo = videoUri != null, isPlaying = isPlaying, activeSubtitle = null,
+                displayPositionMs = if (isSeekingPreview) seekPreviewMs else positionMs, durationMs = durationMs, aspectMode = aspectMode,
                 onTogglePlayPause = { if (isPlaying) exoPlayer.pause() else exoPlayer.play() },
                 onSeekPreview = { isSeekingPreview = true; seekPreviewMs = it },
                 onSeekCommit = { positionMs = seekPreviewMs; exoPlayer.seekTo(seekPreviewMs); isSeekingPreview = false },
@@ -322,62 +300,26 @@ fun HorusVideoPlayerScreen(
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
-
         activeSub?.let { sub ->
-            Surface(
-                color = Color.Black.copy(alpha = subtitleBgAlpha.coerceIn(0f, 0.85f)),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 20.dp, vertical = (subtitleBottomOffsetDp + if (panels.controlsLocked) 0f else 64f).dp),
-            ) {
-                Text(
-                    text = sub,
-                    color = Color.White,
-                    fontSize = subtitleFontSizeSp.coerceIn(14f, 32f).sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
+            VideoSubtitleOverlay(sub, subtitleFontSizeSp, subtitleBgAlpha, subtitleBottomOffsetDp, panels.controlsLocked, Modifier.align(Alignment.BottomCenter))
         }
-
         gestureHudText?.let { VideoGestureHud(it, Modifier.align(Alignment.Center)) }
         errorMsg?.let { err ->
             VideoErrorBanner(
-                errorMessage = err,
-                showTrySoftwareDecoder = decoderPref != VideoDecoderPreference.SW,
-                onTrySoftwareDecoder = {
-                    decoderPref = VideoDecoderPreference.SW
-                    errorMsg = null
-                },
-                onDismiss = { errorMsg = null },
-                modifier = Modifier.align(Alignment.Center),
+                errorMessage = err, showTrySoftwareDecoder = decoderPref != VideoDecoderPreference.SW,
+                onTrySoftwareDecoder = { decoderPref = VideoDecoderPreference.SW; errorMsg = null },
+                onDismiss = { errorMsg = null }, modifier = Modifier.align(Alignment.Center),
             )
         }
         HorusVideoOverlayDrawersAndDialogs(
-            panels = panels,
-            iptvState = iptvState,
-            activeAudioSessionId = activeAudioSessionId,
-            studioState = studioState,
-            exoPlayer = exoPlayer,
-            audioTracks = audioTracks,
-            textTracks = textTracks,
-            speed = speed,
-            subtitleDelayMs = subtitleDelayMs,
-            subtitleFontSizeSp = subtitleFontSizeSp,
-            subtitleBgAlpha = subtitleBgAlpha,
-            subtitleBottomOffsetDp = subtitleBottomOffsetDp,
-            btAvSyncMs = btAvSyncMs,
-            onPushStudioDsp = ::pushStudioDsp,
-            onSelectStreamUri = onSelectStreamUri,
-            onPickSubtitle = onPickSubtitle,
-            onUpdateSubtitleDelayMs = { subtitleDelayMs = it },
-            onUpdateSubtitleFontSizeSp = { subtitleFontSizeSp = it },
-            onUpdateSubtitleBgAlpha = { subtitleBgAlpha = it },
-            onUpdateSubtitleBottomOffsetDp = { subtitleBottomOffsetDp = it },
-            onUpdateBtAvSyncMs = { btAvSyncMs = it },
-            onUpdateSpeed = { speed = it },
-            onUpdatePanels = { panels = it },
+            panels = panels, iptvState = iptvState, activeAudioSessionId = activeAudioSessionId, studioState = studioState,
+            exoPlayer = exoPlayer, audioTracks = audioTracks, textTracks = textTracks, speed = speed,
+            subtitleDelayMs = subtitleDelayMs, subtitleFontSizeSp = subtitleFontSizeSp, subtitleBgAlpha = subtitleBgAlpha,
+            subtitleBottomOffsetDp = subtitleBottomOffsetDp, btAvSyncMs = btAvSyncMs, onPushStudioDsp = ::pushStudioDsp,
+            onSelectStreamUri = onSelectStreamUri, onPickSubtitle = onPickSubtitle,
+            onUpdateSubtitleDelayMs = { subtitleDelayMs = it }, onUpdateSubtitleFontSizeSp = { subtitleFontSizeSp = it },
+            onUpdateSubtitleBgAlpha = { subtitleBgAlpha = it }, onUpdateSubtitleBottomOffsetDp = { subtitleBottomOffsetDp = it },
+            onUpdateBtAvSyncMs = { btAvSyncMs = it }, onUpdateSpeed = { speed = it }, onUpdatePanels = { panels = it },
         )
     }
 }

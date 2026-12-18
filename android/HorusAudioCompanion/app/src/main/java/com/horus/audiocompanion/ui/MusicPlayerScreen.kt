@@ -114,11 +114,7 @@ fun PlayerScreen(
     var artworkBitmap by remember(currentTrack?.uriString) { mutableStateOf<ImageBitmap?>(null) }
 
     BackHandler(enabled = expandPlayerCard || showQueuePanel) {
-        if (showQueuePanel) {
-            showQueuePanel = false
-        } else {
-            expandPlayerCard = false
-        }
+        if (showQueuePanel) showQueuePanel = false else expandPlayerCard = false
     }
 
     LaunchedEffect(currentTrack?.uriString) {
@@ -132,9 +128,7 @@ fun PlayerScreen(
         }
     }
 
-    if (showSleepDialog) {
-        SleepTimerDialog(onSelectMinutes = onSetSleepTimerMinutes, onDismiss = { showSleepDialog = false })
-    }
+        if (showSleepDialog) SleepTimerDialog(onSelectMinutes = onSetSleepTimerMinutes, onDismiss = { showSleepDialog = false })
 
     val fastScrollBuckets = remember(libraryState.filteredTracks, libraryState.selectedTab) {
         if (libraryState.selectedTab == MusicLibraryTab.TRACKS && libraryState.filteredTracks.size >= 20) {

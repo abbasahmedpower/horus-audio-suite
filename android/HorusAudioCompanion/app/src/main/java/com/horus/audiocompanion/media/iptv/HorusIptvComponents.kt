@@ -259,3 +259,25 @@ internal fun IptvStreamRowCard(
         }
     }
 }
+
+@Composable
+internal fun IptvProfileSwitcherBar(
+    profiles: List<IptvPlaylistProfileEntity>,
+    activeProfileId: String?,
+    onSelectProfile: (IptvPlaylistProfileEntity) -> Unit,
+) {
+    if (profiles.isEmpty()) return
+    androidx.compose.foundation.lazy.LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
+    ) {
+        items(profiles.size, key = { profiles[it].id }) { idx ->
+            val prof = profiles[idx]
+            FilterChip(
+                selected = prof.id == activeProfileId,
+                onClick = { onSelectProfile(prof) },
+                label = { Text("${prof.displayName} (${prof.channelCount})") },
+            )
+        }
+    }
+}

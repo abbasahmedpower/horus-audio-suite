@@ -257,4 +257,35 @@ internal object IptvNetworkHelper {
         }
         return cats to streams
     }
+
+    suspend fun persistProfileAndChannels(
+        profileStore: IptvProfileStore,
+        id: String,
+        displayName: String,
+        sourceType: IptvProfileSourceType,
+        sourceUriOrUrl: String,
+        credentialRef: String?,
+        channels: List<HorusIptvChannel>,
+        categoryCount: Int,
+    ) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val profile = IptvPlaylistProfileEntity(
+            id = id,
+            displayName = displayName,
+            sourceType = sourceType.name,
+            sourceUriOrUrl = sourceUriOrUrl,
+            credentialRef = credentialRef,
+            importedAtMs = now,
+            lastRefreshedAtMs = now,
+            lastSyncSuccessAtMs = now,
+            channelCount = channels.size,
+            categoryCount = categoryCount,
+            enabled = true,
+            isDefault = true,
+        )
+        profileStore.upsertProfile(profile)
+        profileStore.setDefaultProfile(id)
+        profileStore.replaceProfileChannels(id, channels)
+        HorusIptvRepository.setProfiles(profileStore.getAllProfiles(), id)
+    }
 }
