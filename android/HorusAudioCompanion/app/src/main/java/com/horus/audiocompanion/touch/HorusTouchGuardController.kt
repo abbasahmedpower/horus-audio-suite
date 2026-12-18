@@ -32,6 +32,13 @@ data class TouchGuardCapabilityAssessment(
     val honestNotice: String,
 )
 
+enum class HostPlaybackLifecycle {
+    PLAYING,
+    PAUSED,
+    STOPPED,
+    NO_PLAYER,
+}
+
 data class TouchGuardUiState(
     val guardEnabled: Boolean = false,
     val lockMediaButtons: Boolean = false,
@@ -43,6 +50,8 @@ data class TouchGuardUiState(
     val lastDecision: TouchGuardDecision = TouchGuardDecision.ALLOWED,
     val supportScope: TouchGuardSupportScope = TouchGuardSupportScope.AVRCP_MEDIA_KEYS_ONLY_SAFE_DEFAULT,
     val supportNotice: String = DEFAULT_SAFE_AVRCP_NOTICE,
+    val firmwareTouchLockSupported: Boolean = false,
+    val hostPlaybackLifecycle: HostPlaybackLifecycle = HostPlaybackLifecycle.NO_PLAYER,
 ) {
     companion object {
         const val MIN_DEBOUNCE_MS = 300L
@@ -61,14 +70,23 @@ data class TouchGuardUiState(
  * - Drops rapid repeat/bounce taps occurring within [debounceWindowMs] (300..2000 ms).
  */
 class TouchGuardFilter {
+    private var guardEnabled: Boolean = false
     private var lockMediaButtons: Boolean = false
     private var debounceWindowMs: Long = TouchGuardUiState.DEFAULT_DEBOUNCE_WINDOW_MS
     private var lastAllowedKeyCode: Int = -1
     private var lastAllowedElapsedMs: Long = Long.MIN_VALUE / 4
     private var lastDebouncedKeyCode: Int = -1
     private var lastDebouncedElapsedMs: Long = Long.MIN_VALUE / 4
+    private var hostPlaybackLifecycle: HostPlaybackLifecycle = HostPlaybackLifecycle.NO_PLAYER
+    private var screenOn: Boolean = true
+    private var bluetoothConnected: Boolean = true
 
-    fun configure(lockMediaButtons: Boolean, debounceWindowMs: Long) {
+    fun configure(
+        lockMediaButtons: Boolean,
+        debounceWindowMs: Long,
+        guardEnabled: Boolean = true,
+    ) {
+        this.guardEnabled = guardEnabled
         this.lockMediaButtons = lockMediaButtons
         this.debounceWindowMs = debounceWindowMs.coerceIn(
             TouchGuardUiState.MIN_DEBOUNCE_MS,
@@ -76,10 +94,29 @@ class TouchGuardFilter {
         )
     }
 
+    /**
+     * TouchGuard must remain active regardless of player pause/stop/no-player, screen off/on,
+     * or Bluetooth disconnect/reconnect until explicitly disabled by the user.
+     */
+    fun onHostLifecycleChanged(
+        playbackLifecycle: HostPlaybackLifecycle = this.hostPlaybackLifecycle,
+        screenOn: Boolean = this.screenOn,
+        bluetoothConnected: Boolean = this.bluetoothConnected,
+    ) {
+        this.hostPlaybackLifecycle = playbackLifecycle
+        this.screenOn = screenOn
+        this.bluetoothConnected = bluetoothConnected
+    }
+
+    fun isGuardEffective(): Boolean = guardEnabled || lockMediaButtons
+
     @Synchronized
     fun evaluateKeyEvent(keyCode: Int, action: Int, eventTimeMs: Long): TouchGuardDecision {
         if (!isGuardedMediaKey(keyCode)) {
             return TouchGuardDecision.IGNORED_VOLUME_OR_NON_MEDIA
+        }
+        if (!isGuardEffective()) {
+            return TouchGuardDecision.ALLOWED
         }
         if (lockMediaButtons) {
             return TouchGuardDecision.BLOCKED_LOCKED
@@ -164,6 +201,9 @@ class HorusTouchGuardController(
     private val context: Context,
 ) {
     private val filter = TouchGuardFilter()
+    private val prefs by lazy {
+        context.getSharedPreferences("horus_touch_guard_prefs", Context.MODE_PRIVATE)
+    }
     private val _state = MutableStateFlow(TouchGuardUiState())
     val state: StateFlow<TouchGuardUiState> = _state.asStateFlow()
 
@@ -172,6 +212,50 @@ class HorusTouchGuardController(
     private val allowedCounter = AtomicInteger(0)
 
     private var guardSession: MediaSession? = null
+
+    init {
+        restorePersistedConfig()
+    }
+
+    private fun restorePersistedConfig() {
+        runCatching {
+            val savedEnabled = prefs.getBoolean(KEY_GUARD_ENABLED, false)
+            val savedLock = prefs.getBoolean(KEY_LOCK_MEDIA, false)
+            val savedDebounce = prefs.getLong(KEY_DEBOUNCE_MS, TouchGuardUiState.DEFAULT_DEBOUNCE_WINDOW_MS)
+                .coerceIn(TouchGuardUiState.MIN_DEBOUNCE_MS, TouchGuardUiState.MAX_DEBOUNCE_MS)
+            filter.configure(lockMediaButtons = savedLock, debounceWindowMs = savedDebounce, guardEnabled = savedEnabled)
+            _state.update {
+                it.copy(
+                    guardEnabled = savedEnabled,
+                    lockMediaButtons = savedLock,
+                    debounceWindowMs = savedDebounce,
+                )
+            }
+            if (savedEnabled) reconcilePlatformSession(active = true)
+        }
+    }
+
+    fun reconcileOnServiceLifecycle() {
+        if (_state.value.guardEnabled) {
+            reconcilePlatformSession(active = true)
+        }
+    }
+
+    fun onHostPlaybackLifecycleChanged(lifecycle: HostPlaybackLifecycle) {
+        filter.onHostLifecycleChanged(playbackLifecycle = lifecycle)
+        _state.update { it.copy(hostPlaybackLifecycle = lifecycle) }
+        // Never tear down TouchGuard when player pauses/stops/unbinds.
+        if (_state.value.guardEnabled) {
+            reconcilePlatformSession(active = true)
+        }
+    }
+
+    fun onBluetoothRouteChanged(connected: Boolean) {
+        filter.onHostLifecycleChanged(bluetoothConnected = connected)
+        if (_state.value.guardEnabled) {
+            reconcilePlatformSession(active = true)
+        }
+    }
 
     fun setGuardEnabled(enabled: Boolean) {
         val nextLock = if (enabled) _state.value.lockMediaButtons else false
@@ -197,6 +281,7 @@ class HorusTouchGuardController(
             it.copy(
                 supportScope = assessment.scope,
                 supportNotice = assessment.honestNotice,
+                firmwareTouchLockSupported = assessment.scope == TouchGuardSupportScope.VERIFIED_DEVICE_CAPABILITY_AND_AVRCP,
             )
         }
     }
@@ -220,7 +305,14 @@ class HorusTouchGuardController(
             TouchGuardUiState.MIN_DEBOUNCE_MS,
             TouchGuardUiState.MAX_DEBOUNCE_MS,
         )
-        filter.configure(lockMediaButtons = lockMediaButtons, debounceWindowMs = clampedMs)
+        filter.configure(lockMediaButtons = lockMediaButtons, debounceWindowMs = clampedMs, guardEnabled = guardEnabled)
+        runCatching {
+            prefs.edit()
+                .putBoolean(KEY_GUARD_ENABLED, guardEnabled)
+                .putBoolean(KEY_LOCK_MEDIA, lockMediaButtons)
+                .putLong(KEY_DEBOUNCE_MS, clampedMs)
+                .apply()
+        }
         _state.update {
             it.copy(
                 guardEnabled = guardEnabled,
@@ -283,10 +375,11 @@ class HorusTouchGuardController(
                         }
                     },
                 )
+                // Use STATE_NONE so TouchGuard never creates a fake STATE_PLAYING session that hijacks external players.
                 setPlaybackState(
                     PlaybackState.Builder()
                         .setActions(PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-                        .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
+                        .setState(PlaybackState.STATE_NONE, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 0f)
                         .build(),
                 )
                 isActive = true
@@ -311,5 +404,11 @@ class HorusTouchGuardController(
             guardSession?.release()
         }
         guardSession = null
+    }
+
+    companion object {
+        private const val KEY_GUARD_ENABLED = "guard_enabled"
+        private const val KEY_LOCK_MEDIA = "lock_media_buttons"
+        private const val KEY_DEBOUNCE_MS = "debounce_window_ms"
     }
 }

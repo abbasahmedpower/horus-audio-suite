@@ -265,11 +265,13 @@ class HorusBoosterForegroundService : Service() {
         super.onCreate()
         ensureChannel()
         sessionBrain.ensureReceiversRegistered()
+        touchGuardController.reconcileOnServiceLifecycle()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // WP1.7: Re-verify dynamic receivers and verified Session-0 on every start / START_STICKY OEM restart
         sessionBrain.ensureReceiversRegistered()
+        touchGuardController.reconcileOnServiceLifecycle()
         when (intent?.action) {
             ACTION_STOP_SERVICE -> {
                 activeMicCoordinator.switchToAsync(ActiveMicMode.OFF, "Service stopped")
