@@ -2,6 +2,7 @@ package com.horus.audiocompanion.ui
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -53,6 +55,7 @@ import com.horus.audiocompanion.data.VideoLibraryTab
 import com.horus.audiocompanion.data.VideoPermissionState
 import com.horus.audiocompanion.media.video.MxGestureMath
 import androidx.compose.ui.platform.LocalContext
+import com.horus.audiocompanion.ui.components.MxVideoItemCard
 import com.horus.audiocompanion.ui.components.PartialMediaAccessBanner
 import com.horus.audiocompanion.ui.components.openAppPermissionsSettings
 import com.horus.audiocompanion.viewmodel.LibraryUiState
@@ -72,6 +75,7 @@ fun VideoLibraryScreen(
 ) {
     var selectedVideoFolder by remember { mutableStateOf<String?>(null) }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -310,12 +314,12 @@ fun VideoLibraryScreen(
                         }
                         val folderVideos = foldersMap[activeFolder].orEmpty()
                         items(folderVideos, key = { "vid_${it.id}" }) { vid ->
-                            VideoItemCard(vid = vid, onPlayLocalVideo = onPlayLocalVideo)
+                            MxVideoItemCard(vid = vid, onPlayLocalVideo = onPlayLocalVideo)
                         }
                     }
                 } else {
                     items(filteredVideos, key = { "vid_${it.id}" }) { vid ->
-                        VideoItemCard(vid = vid, onPlayLocalVideo = onPlayLocalVideo)
+                        MxVideoItemCard(vid = vid, onPlayLocalVideo = onPlayLocalVideo)
                     }
                 }
             }
@@ -360,33 +364,18 @@ fun VideoLibraryScreen(
             }
         }
     }
-}
-
-@Composable
-private fun VideoItemCard(
-    vid: LocalVideoItem,
-    onPlayLocalVideo: (Uri) -> Unit,
-) {
-    Card(
-        onClick = { onPlayLocalVideo(Uri.parse(vid.uriString)) },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
+    libraryState.filteredVideos.firstOrNull()?.let { latest ->
+        FloatingActionButton(
+            onClick = { onPlayLocalVideo(Uri.parse(latest.uriString)) },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .align(Alignment.BottomEnd)
+                .padding(16.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(vid.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(
-                    "${vid.folderName} • ${MxGestureMath.formatDurationMs(vid.durationMs)}",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Icon(Icons.Default.PlayArrow, contentDescription = "Play ${vid.title}")
+            Icon(Icons.Default.PlayArrow, contentDescription = latest.title)
         }
+    }
     }
 }
 
