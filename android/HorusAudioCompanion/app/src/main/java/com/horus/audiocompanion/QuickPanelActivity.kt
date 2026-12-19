@@ -199,13 +199,16 @@ class QuickPanelActivity : ComponentActivity() {
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     text = stringResource(R.string.quick_panel_volume_boost),
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -216,6 +219,8 @@ class QuickPanelActivity : ComponentActivity() {
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                     HorusSwitch(
                                         checked = maxBoostState.volumeBoostEnabled,

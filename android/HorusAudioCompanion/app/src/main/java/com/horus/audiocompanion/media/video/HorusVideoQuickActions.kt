@@ -202,18 +202,18 @@ private fun QuickCircleBtn(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(if (active) Color(0xFF38BDF8) else Color(0x88111827)),
+                .background(if (active) DarkColors.Primary else OverlayColors.VideoHudSurface),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) Color(0xFF07111C) else Color.White,
+                tint = if (active) DarkColors.OnPrimary else DarkColors.OnBackground,
                 modifier = Modifier.size(19.dp),
             )
         }
         Text(
             text = label,
-            color = if (active) Color(0xFF7DD3FC) else Color(0xFFE2E8F0),
+            color = if (active) DarkColors.Primary else DarkColors.OnBackground,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
             softWrap = false,
@@ -258,10 +258,10 @@ internal fun HorusSlimSeekBar(
                 )
             },
     ) {
-        Box(modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0x55FFFFFF)))
-        Box(modifier = Modifier.fillMaxWidth(frac).height(4.dp).clip(CircleShape).background(Color(0xFF38BDF8)))
+        Box(modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(DarkColors.OnSurfaceVariant.copy(alpha = 0.4f)))
+        Box(modifier = Modifier.fillMaxWidth(frac).height(4.dp).clip(CircleShape).background(DarkColors.Primary))
         val offsetX = ((trackWidthPx - thumbSizePx) * frac).roundToInt().coerceAtLeast(0)
-        Box(modifier = Modifier.offset { IntOffset(offsetX, 0) }.size(14.dp).clip(CircleShape).background(Color.White))
+        Box(modifier = Modifier.offset { IntOffset(offsetX, 0) }.size(14.dp).clip(CircleShape).background(DarkColors.OnBackground))
     }
 }
 
@@ -284,16 +284,16 @@ internal fun VideoVerticalGestureIndicator(
             Icon(
                 imageVector = if (side == "BRIGHT") Icons.Rounded.BrightnessHigh else Icons.AutoMirrored.Rounded.VolumeUp,
                 contentDescription = side,
-                tint = Color(0xFF7DD3FC),
+                tint = DarkColors.Primary,
                 modifier = Modifier.size(20.dp),
             )
             Box(
                 contentAlignment = Alignment.BottomCenter,
-                modifier = Modifier.width(6.dp).height(110.dp).clip(CircleShape).background(Color(0x44FFFFFF)),
+                modifier = Modifier.width(6.dp).height(110.dp).clip(CircleShape).background(DarkColors.OnSurfaceVariant.copy(alpha = 0.35f)),
             ) {
-                Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(fraction.coerceIn(0f, 1f)).clip(CircleShape).background(Color(0xFF38BDF8)))
+                Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(fraction.coerceIn(0f, 1f)).clip(CircleShape).background(DarkColors.Primary))
             }
-            Text("${(fraction.coerceIn(0f, 1f) * 100).roundToInt()}%", color = Color.White, style = MaterialTheme.typography.labelSmall)
+            Text("${(fraction.coerceIn(0f, 1f) * 100).roundToInt()}%", color = DarkColors.OnBackground, style = MaterialTheme.typography.labelSmall)
         }
     }
 }

@@ -97,17 +97,24 @@ fun FindMyBudsCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.secondary,
             )
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
+                verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
             ) {
-                LocatorMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = locatorState.selectedMode == mode,
-                        onClick = { onSelectMode(mode) },
-                        label = { Text(mode.name.replace('_', ' ')) },
-                        modifier = Modifier.weight(1f),
-                    )
+                LocatorMode.entries.chunked(2).forEach { rowModes ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
+                    ) {
+                        rowModes.forEach { mode ->
+                            FilterChip(
+                                selected = locatorState.selectedMode == mode,
+                                onClick = { onSelectMode(mode) },
+                                label = { Text(mode.name.replace('_', ' '), maxLines = 2, softWrap = true) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
             }
             Row(

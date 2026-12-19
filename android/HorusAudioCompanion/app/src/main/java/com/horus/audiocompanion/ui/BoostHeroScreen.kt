@@ -1,14 +1,21 @@
 package com.horus.audiocompanion.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -18,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +46,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -465,30 +476,32 @@ private fun BoostPrimaryControlCard(
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
             ) {
                 FilterChip(
                     selected = boostState.policyTier == BoostPolicyTier.DEFAULT_SAFE,
                     onClick = { onSelectPolicyTier(BoostPolicyTier.DEFAULT_SAFE) },
-                    label = { Text(stringResource(R.string.boost_tier_standard), style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(R.string.boost_tier_standard), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) },
                 )
                 FilterChip(
                     selected = boostState.policyTier == BoostPolicyTier.EXTENDED,
                     onClick = { onSelectPolicyTier(BoostPolicyTier.EXTENDED) },
-                    label = { Text(stringResource(R.string.boost_tier_pro), style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(R.string.boost_tier_pro), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) },
                 )
                 FilterChip(
                     selected = boostState.policyTier == BoostPolicyTier.LAB,
                     onClick = onRequestExtremeUnlock,
-                    label = { Text(stringResource(R.string.boost_tier_extreme), style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(R.string.boost_tier_extreme), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) },
                 )
             }
 
-            Slider(
+            HorusSlimHorizontalSlider(
                 value = boostState.volumeBoostPercent.toFloat(),
                 onValueChange = { onBoostPercentChange(it.toInt()) },
-                valueRange = 0f..100f,
+                activeColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics { contentDescription = sliderCd },
@@ -602,11 +615,12 @@ private fun BoostSystemVolumeCard(
                     fontWeight = FontWeight.Bold,
                 )
             }
-            Slider(
+            HorusSlimHorizontalSlider(
                 value = boostState.systemSoundPercent.toFloat(),
                 onValueChange = { onSystemVolumePercentChange(it.toInt()) },
-                valueRange = 0f..100f,
                 enabled = !boostState.systemVolumeFixed,
+                activeColor = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.fillMaxWidth(),
             )
             Text(
                 text = if (boostState.systemVolumeFixed) {
@@ -723,4 +737,48 @@ private fun BoostEqAccordion(
             )
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HorusSlimHorizontalSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    activeColor: Color,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Slider(
+        value = value.coerceIn(0f, 100f),
+        onValueChange = onValueChange,
+        valueRange = 0f..100f,
+        enabled = enabled,
+        modifier = modifier,
+        thumb = {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(if (enabled) activeColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)),
+            )
+        },
+        track = { sliderState ->
+            val fraction = ((sliderState.value - 0f) / 100f).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(if (enabled) activeColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)),
+                )
+            }
+        },
+    )
 }

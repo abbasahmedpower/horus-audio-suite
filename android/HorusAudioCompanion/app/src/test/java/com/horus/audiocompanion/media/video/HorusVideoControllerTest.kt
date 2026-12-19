@@ -44,7 +44,8 @@ class HorusVideoControllerTest {
         assertEquals(0L, MxGestureMath.computeSeekPositionMs(10_000L, -500f, 1000f, 120_000L))
         assertEquals(1.0f, MxGestureMath.computeBrightnessNormalized(0.8f, -500f, 1000f), 1e-5f)
         assertEquals(0.05f, MxGestureMath.computeBrightnessNormalized(0.2f, 500f, 1000f), 1e-5f)
-        assertEquals(80, MxGestureMath.computeVolumePercent(50, -300f, 1000f))
+        assertEquals(100, MxGestureMath.computeVolumePercent(50, -300f, 1000f))
+        assertEquals(79, MxGestureMath.computeVolumePercent(50, -100f, 1000f))
         assertEquals(0, MxGestureMath.computeVolumePercent(20, 500f, 1000f))
     }
 
