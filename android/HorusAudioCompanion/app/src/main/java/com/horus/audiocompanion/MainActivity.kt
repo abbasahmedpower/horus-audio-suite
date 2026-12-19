@@ -365,6 +365,17 @@ class MainActivity : ComponentActivity() {
                             selectedVideoUri = streamUri
                         },
                         onAudioSessionBound = dspVm::bindActivePlayerSession,
+                        externalBoostEnabled = quickBoostState.volumeBoostEnabled,
+                        externalBoostDb = quickBoostState.requestedGainDb,
+                        onExternalBoostEnabledChange = { enabled ->
+                            maxBoostVm.setVolumeBoostEnabled(enabled)
+                            setBoosterServiceRunning(enabled)
+                        },
+                        onExternalBoostDbChange = { db ->
+                            val maxDb = quickBoostState.policyTier.maxGainDb.coerceAtLeast(1f)
+                            val pct = ((db / maxDb) * 100f).toInt().coerceIn(0, 100)
+                            maxBoostVm.setVolumeBoostPercent(pct)
+                        },
                         onBack = {
                             playerVm.onVideoPlaybackClosed()
                             showVideoPlayer = false

@@ -39,7 +39,6 @@ import android.view.LayoutInflater
 import android.view.TextureView
 import androidx.media3.common.C
 import com.horus.audiocompanion.R
-import com.horus.audiocompanion.audio.HorusDspMath
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
 import com.horus.audiocompanion.media.iptv.HorusIptvRepository
 import com.horus.audiocompanion.media.iptv.IptvStreamConnectionState
@@ -61,6 +60,10 @@ fun HorusVideoPlayerScreen(
     onBack: () -> Unit,
     onSelectStreamUri: (Uri) -> Unit = {},
     onAudioSessionBound: (Int) -> Unit = {},
+    externalBoostEnabled: Boolean = !horusAudioProcessor.fullDryBypass,
+    externalBoostDb: Float = 0f,
+    onExternalBoostEnabledChange: (Boolean) -> Unit = {},
+    onExternalBoostDbChange: (Float) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -82,7 +85,7 @@ fun HorusVideoPlayerScreen(
     var aspectMode by rememberSaveable { mutableStateOf(VideoAspectMode.FIT) }
     var activeAudioSessionId by remember { mutableIntStateOf(0) }
     var panels by remember { mutableStateOf(VideoOverlayPanelFlags()) }
-    var studioState by remember { mutableStateOf(VideoStudioDspState(dspEnabled = !horusAudioProcessor.fullDryBypass)) }
+    var studioState by remember { mutableStateOf(VideoStudioDspState(dspEnabled = externalBoostEnabled, boostDb = externalBoostDb)) }
     var audioTracks by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var textTracks by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
 
@@ -123,10 +126,9 @@ fun HorusVideoPlayerScreen(
     }
 
     fun pushStudioDsp(next: VideoStudioDspState) {
-        val safeGain = HorusDspMath.clampDigitalGainDb(next.boostDb)
-        val (_, preamp) = HorusDspMath.computeSafePreampDb(next.eqBandsDb, safeGain)
-        studioState = next.copy(boostDb = safeGain, livePreampDb = preamp)
-        horusAudioProcessor.updateDsp(next.eqBandsDb, preamp, safeGain, !next.dspEnabled, !next.dspEnabled, true)
+        studioState = HorusSurfaceRebindPolicy.syncBoostToProcessor(horusAudioProcessor, next, next.dspEnabled, next.boostDb)
+        if (next.dspEnabled != externalBoostEnabled) onExternalBoostEnabledChange(next.dspEnabled)
+        if (kotlin.math.abs(next.boostDb - externalBoostDb) > 0.05f) onExternalBoostDbChange(next.boostDb)
     }
 
     fun applyBrightness(norm: Float) {
@@ -138,6 +140,10 @@ fun HorusVideoPlayerScreen(
     }
 
     val exoPlayer = rememberSwitchableExoPlayer(context, horusAudioProcessor, iptvState.customUserAgent, decoderPref, { playerViewRef }, { textureViewRef }) { pendingSwitchSnapshot = it }
+
+    LaunchedEffect(externalBoostEnabled, externalBoostDb, exoPlayer) {
+        studioState = HorusSurfaceRebindPolicy.syncBoostToProcessor(horusAudioProcessor, studioState, externalBoostEnabled, externalBoostDb)
+    }
 
     DisposableEffect(exoPlayer) {
         var watchdogJob: kotlinx.coroutines.Job = kotlinx.coroutines.Job()
@@ -296,19 +302,15 @@ fun HorusVideoPlayerScreen(
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
-        activeSub?.let { sub ->
-            VideoSubtitleOverlay(sub, subtitleFontSizeSp, subtitleBgAlpha, subtitleBottomOffsetDp, panels.controlsLocked, Modifier.align(Alignment.BottomCenter))
-        }
+        activeSub?.let { VideoSubtitleOverlay(it, subtitleFontSizeSp, subtitleBgAlpha, subtitleBottomOffsetDp, panels.controlsLocked, Modifier.align(Alignment.BottomCenter)) }
         gestureHudText?.let { VideoGestureHud(it, Modifier.align(Alignment.Center)) }
-        errorMsg?.let { err ->
-            VideoErrorBanner(
-                errorMessage = err, showTrySoftwareDecoder = decoderPref != VideoDecoderPreference.SW,
-                onTrySoftwareDecoder = { decoderPref = VideoDecoderPreference.SW; errorMsg = null },
-                onRetry = { videoUri?.let { u -> errorMsg = null; HorusExternalPlayerLauncher.preparePlaybackSafely(exoPlayer, u, positionMs, speed, loopEnabled) { errorMsg = it } } },
-                onOpenExternalPlayer = { videoUri?.let { u -> HorusExternalPlayerLauncher.launchExternalPlayer(context, u).onFailure { errorMsg = it.message } } },
-                onDismiss = { errorMsg = null }, modifier = Modifier.align(Alignment.Center),
-            )
-        }
+        errorMsg?.let { err -> VideoErrorBanner(
+            errorMessage = err, showTrySoftwareDecoder = decoderPref != VideoDecoderPreference.SW,
+            onTrySoftwareDecoder = { decoderPref = VideoDecoderPreference.SW; errorMsg = null },
+            onRetry = { videoUri?.let { u -> errorMsg = null; HorusExternalPlayerLauncher.preparePlaybackSafely(exoPlayer, u, positionMs, speed, loopEnabled) { errorMsg = it } } },
+            onOpenExternalPlayer = { videoUri?.let { u -> HorusExternalPlayerLauncher.launchExternalPlayer(context, u).onFailure { errorMsg = it.message } } },
+            onDismiss = { errorMsg = null }, modifier = Modifier.align(Alignment.Center),
+        ) }
         HorusVideoOverlayDrawersAndDialogs(
             panels = panels, iptvState = iptvState, activeAudioSessionId = activeAudioSessionId, studioState = studioState,
             exoPlayer = exoPlayer, audioTracks = audioTracks, textTracks = textTracks, speed = speed,

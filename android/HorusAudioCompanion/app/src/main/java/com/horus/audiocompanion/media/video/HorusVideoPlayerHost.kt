@@ -66,4 +66,17 @@ internal object HorusSurfaceRebindPolicy {
     ): Boolean = hasVideoTrack && isPlaying && playWhenReady &&
         playbackState == androidx.media3.common.Player.STATE_READY &&
         !hasRenderedFrame && !fallbackAlreadyTried
+
+    fun syncBoostToProcessor(
+        processor: HorusMedia3AudioProcessor,
+        current: VideoStudioDspState,
+        boostEnabled: Boolean,
+        boostDb: Float,
+    ): VideoStudioDspState {
+        val safeGain = com.horus.audiocompanion.audio.HorusDspMath.clampDigitalGainDb(boostDb)
+        val (_, preamp) = com.horus.audiocompanion.audio.HorusDspMath.computeSafePreampDb(current.eqBandsDb, safeGain)
+        val updated = current.copy(dspEnabled = boostEnabled, boostDb = safeGain, livePreampDb = preamp)
+        processor.updateDsp(updated.eqBandsDb, preamp, safeGain, !boostEnabled, !boostEnabled, true)
+        return updated
+    }
 }

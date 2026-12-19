@@ -77,4 +77,22 @@ class HorusDecoderSwitchTest {
             ),
         )
     }
+
+    @Test
+    fun `live boost sync updates HorusMedia3AudioProcessor up to 120 dB without bypass`() {
+        val processor = com.horus.audiocompanion.audio.HorusMedia3AudioProcessor()
+        val initial = VideoStudioDspState(dspEnabled = false, boostDb = 0f)
+        val synced64 = HorusSurfaceRebindPolicy.syncBoostToProcessor(processor, initial, boostEnabled = true, boostDb = 64f)
+        assertTrue(synced64.dspEnabled)
+        assertEquals(64f, synced64.boostDb, 1e-3f)
+        assertFalse(processor.fullDryBypass)
+
+        val synced120 = HorusSurfaceRebindPolicy.syncBoostToProcessor(processor, synced64, boostEnabled = true, boostDb = 120f)
+        assertEquals(120f, synced120.boostDb, 1e-3f)
+        assertFalse(processor.fullDryBypass)
+
+        val disabled = HorusSurfaceRebindPolicy.syncBoostToProcessor(processor, synced120, boostEnabled = false, boostDb = 24f)
+        assertFalse(disabled.dspEnabled)
+        assertTrue(processor.fullDryBypass)
+    }
 }
