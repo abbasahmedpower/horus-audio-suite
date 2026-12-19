@@ -4,10 +4,13 @@ import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.horus.audiocompanion.audio.HorusSessionBrain
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -92,6 +96,8 @@ class QuickPanelActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setTheme(R.style.Theme_Horus_QuickPanel)
         window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.setDimAmount(0.45f)
         maxBoostController.refreshSystemState()
         systemVolumeController.refresh()
         sessionBrain.ensureReceiversRegistered()
@@ -109,42 +115,31 @@ class QuickPanelActivity : ComponentActivity() {
                     sessionSnap.activeStream == HorusAudioStreamType.HORUS_VIDEO ||
                     maxBoostState.dspState == MaxBoostDspState.HORUS_DSP_ACTIVE
 
+                val sessionZeroActive = sessionBrainState.tier3GlobalMixEnabled ||
+                    boostState.globalMixEnabled ||
+                    boostState.activeSessions.isNotEmpty() ||
+                    horusPcmActive
+
                 val displayStatus = HorusBoostStatusMapper.map(
                     boostEnabled = maxBoostState.volumeBoostEnabled,
                     requestedGainDb = maxBoostState.requestedGainDb,
                     horusPcmActive = horusPcmActive,
                     effectStatus = boostState.activeStatus,
                     hasActiveThirdPartySession = boostState.activeSessions.isNotEmpty(),
-                    globalProbeActive = boostState.globalMixEnabled || sessionBrainState.tier3GlobalMixEnabled,
+                    globalProbeActive = sessionZeroActive,
                     probeFailureReason = sessionBrainState.calibrationFailureReason,
                     isCalibrating = sessionBrainState.isCalibrating,
                     measuredGlobalDeltaDb = sessionBrainState.currentRouteProbe?.globalSessionZeroLoudness?.measuredDeltaDb,
                 )
 
-                if (sessionBrainState.calibrationConsentState == "UNSET") {
-                    AlertDialog(
-                        onDismissRequest = { sessionBrain.declineCalibrationConsent() },
-                        title = { Text(stringResource(R.string.calibration_consent_title)) },
-                        text = { Text(stringResource(R.string.calibration_consent_body)) },
-                        confirmButton = {
-                            Button(onClick = { sessionBrain.acceptCalibrationConsent() }) {
-                                Text(stringResource(R.string.calibration_consent_accept))
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { sessionBrain.declineCalibrationConsent() }) {
-                                Text(stringResource(R.string.calibration_consent_decline))
-                            }
-                        },
-                    )
-                }
-
-                val boostBadgeLabel = HorusBoostStatusMapper.formatPrimaryBoostLabel(
-                    boostEnabled = maxBoostState.volumeBoostEnabled,
+                val boostBadgeLabel = QuickPanelStatusFormatter.formatBoostBadge(
+                    percent = maxBoostState.volumeBoostPercent,
                     requestedDb = maxBoostState.requestedGainDb,
-                    effectiveDb = displayStatus.effectiveDb,
-                    measuredDeltaDb = sessionBrainState.currentRouteProbe?.globalSessionZeroLoudness?.measuredDeltaDb,
-                    isRtl = isRtl,
+                )
+                val engineStatusText = QuickPanelStatusFormatter.resolveEngineLine(
+                    boostEnabled = maxBoostState.volumeBoostEnabled,
+                    sessionZeroReady = sessionZeroActive,
+                    fallbackHeadline = displayStatus.headlineFor(isRtl),
                 )
 
                 Box(
@@ -212,12 +207,15 @@ class QuickPanelActivity : ComponentActivity() {
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
+                                ) {
                                     Text(
                                         text = boostBadgeLabel,
                                         style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(end = HorusDesignTokens.SpaceSm),
                                     )
                                     HorusSwitch(
                                         checked = maxBoostState.volumeBoostEnabled,
@@ -249,7 +247,7 @@ class QuickPanelActivity : ComponentActivity() {
                                 }
                             }
 
-                            Slider(
+                            QuickPanelHorizontalSlider(
                                 value = maxBoostState.volumeBoostPercent.coerceIn(0, 100).toFloat(),
                                 onValueChange = { value ->
                                     val pct = value.toInt().coerceIn(0, 100)
@@ -257,11 +255,7 @@ class QuickPanelActivity : ComponentActivity() {
                                     val cur = maxBoostController.state.value
                                     sessionBrain.syncBoostParameters(cur.volumeBoostEnabled, pct, cur.policyTier)
                                 },
-                                valueRange = 0f..100f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = MaterialTheme.colorScheme.primary,
-                                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                                ),
+                                activeColor = MaterialTheme.colorScheme.primary,
                             )
 
                             Spacer(modifier = Modifier.height(HorusDesignTokens.SpaceSm))
@@ -283,20 +277,16 @@ class QuickPanelActivity : ComponentActivity() {
                                 )
                             }
 
-                            Slider(
+                            QuickPanelHorizontalSlider(
                                 value = volState.percent.toFloat(),
                                 onValueChange = { systemVolumeController.setPercent(it.toInt()) },
-                                valueRange = 0f..100f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = MaterialTheme.colorScheme.secondary,
-                                    activeTrackColor = MaterialTheme.colorScheme.secondary,
-                                ),
+                                activeColor = MaterialTheme.colorScheme.secondary,
                             )
 
                             Spacer(modifier = Modifier.height(HorusDesignTokens.SpaceSm))
 
                             Text(
-                                text = displayStatus.headlineFor(isRtl),
+                                text = engineStatusText,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -347,4 +337,63 @@ class QuickPanelActivity : ComponentActivity() {
         const val EXTRA_SKIP_QUICK_BOOST = "horus_skip_quick_boost"
         const val EXTRA_TARGET_TAB = "horus_target_tab"
     }
+}
+
+internal object QuickPanelStatusFormatter {
+    fun formatBoostBadge(percent: Int, requestedDb: Float): String {
+        val pct = percent.coerceIn(0, 1000)
+        val db = requestedDb.coerceAtLeast(0f)
+        return "$pct% (+${"%.1f".format(java.util.Locale.US, db)} dB)"
+    }
+
+    fun resolveEngineLine(
+        boostEnabled: Boolean,
+        sessionZeroReady: Boolean,
+        fallbackHeadline: String,
+    ): String = when {
+        boostEnabled && sessionZeroReady -> "Active · Session-0 Global Mix"
+        sessionZeroReady -> "Ready · Session-0 Global Mix"
+        !boostEnabled -> "Standby"
+        else -> fallbackHeadline
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@androidx.compose.runtime.Composable
+private fun QuickPanelHorizontalSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    activeColor: Color,
+) {
+    Slider(
+        value = value.coerceIn(0f, 100f),
+        onValueChange = onValueChange,
+        valueRange = 0f..100f,
+        thumb = {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(activeColor),
+            )
+        },
+        track = { sliderState ->
+            val fraction = ((sliderState.value - 0f) / 100f).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(activeColor),
+                )
+            }
+        },
+    )
 }
