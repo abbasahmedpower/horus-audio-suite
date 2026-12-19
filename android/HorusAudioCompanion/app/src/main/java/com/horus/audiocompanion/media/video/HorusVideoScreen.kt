@@ -63,6 +63,7 @@ fun HorusVideoPlayerScreen(
     externalBoostDb: Float = 0f,
     onExternalBoostEnabledChange: (Boolean) -> Unit = {},
     onExternalBoostDbChange: (Float) -> Unit = {},
+    videoQueue: List<Uri> = emptyList(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -82,29 +83,22 @@ fun HorusVideoPlayerScreen(
     var subtitleBottomOffsetDp by rememberSaveable { mutableFloatStateOf(44f) }
     var btAvSyncMs by rememberSaveable { mutableLongStateOf(0L) }
     var aspectMode by rememberSaveable { mutableStateOf(VideoAspectMode.FIT) }
-    var activeAudioSessionId by remember { mutableIntStateOf(0) }
-    var panels by remember { mutableStateOf(VideoOverlayPanelFlags()) }
+    var activeAudioSessionId by remember { mutableIntStateOf(0) }; var panels by remember { mutableStateOf(VideoOverlayPanelFlags()) }
     var studioState by remember { mutableStateOf(VideoStudioDspState(dspEnabled = externalBoostEnabled, boostDb = externalBoostDb)) }
-    var audioTracks by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
-    var textTracks by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
+    var audioTracks by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }; var textTracks by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
 
     val initialBrightness = remember(context) { HorusSurfaceRebindPolicy.resolveInitialBrightness(context) }
     var brightness by remember { mutableFloatStateOf(initialBrightness) }
     var verticalGestureSide by remember { mutableStateOf<String?>(null) }; var verticalGestureFraction by remember { mutableFloatStateOf(0.5f) }
     var muted by rememberSaveable { mutableStateOf(false) }; var bgAudioActive by rememberSaveable { mutableStateOf(false) }
     var nightModeActive by rememberSaveable { mutableStateOf(false) }; var sleepMinutes by rememberSaveable { mutableIntStateOf(0) }
-    var isSeekingPreview by remember { mutableStateOf(false) }
-    var seekPreviewMs by remember { mutableLongStateOf(0L) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var gestureHudText by remember { mutableStateOf<String?>(null) }
-    var viewportSize by remember { mutableStateOf(IntSize(1080, 720)) }
-    var isLandscapeLocked by rememberSaveable { mutableStateOf(false) }
+    var isSeekingPreview by remember { mutableStateOf(false) }; var seekPreviewMs by remember { mutableLongStateOf(0L) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }; var gestureHudText by remember { mutableStateOf<String?>(null) }
+    var viewportSize by remember { mutableStateOf(IntSize(1080, 720)) }; var isLandscapeLocked by rememberSaveable { mutableStateOf(false) }
     var showQuickActions by remember { mutableStateOf(false) }
-    var loopEnabled by rememberSaveable { mutableStateOf(false) }
-    var abRepeatStartMs by remember { mutableStateOf<Long?>(null) }
-    var abRepeatEndMs by remember { mutableStateOf<Long?>(null) }
-    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
-    var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
+    var repeatMode by rememberSaveable { mutableStateOf(VideoRepeatMode.OFF) }
+    var abRepeatStartMs by remember { mutableStateOf<Long?>(null) }; var abRepeatEndMs by remember { mutableStateOf<Long?>(null) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }; var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
     var pendingSwitchSnapshot by remember { mutableStateOf<DecoderSwitchSnapshot?>(null) }
     var decoderFallbackTried by remember(videoUri) { mutableStateOf(false) }
 
@@ -122,19 +116,19 @@ fun HorusVideoPlayerScreen(
     }
 
     fun pushStudioDsp(next: VideoStudioDspState) {
-        val effEnabled = next.dspEnabled && outputSettings.hdmiAudioMode != HdmiAudioOutputMode.HDMI_PASSTHROUGH
-        studioState = HorusSurfaceRebindPolicy.syncBoostToProcessor(horusAudioProcessor, next, effEnabled, next.boostDb)
-        if (next.dspEnabled != externalBoostEnabled) onExternalBoostEnabledChange(next.dspEnabled)
+        val passthrough = outputSettings.hdmiAudioMode == HdmiAudioOutputMode.HDMI_PASSTHROUGH
+        studioState = HorusSurfaceRebindPolicy.syncBoostToProcessor(horusAudioProcessor, next, externalBoostEnabled, next.boostDb, passthrough)
+        if (next.dspEnabled != externalBoostEnabled && next.boostDb > 0.05f) onExternalBoostEnabledChange(next.dspEnabled)
         if (kotlin.math.abs(next.boostDb - externalBoostDb) > 0.05f) onExternalBoostDbChange(next.boostDb)
     }
 
     fun applyBrightness(norm: Float) { brightness = norm; HorusSurfaceRebindPolicy.applyWindowBrightness(context, norm) }
 
-    val exoPlayer = rememberSwitchableExoPlayer(context, horusAudioProcessor, iptvState.customUserAgent, decoderPref, { playerViewRef }, { textureViewRef }) { pendingSwitchSnapshot = it }
+    val (exoPlayer, playerGeneration) = rememberSwitchableExoPlayer(context, horusAudioProcessor, iptvState.customUserAgent, decoderPref, { playerViewRef }, { textureViewRef }) { pendingSwitchSnapshot = it }
 
     LaunchedEffect(externalBoostEnabled, externalBoostDb, outputSettings.hdmiAudioMode, exoPlayer) {
-        val effEnabled = externalBoostEnabled && outputSettings.hdmiAudioMode != HdmiAudioOutputMode.HDMI_PASSTHROUGH
-        studioState = HorusSurfaceRebindPolicy.syncBoostToProcessor(horusAudioProcessor, studioState, effEnabled, externalBoostDb)
+        val passthrough = outputSettings.hdmiAudioMode == HdmiAudioOutputMode.HDMI_PASSTHROUGH
+        studioState = HorusSurfaceRebindPolicy.syncBoostToProcessor(horusAudioProcessor, studioState, externalBoostEnabled, externalBoostDb, passthrough)
     }
 
     DisposableEffect(exoPlayer) {
@@ -166,6 +160,7 @@ fun HorusVideoPlayerScreen(
                 }
             },
             onCancelNoFrameWatchdog = { watchdogJob.cancel() },
+            onMediaItemTransition = { nextUri -> if (nextUri != null && nextUri != videoUri) onSelectStreamUri(nextUri) },
         )
         exoPlayer.addListener(listener)
         HorusVideoExoPlayerFactory.setImmersiveFullscreen(context, true)
@@ -187,11 +182,14 @@ fun HorusVideoPlayerScreen(
             val refusal = "Blocked unsafe media URI scheme or restricted path"
             errorMsg = refusal; HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.FAILED, refusal)
         } else {
-            errorMsg = null; HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.CONNECTING, null)
-            val snap = pendingSwitchSnapshot
-            pendingSwitchSnapshot = null
-            val savedPos = snap?.positionMs ?: resumePositions[videoUri.toString()] ?: positionMs.takeIf { it > 1000L } ?: 0L
-            HorusExternalPlayerLauncher.preparePlaybackSafely(exoPlayer, videoUri, savedPos, snap?.speed ?: speed, loopEnabled, snap?.playWhenReady ?: true) { errorMsg = it }
+            val currentPlayerUri = exoPlayer.currentMediaItem?.localConfiguration?.uri
+            if (currentPlayerUri != videoUri || exoPlayer.mediaItemCount == 0 || pendingSwitchSnapshot != null) {
+                errorMsg = null; HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.CONNECTING, null)
+                val snap = pendingSwitchSnapshot; pendingSwitchSnapshot = null
+                val savedPos = snap?.positionMs ?: resumePositions[videoUri.toString()] ?: positionMs.takeIf { it > 1000L } ?: 0L
+                val queue = HorusSurfaceRebindPolicy.resolveVideoQueue(videoUri, videoQueue)
+                HorusExternalPlayerLauncher.preparePlaybackSafely(exoPlayer, videoUri, savedPos, snap?.speed ?: speed, snap?.repeatMode ?: repeatMode.exoRepeatMode, snap?.playWhenReady ?: true, queue) { errorMsg = it }
+            }
         }
     }
 
@@ -227,28 +225,31 @@ fun HorusVideoPlayerScreen(
     Box(modifier = Modifier.fillMaxSize().background(DarkColors.Background).onSizeChanged { viewportSize = it }) {
         if (videoUri != null) {
             val videoModifier = if (aspectMode == VideoAspectMode.RATIO_16_9) Modifier.fillMaxWidth().aspectRatio(16f / 9f).align(Alignment.Center) else Modifier.fillMaxSize()
-            AndroidView(
-                factory = { ctx ->
-                    (LayoutInflater.from(ctx).inflate(R.layout.horus_texture_player_view, null, false) as PlayerView).apply {
-                        player = exoPlayer; useController = false; resizeMode = media3ResizeMode; playerViewRef = this
-                        textureViewRef = videoSurfaceView as? TextureView
-                    }
-                },
-                update = { view ->
-                    playerViewRef = view; if (view.player !== exoPlayer) { view.player = exoPlayer; view.onResume() }
-                    view.resizeMode = media3ResizeMode; textureViewRef = view.videoSurfaceView as? TextureView
-                },
-                modifier = videoModifier.graphicsLayer(scaleX = zoomScale, scaleY = zoomScale).horusVideoGestures(
-                    controlsLocked = panels.controlsLocked, viewportSize = viewportSize, durationMs = durationMs, speed = speed,
-                    systemVolumePercent = systemVolumePercent, brightness = brightness, exoPlayer = exoPlayer, scope = scope,
-                    onZoomDelta = { z -> zoomScale = (zoomScale * z).coerceIn(1.0f, 3.0f) },
-                    onPositionPreview = { pos, active -> isSeekingPreview = active; seekPreviewMs = pos; positionMs = pos },
-                    onCommitSeek = { pos -> exoPlayer.seekTo(pos); positionMs = pos },
-                    onBrightnessChange = ::applyBrightness, onVolumeChange = onSystemVolumeChange,
-                    onHudText = { gestureHudText = it }, onSingleTap = { controlsVisible = VideoHudVisibilityStateMachine.onSingleTap(controlsVisible) },
-                    onVerticalGestureIndicator = { side, frac -> verticalGestureSide = side; if (frac != null) verticalGestureFraction = frac },
-                ),
-            )
+            androidx.compose.runtime.key(playerGeneration) {
+                AndroidView(
+                    factory = { ctx ->
+                        (LayoutInflater.from(ctx).inflate(R.layout.horus_texture_player_view, null, false) as PlayerView).apply {
+                            player = exoPlayer; useController = false; resizeMode = media3ResizeMode; playerViewRef = this
+                            textureViewRef = videoSurfaceView as? TextureView
+                        }
+                    },
+                    update = { view ->
+                        playerViewRef = view; if (view.player !== exoPlayer) { view.player = exoPlayer; view.onResume() }
+                        view.resizeMode = media3ResizeMode; textureViewRef = view.videoSurfaceView as? TextureView
+                    },
+                    onRelease = { view -> view.player = null },
+                    modifier = videoModifier.graphicsLayer(scaleX = zoomScale, scaleY = zoomScale).horusVideoGestures(
+                        controlsLocked = panels.controlsLocked, viewportSize = viewportSize, durationMs = durationMs, speed = speed,
+                        systemVolumePercent = systemVolumePercent, brightness = brightness, exoPlayer = exoPlayer, scope = scope,
+                        onZoomDelta = { z -> zoomScale = (zoomScale * z).coerceIn(1.0f, 3.0f) },
+                        onPositionPreview = { pos, active -> isSeekingPreview = active; seekPreviewMs = pos; positionMs = pos },
+                        onCommitSeek = { pos -> exoPlayer.seekTo(pos); positionMs = pos },
+                        onBrightnessChange = ::applyBrightness, onVolumeChange = onSystemVolumeChange,
+                        onHudText = { gestureHudText = it }, onSingleTap = { controlsVisible = VideoHudVisibilityStateMachine.onSingleTap(controlsVisible) },
+                        onVerticalGestureIndicator = { side, frac -> verticalGestureSide = side; if (frac != null) verticalGestureFraction = frac },
+                    ),
+                )
+            }
         } else { VideoEmptyLaunchView(supportedDecoders, onPickVideo, { panels = panels.copy(showIptvDrawer = true) }, Modifier.align(Alignment.Center)) }
 
         if (panels.controlsLocked) {
@@ -271,7 +272,7 @@ fun HorusVideoPlayerScreen(
                 isLandscapeLocked = isLandscapeLocked,
                 onToggleRotate = { isLandscapeLocked = !isLandscapeLocked; (context as? Activity)?.requestedOrientation = if (isLandscapeLocked) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED },
                 showQuickActions = showQuickActions, onToggleQuickActions = { showQuickActions = !showQuickActions },
-                loopEnabled = loopEnabled, onToggleLoop = { loopEnabled = !loopEnabled; exoPlayer.repeatMode = if (loopEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF },
+                repeatMode = repeatMode, onCycleRepeat = { repeatMode = repeatMode.next(); exoPlayer.repeatMode = repeatMode.exoRepeatMode; gestureHudText = repeatMode.label },
                 abRepeatActive = abRepeatStartMs != null,
                 speed = speed, bgAudioActive = bgAudioActive,
                 onToggleBgAudio = { bgAudioActive = !bgAudioActive; gestureHudText = if (bgAudioActive) "BG Audio ON" else "BG Audio OFF" },
@@ -293,8 +294,8 @@ fun HorusVideoPlayerScreen(
                 onSeekCommit = { positionMs = seekPreviewMs; exoPlayer.seekTo(seekPreviewMs); isSeekingPreview = false },
                 onCycleAspect = { aspectMode = aspectMode.next(); gestureHudText = aspectMode.label; scope.launch { delay(900); gestureHudText = null } },
                 onLockControls = { panels = panels.copy(controlsLocked = true, showAudioDrawer = false, showIptvDrawer = false) },
-                onPrevTrack = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) },
-                onNextTrack = { exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(durationMs.coerceAtLeast(0L))) },
+                onPrevTrack = { HorusSurfaceRebindPolicy.skipPrevious(exoPlayer, repeatMode) },
+                onNextTrack = { HorusSurfaceRebindPolicy.skipNext(exoPlayer, repeatMode, durationMs) },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -306,7 +307,7 @@ fun HorusVideoPlayerScreen(
         errorMsg?.let { err -> VideoErrorBanner(
             errorMessage = err, showTrySoftwareDecoder = decoderPref != VideoDecoderPreference.SW,
             onTrySoftwareDecoder = { decoderPref = VideoDecoderPreference.SW; errorMsg = null },
-            onRetry = { videoUri?.let { u -> errorMsg = null; HorusExternalPlayerLauncher.preparePlaybackSafely(exoPlayer, u, positionMs, speed, loopEnabled) { errorMsg = it } } },
+            onRetry = { videoUri?.let { u -> errorMsg = null; val q = (if (videoQueue.contains(u)) videoQueue else listOf(u) + videoQueue).distinct(); HorusExternalPlayerLauncher.preparePlaybackSafely(exoPlayer, u, positionMs, speed, repeatMode.exoRepeatMode, queueUris = q) { errorMsg = it } } },
             onOpenExternalPlayer = { videoUri?.let { u -> HorusExternalPlayerLauncher.launchExternalPlayer(context, u).onFailure { errorMsg = it.message } } },
             onDismiss = { errorMsg = null }, modifier = Modifier.align(Alignment.Center),
         ) }

@@ -82,17 +82,7 @@ internal object HorusVideoExoPlayerFactory {
             val all = runCatching {
                 MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
             }.getOrDefault(emptyList())
-            // Allow MediaTek decoders (c2.mtk.*, OMX.MTK.*) for HW/HW+ modes
-            val filtered = all.filter { info ->
-                val name = info.name.lowercase()
-                val isMediaTek = name.startsWith("c2.mtk.") || name.startsWith("omx.mtk.")
-                val isSoftware = info.softwareOnly
-                when (decoderPref) {
-                    VideoDecoderPreference.SW -> isSoftware
-                    VideoDecoderPreference.HW, VideoDecoderPreference.HW_PLUS -> !isSoftware || isMediaTek
-                }
-            }
-            HorusDecoderSwitch.orderByPreference(filtered.ifEmpty { all }, decoderPref, mimeType) { it.softwareOnly }
+            HorusDecoderSwitch.orderByPreference(all, decoderPref, mimeType) { it.softwareOnly }
         }
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
@@ -137,8 +127,13 @@ internal object HorusVideoExoPlayerFactory {
         onDecoderFailure: (PlaybackException) -> Boolean = { false },
         onStartNoFrameWatchdog: () -> Unit = {},
         onCancelNoFrameWatchdog: () -> Unit = {},
+        onMediaItemTransition: (Uri?) -> Unit = {},
     ): Player.Listener = object : Player.Listener {
         private var hasRenderedFrame = false
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            onMediaItemTransition(mediaItem?.localConfiguration?.uri)
+        }
 
         override fun onIsPlayingChanged(playing: Boolean) {
             onPlayingChanged(playing)
@@ -165,6 +160,7 @@ internal object HorusVideoExoPlayerFactory {
             if (playbackState == Player.STATE_READY) {
                 onDurationReady(exoPlayer.duration.coerceAtLeast(0L))
                 if (exoPlayer.audioSessionId > 0) onAudioSessionBound(exoPlayer.audioSessionId)
+                if (exoPlayer.isPlaying && !hasRenderedFrame) onStartNoFrameWatchdog()
             }
         }
 

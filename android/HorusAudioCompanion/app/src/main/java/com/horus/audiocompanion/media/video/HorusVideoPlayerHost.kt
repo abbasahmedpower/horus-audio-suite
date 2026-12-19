@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,10 +29,15 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
 
+internal data class SwitchableExoPlayerHandle(
+    val player: ExoPlayer,
+    val generation: Int,
+)
+
 /**
  * Owns the single live [ExoPlayer] and performs ATOMIC decoder-mode switches on the Main thread:
  * capture snapshot -> pause + detach PlayerView -> release old (runCatching) -> build new ->
- * hand the snapshot to [onSwitched] so the screen re-prepares at the same position.
+ * increment surface generation -> hand the snapshot to [onSwitched].
  * Only one player (and one hardware codec / shared audio processor owner) is ever alive.
  */
 @OptIn(UnstableApi::class)
@@ -44,8 +50,9 @@ internal fun rememberSwitchableExoPlayer(
     playerView: () -> PlayerView?,
     textureView: () -> TextureView?,
     onSwitched: (DecoderSwitchSnapshot) -> Unit,
-): ExoPlayer {
+): SwitchableExoPlayerHandle {
     var player by remember { mutableStateOf(HorusVideoExoPlayerFactory.build(context, audioProcessor, userAgent, decoderPref)) }
+    var generation by remember { mutableIntStateOf(0) }
     var active by remember { mutableStateOf(decoderPref) }
     var activeAgent by remember { mutableStateOf(userAgent) }
     LaunchedEffect(decoderPref, userAgent) {
@@ -59,14 +66,17 @@ internal fun rememberSwitchableExoPlayer(
         runCatching { old.stop() }
         runCatching { old.release() }
         player = HorusVideoExoPlayerFactory.build(context, audioProcessor, userAgent, decoderPref)
+        generation = HorusSurfaceRebindPolicy.nextSurfaceGeneration(generation)
         active = decoderPref
         activeAgent = userAgent
         onSwitched(snapshot)
     }
-    return player
+    return SwitchableExoPlayerHandle(player, generation)
 }
 
 internal object HorusSurfaceRebindPolicy {
+    fun nextSurfaceGeneration(current: Int): Int = current + 1
+
     fun shouldRebindPlayer(currentBoundPlayer: Any?, nextPlayer: Any): Boolean =
         currentBoundPlayer !== nextPlayer
 
@@ -86,12 +96,48 @@ internal object HorusSurfaceRebindPolicy {
         current: VideoStudioDspState,
         boostEnabled: Boolean,
         boostDb: Float,
+        hdmiPassthrough: Boolean = false,
+        bassStrength: Int = 0,
     ): VideoStudioDspState {
         val safeGain = com.horus.audiocompanion.audio.HorusDspMath.clampDigitalGainDb(boostDb)
-        val (_, preamp) = com.horus.audiocompanion.audio.HorusDspMath.computeSafePreampDb(current.eqBandsDb, safeGain)
-        val updated = current.copy(dspEnabled = boostEnabled, boostDb = safeGain, livePreampDb = preamp)
-        processor.updateDsp(updated.eqBandsDb, preamp, safeGain, !boostEnabled, !boostEnabled, true)
+        val hasEq = !hdmiPassthrough && (current.dspEnabled || current.eqBandsDb.any { kotlin.math.abs(it) > 0.05f })
+        val hasBoost = !hdmiPassthrough && boostEnabled && safeGain > 0.05f
+        val hasBass = !hdmiPassthrough && bassStrength > 0
+        val digitalGain = if (hasBoost) safeGain else 0.0f
+        val (_, preamp) = com.horus.audiocompanion.audio.HorusDspMath.computeSafePreampDb(current.eqBandsDb, digitalGain)
+        val updated = current.copy(dspEnabled = hasEq || hasBoost, boostDb = safeGain, livePreampDb = preamp)
+        processor.updateDsp(
+            bandsDb = updated.eqBandsDb,
+            preampDb = preamp,
+            digitalGainDb = digitalGain,
+            eqBypass = !hasEq,
+            fullDryBypass = hdmiPassthrough || (!hasEq && !hasBoost && !hasBass),
+            safetyLimiterEnabled = true,
+            bassStrength = if (hdmiPassthrough) 0 else bassStrength,
+        )
         return updated
+    }
+
+    fun resolveVideoQueue(current: android.net.Uri, queue: List<android.net.Uri>): List<android.net.Uri> =
+        (if (queue.contains(current)) queue else listOf(current) + queue).distinct()
+
+    fun skipPrevious(exoPlayer: ExoPlayer, repeatMode: VideoRepeatMode) {
+        if (exoPlayer.mediaItemCount > 1) {
+            if (exoPlayer.hasPreviousMediaItem()) exoPlayer.seekToPreviousMediaItem()
+            else if (repeatMode == VideoRepeatMode.ALL) exoPlayer.seekTo(exoPlayer.mediaItemCount - 1, 0L)
+            else exoPlayer.seekTo(0L)
+        } else {
+            exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+        }
+    }
+
+    fun skipNext(exoPlayer: ExoPlayer, repeatMode: VideoRepeatMode, durationMs: Long) {
+        if (exoPlayer.mediaItemCount > 1) {
+            if (exoPlayer.hasNextMediaItem()) exoPlayer.seekToNextMediaItem()
+            else if (repeatMode == VideoRepeatMode.ALL) exoPlayer.seekTo(0, 0L)
+        } else {
+            exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(durationMs.coerceAtLeast(0L)))
+        }
     }
 
     fun resolveInitialBrightness(context: Context): Float {

@@ -27,6 +27,19 @@ enum class VideoAspectMode(val label: String) {
     }
 }
 
+enum class VideoRepeatMode(val exoRepeatMode: Int, val label: String) {
+    OFF(androidx.media3.common.Player.REPEAT_MODE_OFF, "Loop"),
+    ALL(androidx.media3.common.Player.REPEAT_MODE_ALL, "Loop All"),
+    ONE(androidx.media3.common.Player.REPEAT_MODE_ONE, "Loop 1"),
+    ;
+
+    fun next(): VideoRepeatMode = when (this) {
+        OFF -> ALL
+        ALL -> ONE
+        ONE -> OFF
+    }
+}
+
 data class MediaTrackOption(
     val groupIndex: Int,
     val trackIndex: Int,

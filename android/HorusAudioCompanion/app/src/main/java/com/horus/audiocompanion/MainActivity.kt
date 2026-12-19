@@ -14,6 +14,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -353,6 +354,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (showVideoPlayer) {
+                    val libState by playerVm.libraryState.collectAsStateWithLifecycle()
+                    val videoQueue = remember(libState.videos, libState.filteredVideos, selectedVideoUri) {
+                        val list = libState.filteredVideos.ifEmpty { libState.videos }.map { Uri.parse(it.uriString) }
+                        val sel = selectedVideoUri
+                        when {
+                            sel == null -> list
+                            list.contains(sel) -> list
+                            else -> listOf(sel) + list
+                        }
+                    }
                     HorusVideoPlayerScreen(
                         videoUri = selectedVideoUri,
                         subtitleCues = videoSubtitleCues,
@@ -376,6 +387,7 @@ class MainActivity : ComponentActivity() {
                             val pct = ((db / maxDb) * 100f).toInt().coerceIn(0, 100)
                             maxBoostVm.setVolumeBoostPercent(pct)
                         },
+                        videoQueue = videoQueue,
                         onBack = {
                             playerVm.onVideoPlaybackClosed()
                             showVideoPlayer = false

@@ -74,4 +74,15 @@ class VideoPlayerModeAndHudTest {
         assertEquals(HdmiAudioOutputMode.PROCESSED_PCM, defaults.hdmiAudioMode)
         assertEquals(listOf(HdmiAudioOutputMode.PROCESSED_PCM, HdmiAudioOutputMode.HDMI_PASSTHROUGH), HdmiAudioOutputMode.entries)
     }
+
+    @Test
+    fun `video repeat mode cycles off to all to one and maps to media3 repeat modes`() {
+        assertEquals(androidx.media3.common.Player.REPEAT_MODE_OFF, VideoRepeatMode.OFF.exoRepeatMode)
+        assertEquals(androidx.media3.common.Player.REPEAT_MODE_ALL, VideoRepeatMode.ALL.exoRepeatMode)
+        assertEquals(androidx.media3.common.Player.REPEAT_MODE_ONE, VideoRepeatMode.ONE.exoRepeatMode)
+
+        assertEquals(VideoRepeatMode.ALL, VideoRepeatMode.OFF.next())
+        assertEquals(VideoRepeatMode.ONE, VideoRepeatMode.ALL.next())
+        assertEquals(VideoRepeatMode.OFF, VideoRepeatMode.ONE.next())
+    }
 }

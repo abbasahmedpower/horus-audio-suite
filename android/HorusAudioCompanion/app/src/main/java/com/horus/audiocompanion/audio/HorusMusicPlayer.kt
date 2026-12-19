@@ -36,6 +36,40 @@ enum class RepeatMode {
     REPEAT_ONE,
 }
 
+object HorusQueueNavigator {
+    fun onTrackEnded(
+        currentIndex: Int,
+        playlistSize: Int,
+        repeatMode: RepeatMode,
+        shuffleEnabled: Boolean = false,
+        legacyRepeatEnabled: Boolean = false,
+    ): Int? {
+        if (playlistSize <= 0 || currentIndex !in 0 until playlistSize) return null
+        return when (repeatMode) {
+            RepeatMode.REPEAT_ONE -> currentIndex
+            RepeatMode.REPEAT_ALL -> nextIndex(currentIndex, playlistSize, shuffleEnabled)
+            RepeatMode.OFF -> when {
+                legacyRepeatEnabled -> currentIndex
+                playlistSize > 1 && currentIndex < playlistSize - 1 -> nextIndex(currentIndex, playlistSize, shuffleEnabled)
+                else -> null
+            }
+        }
+    }
+
+    fun nextIndex(currentIndex: Int, playlistSize: Int, shuffleEnabled: Boolean = false): Int? {
+        if (playlistSize <= 0) return null
+        if (shuffleEnabled && playlistSize > 1) {
+            return (currentIndex + 1 + (System.nanoTime() % (playlistSize - 1)).toInt()) % playlistSize
+        }
+        return (currentIndex + 1) % playlistSize
+    }
+
+    fun previousIndex(currentIndex: Int, playlistSize: Int): Int? {
+        if (playlistSize <= 0) return null
+        return if (currentIndex - 1 < 0) playlistSize - 1 else currentIndex - 1
+    }
+}
+
 enum class SoundProfile(
     val displayName: String,
     val preset: HorusDspPreset?,
@@ -465,29 +499,25 @@ class HorusMusicPlayer(
                     else -> (s.activeProfile.preset?.bandsDb ?: HorusDspPreset.OPEN_FIT_BALANCED.bandsDb).copyOf()
                 }
             }
-            if (s.bassStrength > 0) {
-                val bassFrac = (s.bassStrength / 1000.0f).coerceIn(0.0f, 1.0f)
-                bands[0] = (bands[0] + 6.0f * bassFrac).coerceIn(-12.0f, 12.0f)
-                bands[1] = (bands[1] + 4.5f * bassFrac).coerceIn(-12.0f, 12.0f)
-                bands[2] = (bands[2] + 2.0f * bassFrac).coerceIn(-12.0f, 12.0f)
-            }
             if (s.nightModeEnabled) {
                 bands[4] = (bands[4] + 2.5f).coerceIn(-12.0f, 12.0f)
                 bands[5] = (bands[5] + 3.0f).coerceIn(-12.0f, 12.0f)
                 bands[8] = (bands[8] - 2.5f).coerceIn(-12.0f, 12.0f)
                 bands[9] = (bands[9] - 5.0f).coerceIn(-12.0f, 12.0f)
             }
-            val (_, safePreamp) = HorusDspMath.computeEqSafePreampDb(bands, headroomDb = 1.0f)
+            val maxPos = bands.maxOrNull()?.coerceAtLeast(0f) ?: 0f
+            val safePreamp = (-maxPos * 0.25f).coerceAtLeast(-3.0f)
             val nightMakeupDb = if (s.nightModeEnabled) 3.0f else 0.0f
             val totalPreamp = safePreamp + s.preampDb
-            processor.updateFilters(bands, preampDb = totalPreamp, digitalGainDb = boostDb + nightMakeupDb)
+            processor.updateFilters(bands, preampDb = totalPreamp, digitalGainDb = boostDb + nightMakeupDb, bassStrength = s.bassStrength)
             sharedMedia3Processor?.updateDsp(
                 bands,
                 totalPreamp,
                 boostDb + nightMakeupDb,
-                eqBypass = false,
+                eqBypass = baseEqOff,
                 fullDryBypass = s.fullChainDryBypass,
                 outputTrim = trim,
+                bassStrength = s.bassStrength,
             )
         }
     }
@@ -540,19 +570,13 @@ class HorusMusicPlayer(
 
     fun nextTrack() {
         val s = _state.value
-        if (s.playlist.isEmpty()) return
-        val next = if (s.shuffleEnabled && s.playlist.size > 1) {
-            ((s.currentIndex + 1 + (System.nanoTime() % (s.playlist.size - 1)).toInt()) % s.playlist.size)
-        } else {
-            (s.currentIndex + 1) % s.playlist.size
-        }
+        val next = HorusQueueNavigator.nextIndex(s.currentIndex, s.playlist.size, s.shuffleEnabled) ?: return
         playIndex(next)
     }
 
     fun previousTrack() {
         val s = _state.value
-        if (s.playlist.isEmpty()) return
-        val prev = if (s.currentIndex - 1 < 0) s.playlist.lastIndex else s.currentIndex - 1
+        val prev = HorusQueueNavigator.previousIndex(s.currentIndex, s.playlist.size) ?: return
         playIndex(prev)
     }
 
@@ -926,17 +950,14 @@ class HorusMusicPlayer(
                     publishMediaSessionState(PlaybackState.STATE_STOPPED)
                     if (completedNaturally && !cancelFlag.get()) {
                         val cur = _state.value
-                        when (cur.repeatMode) {
-                            RepeatMode.REPEAT_ONE -> playIndex(cur.currentIndex)
-                            RepeatMode.REPEAT_ALL -> nextTrack()
-                            RepeatMode.OFF -> {
-                                if (cur.repeatEnabled) {
-                                    playIndex(cur.currentIndex)
-                                } else if (cur.playlist.size > 1 && cur.currentIndex < cur.playlist.lastIndex) {
-                                    nextTrack()
-                                }
-                            }
-                        }
+                        val nextIdx = HorusQueueNavigator.onTrackEnded(
+                            currentIndex = cur.currentIndex,
+                            playlistSize = cur.playlist.size,
+                            repeatMode = cur.repeatMode,
+                            shuffleEnabled = cur.shuffleEnabled,
+                            legacyRepeatEnabled = cur.repeatEnabled,
+                        )
+                        if (nextIdx != null) playIndex(nextIdx)
                     }
                 }
             }

@@ -127,7 +127,7 @@ internal fun HorusCollapsibleQuickActionsRow(
     expanded: Boolean,
     boostActive: Boolean,
     eqActive: Boolean,
-    loopEnabled: Boolean,
+    repeatMode: VideoRepeatMode,
     isLandscapeLocked: Boolean,
     bgAudioActive: Boolean,
     nightModeActive: Boolean,
@@ -138,7 +138,7 @@ internal fun HorusCollapsibleQuickActionsRow(
     onToggleExpanded: () -> Unit,
     onOpenBoost: () -> Unit,
     onOpenEq: () -> Unit,
-    onToggleLoop: () -> Unit,
+    onCycleRepeat: () -> Unit,
     onToggleRotate: () -> Unit,
     onToggleBgAudio: () -> Unit,
     onToggleNight: () -> Unit,
@@ -157,10 +157,12 @@ internal fun HorusCollapsibleQuickActionsRow(
         horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val loopIcon = if (repeatMode == VideoRepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Loop
+        val loopActive = repeatMode != VideoRepeatMode.OFF
         if (!expanded) {
             QuickCircleBtn(Icons.Rounded.GraphicEq, "Boost", boostActive, onOpenBoost)
             QuickCircleBtn(Icons.Rounded.Equalizer, "EQ", eqActive, onOpenEq)
-            QuickCircleBtn(Icons.Rounded.Loop, "Loop", loopEnabled, onToggleLoop)
+            QuickCircleBtn(loopIcon, repeatMode.label, loopActive, onCycleRepeat)
             QuickCircleBtn(Icons.Rounded.ScreenRotation, "Rotate", isLandscapeLocked, onToggleRotate)
             QuickCircleBtn(Icons.Rounded.Headphones, "Audio", bgAudioActive, onToggleBgAudio)
             QuickCircleBtn(Icons.Rounded.ChevronRight, "More", false, onToggleExpanded)
@@ -174,7 +176,7 @@ internal fun HorusCollapsibleQuickActionsRow(
             QuickCircleBtn(Icons.Rounded.CameraAlt, "Snap", false, onSnap)
             QuickCircleBtn(Icons.Rounded.Headphones, "Audio", bgAudioActive, onToggleBgAudio)
             QuickCircleBtn(Icons.Rounded.ScreenRotation, "Rotate", isLandscapeLocked, onToggleRotate)
-            QuickCircleBtn(Icons.Rounded.Loop, "Loop", loopEnabled, onToggleLoop)
+            QuickCircleBtn(loopIcon, repeatMode.label, loopActive, onCycleRepeat)
             QuickCircleBtn(Icons.Rounded.Equalizer, "EQ", eqActive, onOpenEq)
             QuickCircleBtn(Icons.AutoMirrored.Rounded.OpenInNew, "External", false, onOpenExternal)
             QuickCircleBtn(Icons.Rounded.ChevronLeft, "Less", true, onToggleExpanded)

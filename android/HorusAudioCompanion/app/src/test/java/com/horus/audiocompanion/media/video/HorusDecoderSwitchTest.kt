@@ -54,6 +54,8 @@ class HorusDecoderSwitchTest {
     fun `surface rebind and no-frame watchdog policy behave safely`() {
         val p1 = Any()
         val p2 = Any()
+        assertEquals(1, HorusSurfaceRebindPolicy.nextSurfaceGeneration(0))
+        assertEquals(2, HorusSurfaceRebindPolicy.nextSurfaceGeneration(1))
         assertFalse(HorusSurfaceRebindPolicy.shouldRebindPlayer(p1, p1))
         assertTrue(HorusSurfaceRebindPolicy.shouldRebindPlayer(p1, p2))
         assertTrue(HorusSurfaceRebindPolicy.shouldRebindPlayer(null, p2))
@@ -91,8 +93,29 @@ class HorusDecoderSwitchTest {
         assertEquals(120f, synced120.boostDb, 1e-3f)
         assertFalse(processor.fullDryBypass)
 
-        val disabled = HorusSurfaceRebindPolicy.syncBoostToProcessor(processor, synced120, boostEnabled = false, boostDb = 24f)
+        val disabled = HorusSurfaceRebindPolicy.syncBoostToProcessor(processor, synced120.copy(dspEnabled = false), boostEnabled = false, boostDb = 24f)
         assertFalse(disabled.dspEnabled)
         assertTrue(processor.fullDryBypass)
+
+        val eqOnly = HorusSurfaceRebindPolicy.syncBoostToProcessor(
+            processor,
+            VideoStudioDspState(dspEnabled = true, boostDb = 0f, eqBandsDb = floatArrayOf(6f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)),
+            boostEnabled = false,
+            boostDb = 0f,
+        )
+        assertTrue(eqOnly.dspEnabled)
+        assertFalse(processor.eqBypass)
+        assertFalse(processor.fullDryBypass)
+    }
+
+    @Test
+    fun `decoder switch snapshot preserves repeat mode and queue navigator handles all loop modes`() {
+        val snap = DecoderSwitchSnapshot(mediaItemIndex = 2, positionMs = 45_000L, playWhenReady = true, speed = 1.25f, repeatMode = Player.REPEAT_MODE_ALL)
+        assertEquals(Player.REPEAT_MODE_ALL, snap.repeatMode)
+
+        assertEquals(1, com.horus.audiocompanion.audio.HorusQueueNavigator.onTrackEnded(0, 3, com.horus.audiocompanion.audio.RepeatMode.OFF))
+        assertEquals(null, com.horus.audiocompanion.audio.HorusQueueNavigator.onTrackEnded(2, 3, com.horus.audiocompanion.audio.RepeatMode.OFF))
+        assertEquals(0, com.horus.audiocompanion.audio.HorusQueueNavigator.onTrackEnded(2, 3, com.horus.audiocompanion.audio.RepeatMode.REPEAT_ALL))
+        assertEquals(1, com.horus.audiocompanion.audio.HorusQueueNavigator.onTrackEnded(1, 3, com.horus.audiocompanion.audio.RepeatMode.REPEAT_ONE))
     }
 }
