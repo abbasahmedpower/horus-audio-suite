@@ -35,6 +35,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import android.view.LayoutInflater
+import android.view.TextureView
+import androidx.media3.common.C
+import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.HorusDspMath
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
 import com.horus.audiocompanion.media.iptv.HorusIptvRepository
@@ -95,6 +99,7 @@ fun HorusVideoPlayerScreen(
     var abRepeatStartMs by remember { mutableStateOf<Long?>(null) }
     var abRepeatEndMs by remember { mutableStateOf<Long?>(null) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
     var pendingSwitchSnapshot by remember { mutableStateOf<DecoderSwitchSnapshot?>(null) }
     var decoderFallbackTried by remember(videoUri) { mutableStateOf(false) }
 
@@ -132,9 +137,10 @@ fun HorusVideoPlayerScreen(
         act.window.attributes = lp
     }
 
-    val exoPlayer = rememberSwitchableExoPlayer(context, horusAudioProcessor, iptvState.customUserAgent, decoderPref, { playerViewRef }) { pendingSwitchSnapshot = it }
+    val exoPlayer = rememberSwitchableExoPlayer(context, horusAudioProcessor, iptvState.customUserAgent, decoderPref, { playerViewRef }, { textureViewRef }) { pendingSwitchSnapshot = it }
 
     DisposableEffect(exoPlayer) {
+        var watchdogJob: kotlinx.coroutines.Job = kotlinx.coroutines.Job()
         val listener = HorusVideoExoPlayerFactory.createListener(
             exoPlayer = exoPlayer, videoUri = { videoUri }, isIptvActive = { iptvState.activeChannel != null },
             failoverCoordinator = failoverCoordinator, scope = scope, onPlayingChanged = { isPlaying = it },
@@ -148,14 +154,29 @@ fun HorusVideoPlayerScreen(
                     decoderPref = nextPref; gestureHudText = HorusDecoderSwitch.fallbackNotice(failed, nextPref); true
                 } else false
             },
+            onStartNoFrameWatchdog = {
+                watchdogJob.cancel()
+                watchdogJob = scope.launch {
+                    delay(2500)
+                    val hasVideo = exoPlayer.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+                    if (hasVideo && isPlaying && exoPlayer.playWhenReady && exoPlayer.playbackState == Player.STATE_READY && !decoderFallbackTried) {
+                        decoderFallbackTried = true
+                        val failed = decoderPref; val nextPref = HorusDecoderSwitch.fallbackFor(failed)
+                        decoderPref = nextPref
+                        gestureHudText = "No video frame — ${HorusDecoderSwitch.fallbackNotice(failed, nextPref)}"
+                    }
+                }
+            },
+            onCancelNoFrameWatchdog = { watchdogJob.cancel() },
         )
         exoPlayer.addListener(listener)
         HorusVideoExoPlayerFactory.setImmersiveFullscreen(context, true)
         if (exoPlayer.audioSessionId > 0) { activeAudioSessionId = exoPlayer.audioSessionId; onAudioSessionBound(exoPlayer.audioSessionId) }
         onDispose {
+            watchdogJob.cancel()
             HorusVideoExoPlayerFactory.setImmersiveFullscreen(context, false)
             runCatching { videoUri?.toString()?.let { resumePositions[it] = exoPlayer.currentPosition.coerceAtLeast(0L) } }
-            runCatching { exoPlayer.removeListener(listener) }; runCatching { playerViewRef?.player = null }; runCatching { exoPlayer.release() }
+            runCatching { exoPlayer.removeListener(listener) }; runCatching { playerViewRef?.player = null }; runCatching { exoPlayer.clearVideoSurface() }; runCatching { textureViewRef?.let { exoPlayer.clearVideoTextureView(it) } }; runCatching { exoPlayer.stop() }; runCatching { exoPlayer.release() }
             (context as? Activity)?.takeIf { !it.isDestroyed && !it.isFinishing }?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = initialBrightness } }
         }
     }
@@ -215,40 +236,29 @@ fun HorusVideoPlayerScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(DarkColors.Background).onSizeChanged { viewportSize = it }) {
         if (videoUri != null) {
-            val videoModifier = if (aspectMode == VideoAspectMode.RATIO_16_9) {
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f).align(Alignment.Center)
-            } else {
-                Modifier.fillMaxSize()
-            }
+            val videoModifier = if (aspectMode == VideoAspectMode.RATIO_16_9) Modifier.fillMaxWidth().aspectRatio(16f / 9f).align(Alignment.Center) else Modifier.fillMaxSize()
             AndroidView(
-                factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer; useController = false; resizeMode = media3ResizeMode; playerViewRef = this } },
-                update = { view ->
-                    playerViewRef = view
-                    if (view.player !== exoPlayer) view.player = exoPlayer
-                    view.resizeMode = media3ResizeMode
+                factory = { ctx ->
+                    (LayoutInflater.from(ctx).inflate(R.layout.horus_texture_player_view, null, false) as PlayerView).apply {
+                        player = exoPlayer; useController = false; resizeMode = media3ResizeMode; playerViewRef = this
+                        textureViewRef = videoSurfaceView as? TextureView
+                    }
                 },
-                modifier = videoModifier
-                    .graphicsLayer(scaleX = zoomScale, scaleY = zoomScale)
-                    .horusVideoGestures(
-                        controlsLocked = panels.controlsLocked,
-                        viewportSize = viewportSize,
-                        durationMs = durationMs,
-                        speed = speed,
-                        systemVolumePercent = systemVolumePercent,
-                        brightness = brightness,
-                        exoPlayer = exoPlayer,
-                        scope = scope,
-                        onZoomDelta = { z -> zoomScale = (zoomScale * z).coerceIn(1.0f, 3.0f) },
-                        onPositionPreview = { pos, active -> isSeekingPreview = active; seekPreviewMs = pos; positionMs = pos },
-                        onCommitSeek = { pos -> exoPlayer.seekTo(pos); positionMs = pos },
-                        onBrightnessChange = ::applyBrightness, onVolumeChange = onSystemVolumeChange,
-                        onHudText = { gestureHudText = it },
-                        onSingleTap = { controlsVisible = VideoHudVisibilityStateMachine.onSingleTap(controlsVisible) },
-                    ),
+                update = { view ->
+                    playerViewRef = view; if (view.player !== exoPlayer) { view.player = exoPlayer; view.onResume() }
+                    view.resizeMode = media3ResizeMode; textureViewRef = view.videoSurfaceView as? TextureView
+                },
+                modifier = videoModifier.graphicsLayer(scaleX = zoomScale, scaleY = zoomScale).horusVideoGestures(
+                    controlsLocked = panels.controlsLocked, viewportSize = viewportSize, durationMs = durationMs, speed = speed,
+                    systemVolumePercent = systemVolumePercent, brightness = brightness, exoPlayer = exoPlayer, scope = scope,
+                    onZoomDelta = { z -> zoomScale = (zoomScale * z).coerceIn(1.0f, 3.0f) },
+                    onPositionPreview = { pos, active -> isSeekingPreview = active; seekPreviewMs = pos; positionMs = pos },
+                    onCommitSeek = { pos -> exoPlayer.seekTo(pos); positionMs = pos },
+                    onBrightnessChange = ::applyBrightness, onVolumeChange = onSystemVolumeChange,
+                    onHudText = { gestureHudText = it }, onSingleTap = { controlsVisible = VideoHudVisibilityStateMachine.onSingleTap(controlsVisible) },
+                ),
             )
-        } else {
-            VideoEmptyLaunchView(supportedDecoders, onPickVideo, { panels = panels.copy(showIptvDrawer = true) }, Modifier.align(Alignment.Center))
-        }
+        } else { VideoEmptyLaunchView(supportedDecoders, onPickVideo, { panels = panels.copy(showIptvDrawer = true) }, Modifier.align(Alignment.Center)) }
 
         if (panels.controlsLocked) {
             VideoUnlockPill({ panels = panels.copy(controlsLocked = false) }, Modifier.align(Alignment.TopStart))

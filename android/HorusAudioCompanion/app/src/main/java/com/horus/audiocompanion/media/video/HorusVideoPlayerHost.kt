@@ -1,6 +1,7 @@
 package com.horus.audiocompanion.media.video
 
 import android.content.Context
+import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +28,7 @@ internal fun rememberSwitchableExoPlayer(
     userAgent: String,
     decoderPref: VideoDecoderPreference,
     playerView: () -> PlayerView?,
+    textureView: () -> TextureView?,
     onSwitched: (DecoderSwitchSnapshot) -> Unit,
 ): ExoPlayer {
     var player by remember { mutableStateOf(HorusVideoExoPlayerFactory.build(context, audioProcessor, userAgent, decoderPref)) }
@@ -37,7 +39,10 @@ internal fun rememberSwitchableExoPlayer(
         val old = player
         val snapshot = HorusDecoderSwitch.capture(old)
         runCatching { old.pause() }
+        runCatching { old.clearVideoSurface() }
+        runCatching { textureView()?.let { old.clearVideoTextureView(it) } }
         runCatching { playerView()?.player = null }
+        runCatching { old.stop() }
         runCatching { old.release() }
         player = HorusVideoExoPlayerFactory.build(context, audioProcessor, userAgent, decoderPref)
         active = decoderPref
@@ -45,4 +50,20 @@ internal fun rememberSwitchableExoPlayer(
         onSwitched(snapshot)
     }
     return player
+}
+
+internal object HorusSurfaceRebindPolicy {
+    fun shouldRebindPlayer(currentBoundPlayer: Any?, nextPlayer: Any): Boolean =
+        currentBoundPlayer !== nextPlayer
+
+    fun shouldTriggerNoFrameFallback(
+        hasVideoTrack: Boolean,
+        isPlaying: Boolean,
+        playWhenReady: Boolean,
+        playbackState: Int,
+        hasRenderedFrame: Boolean,
+        fallbackAlreadyTried: Boolean,
+    ): Boolean = hasVideoTrack && isPlaying && playWhenReady &&
+        playbackState == androidx.media3.common.Player.STATE_READY &&
+        !hasRenderedFrame && !fallbackAlreadyTried
 }

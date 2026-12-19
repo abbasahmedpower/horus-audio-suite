@@ -1,6 +1,7 @@
 package com.horus.audiocompanion.media.video
 
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -47,5 +48,33 @@ class HorusDecoderSwitchTest {
 
         val hwPlusAudio = HorusDecoderSwitch.orderByPreference(codecs, VideoDecoderPreference.HW_PLUS, "audio/mp4a-latm") { it.isSoftware }
         assertEquals(codecs, hwPlusAudio)
+    }
+
+    @Test
+    fun `surface rebind and no-frame watchdog policy behave safely`() {
+        val p1 = Any()
+        val p2 = Any()
+        assertFalse(HorusSurfaceRebindPolicy.shouldRebindPlayer(p1, p1))
+        assertTrue(HorusSurfaceRebindPolicy.shouldRebindPlayer(p1, p2))
+        assertTrue(HorusSurfaceRebindPolicy.shouldRebindPlayer(null, p2))
+
+        assertTrue(
+            HorusSurfaceRebindPolicy.shouldTriggerNoFrameFallback(
+                hasVideoTrack = true, isPlaying = true, playWhenReady = true,
+                playbackState = Player.STATE_READY, hasRenderedFrame = false, fallbackAlreadyTried = false,
+            ),
+        )
+        assertFalse(
+            HorusSurfaceRebindPolicy.shouldTriggerNoFrameFallback(
+                hasVideoTrack = false, isPlaying = true, playWhenReady = true,
+                playbackState = Player.STATE_READY, hasRenderedFrame = false, fallbackAlreadyTried = false,
+            ),
+        )
+        assertFalse(
+            HorusSurfaceRebindPolicy.shouldTriggerNoFrameFallback(
+                hasVideoTrack = true, isPlaying = true, playWhenReady = true,
+                playbackState = Player.STATE_READY, hasRenderedFrame = true, fallbackAlreadyTried = false,
+            ),
+        )
     }
 }

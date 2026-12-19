@@ -25,6 +25,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -88,7 +89,17 @@ internal object HorusVideoExoPlayerFactory {
             val all = runCatching {
                 MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
             }.getOrDefault(emptyList())
-            HorusDecoderSwitch.orderByPreference(all, decoderPref, mimeType) { it.softwareOnly }
+            // Allow MediaTek decoders (c2.mtk.*, OMX.MTK.*) for HW/HW+ modes
+            val filtered = all.filter { info ->
+                val name = info.name.lowercase()
+                val isMediaTek = name.startsWith("c2.mtk.") || name.startsWith("omx.mtk.")
+                val isSoftware = info.softwareOnly
+                when (decoderPref) {
+                    VideoDecoderPreference.SW -> isSoftware
+                    VideoDecoderPreference.HW, VideoDecoderPreference.HW_PLUS -> !isSoftware || isMediaTek
+                }
+            }
+            HorusDecoderSwitch.orderByPreference(filtered.ifEmpty { all }, decoderPref, mimeType) { it.softwareOnly }
         }
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
@@ -131,12 +142,19 @@ internal object HorusVideoExoPlayerFactory {
         onErrorNotice: (String?) -> Unit,
         onBufferingChanged: (Boolean) -> Unit = {},
         onDecoderFailure: (PlaybackException) -> Boolean = { false },
+        onStartNoFrameWatchdog: () -> Unit = {},
+        onCancelNoFrameWatchdog: () -> Unit = {},
     ): Player.Listener = object : Player.Listener {
+        private var hasRenderedFrame = false
+
         override fun onIsPlayingChanged(playing: Boolean) {
             onPlayingChanged(playing)
             if (playing) {
                 failoverCoordinator.onConnected()
                 HorusIptvRepository.updateConnectionStatus(IptvStreamConnectionState.PLAYING, null)
+                if (!hasRenderedFrame) onStartNoFrameWatchdog()
+            } else {
+                onCancelNoFrameWatchdog()
             }
         }
 
@@ -155,6 +173,11 @@ internal object HorusVideoExoPlayerFactory {
                 onDurationReady(exoPlayer.duration.coerceAtLeast(0L))
                 if (exoPlayer.audioSessionId > 0) onAudioSessionBound(exoPlayer.audioSessionId)
             }
+        }
+
+        override fun onRenderedFirstFrame() {
+            hasRenderedFrame = true
+            onCancelNoFrameWatchdog()
         }
 
         override fun onPlayerError(error: PlaybackException) {
