@@ -90,12 +90,9 @@ fun HorusVideoPlayerScreen(
 
     val initialBrightness = remember(context) { HorusSurfaceRebindPolicy.resolveInitialBrightness(context) }
     var brightness by remember { mutableFloatStateOf(initialBrightness) }
-    var verticalGestureSide by remember { mutableStateOf<String?>(null) }
-    var verticalGestureFraction by remember { mutableFloatStateOf(0.5f) }
-    var muted by rememberSaveable { mutableStateOf(false) }
-    var bgAudioActive by rememberSaveable { mutableStateOf(false) }
-    var nightModeActive by rememberSaveable { mutableStateOf(false) }
-    var sleepMinutes by rememberSaveable { mutableIntStateOf(0) }
+    var verticalGestureSide by remember { mutableStateOf<String?>(null) }; var verticalGestureFraction by remember { mutableFloatStateOf(0.5f) }
+    var muted by rememberSaveable { mutableStateOf(false) }; var bgAudioActive by rememberSaveable { mutableStateOf(false) }
+    var nightModeActive by rememberSaveable { mutableStateOf(false) }; var sleepMinutes by rememberSaveable { mutableIntStateOf(0) }
     var isSeekingPreview by remember { mutableStateOf(false) }
     var seekPreviewMs by remember { mutableLongStateOf(0L) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -116,25 +113,28 @@ fun HorusVideoPlayerScreen(
     }
 
     val supportedDecoders = remember { DeviceCodecInspector.listSupportedVideoDecoders() }
+    val outputSettings by remember(context) { com.horus.audiocompanion.data.HorusPreferencesRepository(context).videoOutputSettings }.collectAsState(initial = VideoOutputSettings())
+    var decoderPrefManuallyChanged by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(outputSettings.defaultDecoderMode) { if (!decoderPrefManuallyChanged) decoderPref = outputSettings.defaultDecoderMode }
     val resumePositions = remember { mutableMapOf<String, Long>() }
     val failoverCoordinator = remember(videoUri, iptvState.backupStreamUrl) {
         StreamFailoverCoordinator(videoUri?.toString().orEmpty(), listOfNotNull(iptvState.backupStreamUrl))
     }
 
     fun pushStudioDsp(next: VideoStudioDspState) {
-        studioState = HorusSurfaceRebindPolicy.syncBoostToProcessor(horusAudioProcessor, next, next.dspEnabled, next.boostDb)
+        val effEnabled = next.dspEnabled && outputSettings.hdmiAudioMode != HdmiAudioOutputMode.HDMI_PASSTHROUGH
+        studioState = HorusSurfaceRebindPolicy.syncBoostToProcessor(horusAudioProcessor, next, effEnabled, next.boostDb)
         if (next.dspEnabled != externalBoostEnabled) onExternalBoostEnabledChange(next.dspEnabled)
         if (kotlin.math.abs(next.boostDb - externalBoostDb) > 0.05f) onExternalBoostDbChange(next.boostDb)
     }
 
-    fun applyBrightness(norm: Float) {
-        brightness = norm; HorusSurfaceRebindPolicy.applyWindowBrightness(context, norm)
-    }
+    fun applyBrightness(norm: Float) { brightness = norm; HorusSurfaceRebindPolicy.applyWindowBrightness(context, norm) }
 
     val exoPlayer = rememberSwitchableExoPlayer(context, horusAudioProcessor, iptvState.customUserAgent, decoderPref, { playerViewRef }, { textureViewRef }) { pendingSwitchSnapshot = it }
 
-    LaunchedEffect(externalBoostEnabled, externalBoostDb, exoPlayer) {
-        studioState = HorusSurfaceRebindPolicy.syncBoostToProcessor(horusAudioProcessor, studioState, externalBoostEnabled, externalBoostDb)
+    LaunchedEffect(externalBoostEnabled, externalBoostDb, outputSettings.hdmiAudioMode, exoPlayer) {
+        val effEnabled = externalBoostEnabled && outputSettings.hdmiAudioMode != HdmiAudioOutputMode.HDMI_PASSTHROUGH
+        studioState = HorusSurfaceRebindPolicy.syncBoostToProcessor(horusAudioProcessor, studioState, effEnabled, externalBoostDb)
     }
 
     DisposableEffect(exoPlayer) {
@@ -146,7 +146,7 @@ fun HorusVideoPlayerScreen(
             onTracksUpdated = { a, t -> audioTracks = a; textTracks = t },
             onDurationReady = { durationMs = it }, onErrorNotice = { errorMsg = it }, onBufferingChanged = { isBuffering = it },
             onDecoderFailure = {
-                if (!decoderFallbackTried) {
+                if (outputSettings.seamlessAutoFallback && !decoderFallbackTried) {
                     decoderFallbackTried = true
                     val failed = decoderPref; val nextPref = HorusDecoderSwitch.fallbackFor(failed)
                     decoderPref = nextPref; gestureHudText = HorusDecoderSwitch.fallbackNotice(failed, nextPref); true
@@ -157,7 +157,7 @@ fun HorusVideoPlayerScreen(
                 watchdogJob = scope.launch {
                     delay(2500)
                     val hasVideo = exoPlayer.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
-                    if (hasVideo && isPlaying && exoPlayer.playWhenReady && exoPlayer.playbackState == Player.STATE_READY && !decoderFallbackTried) {
+                    if (HorusSurfaceRebindPolicy.shouldTriggerNoFrameFallback(hasVideo, isPlaying, exoPlayer.playWhenReady, exoPlayer.playbackState, false, decoderFallbackTried) && outputSettings.seamlessAutoFallback) {
                         decoderFallbackTried = true
                         val failed = decoderPref; val nextPref = HorusDecoderSwitch.fallbackFor(failed)
                         decoderPref = nextPref
@@ -262,7 +262,7 @@ fun HorusVideoPlayerScreen(
                 boostHighlighted = studioState.dspEnabled && studioState.boostDb > 0f,
                 subtitlesHighlighted = subtitleCues.isNotEmpty() || textTracks.any { it.selected }, speedHighlighted = speed != 1.0f,
                 onBack = onBack,
-                onCycleDecoder = { decoderPref = when (decoderPref) { VideoDecoderPreference.HW -> VideoDecoderPreference.HW_PLUS; VideoDecoderPreference.HW_PLUS -> VideoDecoderPreference.SW; VideoDecoderPreference.SW -> VideoDecoderPreference.HW } },
+                onCycleDecoder = { decoderPrefManuallyChanged = true; decoderPref = when (decoderPref) { VideoDecoderPreference.HW -> VideoDecoderPreference.HW_PLUS; VideoDecoderPreference.HW_PLUS -> VideoDecoderPreference.SW; VideoDecoderPreference.SW -> VideoDecoderPreference.HW } },
                 onToggleIptvDrawer = { panels = panels.copy(showIptvDrawer = !panels.showIptvDrawer, showAudioDrawer = false) },
                 onToggleAudioDrawer = { panels = panels.copy(showAudioDrawer = !panels.showAudioDrawer, showIptvDrawer = false) },
                 onOpenAudioTracks = { panels = panels.copy(showAudioTrackDialog = true) }, onOpenSubtitles = { panels = panels.copy(showSubtitleDialog = true) },

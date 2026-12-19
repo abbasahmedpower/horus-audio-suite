@@ -540,4 +540,17 @@
     <string name="boost_extreme_dialog_body">يفتح التعزيز الفائق كسباً رقمياً حتى +120 dB مع بقاء محدّد الذروة -1.0 dBTP نشطاً. ابدأ بمستويات معتدلة لحماية سمعك والسماعات.</string>
     <string name="boost_extreme_dialog_confirm">فتح +120 dB</string>
     <string name="boost_extreme_dialog_cancel">الإبقاء على +64 dB</string>
+    <string name="settings_decoder_hdmi_title">مفكّك الفيديو، التبديل السلس، وإخراج HDMI</string>
+    <string name="settings_default_decoder_label">وضع المفكّك الافتراضي</string>
+    <string name="settings_seamless_fallback_title">تبديل سلس تلقائي</string>
+    <string name="settings_seamless_fallback_desc">التبديل تلقائياً بين HW+ وHW وSW عند فشل المفكّك أو السطح.</string>
+    <string name="settings_hdmi_status_connected">شاشة خارجية: %1$d · مخارج صوت HDMI: %2$d</string>
+    <string name="settings_hdmi_status_none">لا توجد شاشة HDMI أو عرض خارجي متصل بهذا الجهاز حالياً.</string>
+    <string name="settings_hdmi_external_display">وضع الشاشة الخارجية</string>
+    <string name="settings_hdmi_external_display_desc">عرض الفيديو على شاشة HDMI الخارجية مع بقاء أزرار التحكم على الهاتف.</string>
+    <string name="settings_hdmi_audio_mode_label">وضع صوت HDMI</string>
+    <string name="settings_hdmi_audio_pcm">PCM معالج (يُبقي MaxBoost وEQ)</string>
+    <string name="settings_hdmi_audio_passthrough">تمرير HDMI مباشر (يتجاوز MaxBoost/EQ)</string>
+    <string name="settings_cast_shortcut">إعدادات البث والشاشة اللاسلكية</string>
+    <string name="settings_cast_unavailable">إعدادات الشاشة اللاسلكية غير متاحة على هذا الجهاز.</string>
 </resources>

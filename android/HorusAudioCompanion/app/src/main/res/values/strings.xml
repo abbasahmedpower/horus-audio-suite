@@ -540,4 +540,17 @@
     <string name="boost_extreme_dialog_body">Extreme Boost unlocks up to +120 dB digital gain with the -1.0 dBTP True-Peak Limiter active. Start at moderate levels and protect your hearing and speakers.</string>
     <string name="boost_extreme_dialog_confirm">Unlock +120 dB</string>
     <string name="boost_extreme_dialog_cancel">Keep +64 dB</string>
+    <string name="settings_decoder_hdmi_title">Video Decoder, Auto-Fallback &amp; HDMI Output</string>
+    <string name="settings_default_decoder_label">Default Decoder Mode</string>
+    <string name="settings_seamless_fallback_title">Seamless Auto-Fallback</string>
+    <string name="settings_seamless_fallback_desc">Automatically switch HW+ -&gt; HW -&gt; SW if a codec or surface fails.</string>
+    <string name="settings_hdmi_status_connected">External Display: %1$d · HDMI Audio Sinks: %2$d</string>
+    <string name="settings_hdmi_status_none">No external HDMI or Presentation display detected on this device.</string>
+    <string name="settings_hdmi_external_display">External Display Mode</string>
+    <string name="settings_hdmi_external_display_desc">Render video on attached HDMI/Presentation display while controls stay on phone.</string>
+    <string name="settings_hdmi_audio_mode_label">HDMI Audio Mode</string>
+    <string name="settings_hdmi_audio_pcm">Processed PCM (Keep MaxBoost &amp; EQ)</string>
+    <string name="settings_hdmi_audio_passthrough">HDMI Passthrough (Bypass MaxBoost/EQ)</string>
+    <string name="settings_cast_shortcut">Cast / Wireless Display Settings</string>
+    <string name="settings_cast_unavailable">Wireless Display settings unavailable on this device.</string>
 </resources>

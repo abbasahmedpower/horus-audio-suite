@@ -16,7 +16,10 @@ import com.horus.audiocompanion.audio.anc.LatencyLabStoreCodec
 import com.horus.audiocompanion.audio.guards.GuardId
 import com.horus.audiocompanion.bluetooth.PerDeviceAudioProfile
 import com.horus.audiocompanion.bluetooth.PerDeviceProfileCodec
+import com.horus.audiocompanion.media.video.HdmiAudioOutputMode
 import com.horus.audiocompanion.media.video.HorusVideoPlayerMode
+import com.horus.audiocompanion.media.video.VideoDecoderPreference
+import com.horus.audiocompanion.media.video.VideoOutputSettings
 import com.horus.audiocompanion.ui.theme.AppLanguage
 import com.horus.audiocompanion.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -74,6 +77,10 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         val LATENCY_LAB_RECORDS = stringPreferencesKey("latency_lab_records_v1")
         val ALLOW_MOBILE_DATA_IMAGES = booleanPreferencesKey("allow_mobile_data_images")
         val VIDEO_PLAYER_MODE = stringPreferencesKey("video_player_mode")
+        val DEFAULT_DECODER_MODE = stringPreferencesKey("default_decoder_mode")
+        val SEAMLESS_AUTO_FALLBACK = booleanPreferencesKey("seamless_auto_fallback")
+        val HDMI_EXTERNAL_DISPLAY = booleanPreferencesKey("hdmi_external_display")
+        val HDMI_AUDIO_MODE = stringPreferencesKey("hdmi_audio_mode")
     }
 
     private val safeData: Flow<Preferences> = context.horusDataStore.data.catch { exc ->
@@ -314,5 +321,27 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
 
     suspend fun setVideoPlayerMode(mode: HorusVideoPlayerMode) {
         context.horusDataStore.edit { it[Keys.VIDEO_PLAYER_MODE] = mode.name }
+    }
+
+    val videoOutputSettings: Flow<VideoOutputSettings> = safeData.map { prefs ->
+        VideoOutputSettings(
+            defaultDecoderMode = prefs[Keys.DEFAULT_DECODER_MODE]
+                ?.let { runCatching { VideoDecoderPreference.valueOf(it) }.getOrNull() }
+                ?: VideoDecoderPreference.HW,
+            seamlessAutoFallback = prefs[Keys.SEAMLESS_AUTO_FALLBACK] ?: true,
+            hdmiExternalDisplayEnabled = prefs[Keys.HDMI_EXTERNAL_DISPLAY] ?: true,
+            hdmiAudioMode = prefs[Keys.HDMI_AUDIO_MODE]
+                ?.let { runCatching { HdmiAudioOutputMode.valueOf(it) }.getOrNull() }
+                ?: HdmiAudioOutputMode.PROCESSED_PCM,
+        )
+    }
+
+    suspend fun setVideoOutputSettings(settings: VideoOutputSettings) {
+        context.horusDataStore.edit { prefs ->
+            prefs[Keys.DEFAULT_DECODER_MODE] = settings.defaultDecoderMode.name
+            prefs[Keys.SEAMLESS_AUTO_FALLBACK] = settings.seamlessAutoFallback
+            prefs[Keys.HDMI_EXTERNAL_DISPLAY] = settings.hdmiExternalDisplayEnabled
+            prefs[Keys.HDMI_AUDIO_MODE] = settings.hdmiAudioMode.name
+        }
     }
 }

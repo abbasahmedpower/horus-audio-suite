@@ -64,4 +64,14 @@ class VideoPlayerModeAndHudTest {
         assertEquals(1.0f, vNorm, 1e-3f)
         assertEquals(100, MxGestureMath.computeVolumePercent(50, dragDeltaYPx = -175f, viewportHeightPx = 1000f))
     }
+
+    @Test
+    fun `video output settings defaults and hdmi audio modes are consistent`() {
+        val defaults = VideoOutputSettings()
+        assertEquals(VideoDecoderPreference.HW, defaults.defaultDecoderMode)
+        assertTrue(defaults.seamlessAutoFallback)
+        assertTrue(defaults.hdmiExternalDisplayEnabled)
+        assertEquals(HdmiAudioOutputMode.PROCESSED_PCM, defaults.hdmiAudioMode)
+        assertEquals(listOf(HdmiAudioOutputMode.PROCESSED_PCM, HdmiAudioOutputMode.HDMI_PASSTHROUGH), HdmiAudioOutputMode.entries)
+    }
 }

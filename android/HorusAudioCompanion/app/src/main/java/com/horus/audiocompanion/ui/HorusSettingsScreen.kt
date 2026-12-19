@@ -63,6 +63,7 @@ import com.horus.audiocompanion.earbuds.TroubleshooterEngine
 import com.horus.audiocompanion.data.LocalAudioLibraryFilter
 import com.horus.audiocompanion.data.LocalAudioLibraryRepository
 import com.horus.audiocompanion.ui.components.HorusSwitch
+import com.horus.audiocompanion.ui.components.HorusVideoOutputSettingsCard
 import com.horus.audiocompanion.ui.theme.AppLanguage
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 import com.horus.audiocompanion.ui.theme.ThemeMode
@@ -239,6 +240,8 @@ fun HorusSettingsScreen(
                     }
                 }
             }
+
+            HorusVideoOutputSettingsCard()
 
             // Section 2: Boost Limits & Safety
             Card(modifier = Modifier.fillMaxWidth()) {
