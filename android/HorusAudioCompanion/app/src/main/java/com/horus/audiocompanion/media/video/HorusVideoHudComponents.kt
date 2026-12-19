@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.media.iptv.IptvStreamConnectionState
 import com.horus.audiocompanion.ui.theme.DarkColors
@@ -113,7 +114,7 @@ internal fun VideoTopControlBar(
         }.getOrNull()
     }
     val clockStr = remember {
-        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+        java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date())
     }
     Column(
         modifier = modifier
@@ -136,7 +137,7 @@ internal fun VideoTopControlBar(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = DarkColors.OnBackground)
                 }
                 Column {
-                    Text(title, color = DarkColors.OnBackground, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    Text(title, color = DarkColors.OnBackground, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val metaText = listOfNotNull(
                         batteryPct?.let { "$it%" },
                         clockStr,
@@ -216,11 +217,13 @@ internal fun VideoTopControlBar(
                     .padding(horizontal = HorusDesignTokens.SpaceMd, vertical = HorusDesignTokens.SpaceXs),
                 horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
             ) {
-                FilterChip(selected = loopEnabled, onClick = onToggleLoop, label = { Text(stringResource(R.string.video_loop_label)) })
-                FilterChip(selected = isLandscapeLocked, onClick = onToggleRotate, label = { Text(stringResource(R.string.video_rotate_cd)) })
-                FilterChip(selected = showAudioDrawer || boostHighlighted, onClick = onToggleAudioDrawer, label = { Text("EQ") })
-                FilterChip(selected = speedHighlighted, onClick = onOpenSpeed, label = { Text(stringResource(R.string.video_speed_cd)) })
-                FilterChip(selected = abRepeatActive, onClick = onToggleAbRepeat, label = { Text(stringResource(R.string.video_ab_repeat_label)) })
+                FilterChip(selected = boostHighlighted, onClick = onToggleAudioDrawer, label = { Text("Boost", maxLines = 1, softWrap = false) })
+                FilterChip(selected = speedHighlighted, onClick = onOpenSpeed, label = { Text("Speed", maxLines = 1, softWrap = false) })
+                FilterChip(selected = abRepeatActive, onClick = onToggleAbRepeat, label = { Text("A-B", maxLines = 1, softWrap = false) })
+                FilterChip(selected = loopEnabled, onClick = onToggleLoop, label = { Text("Loop", maxLines = 1, softWrap = false) })
+                FilterChip(selected = isLandscapeLocked, onClick = onToggleRotate, label = { Text("Rotate", maxLines = 1, softWrap = false) })
+                FilterChip(selected = showAudioDrawer, onClick = onToggleAudioDrawer, label = { Text("EQ", maxLines = 1, softWrap = false) })
+                FilterChip(selected = false, onClick = onOpenExternalPlayer, label = { Text("Ext", maxLines = 1, softWrap = false) })
             }
         }
     }
