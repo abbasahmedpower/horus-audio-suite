@@ -120,6 +120,27 @@ object HorusDspMath {
         return BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
     }
 
+    fun lowShelfBiquad(freqHz: Double = 80.0, gainDb: Double, q: Double = 0.707, sampleRate: Double = 48000.0): BiquadCoeffs {
+        require(freqHz.isFinite() && freqHz in 20.0..(sampleRate * 0.475)) { "Invalid frequency: $freqHz" }
+        require(gainDb.isFinite() && gainDb in -24.0..24.0) { "Invalid gain: $gainDb" }
+        require(q.isFinite() && q in 0.1..24.0) { "Invalid Q: $q" }
+
+        val a = 10.0.pow(gainDb / 40.0)
+        val w0 = 2.0 * PI * freqHz / sampleRate
+        val cosW0 = cos(w0)
+        val alpha = sin(w0) / (2.0 * q)
+        val twoSqrtAAlpha = 2.0 * kotlin.math.sqrt(a) * alpha
+
+        val b0 = a * ((a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha)
+        val b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cosW0)
+        val b2 = a * ((a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha)
+        val a0 = (a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha
+        val a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosW0)
+        val a2 = (a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha
+
+        return BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+    }
+
     fun evalMagnitudeDb(coeffs: BiquadCoeffs, freqHz: Double, sampleRate: Double = 48000.0): Double {
         val w = 2.0 * PI * freqHz / sampleRate
         val cosW = cos(w)

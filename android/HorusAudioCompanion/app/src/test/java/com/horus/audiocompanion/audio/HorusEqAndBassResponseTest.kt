@@ -68,4 +68,57 @@ class HorusEqAndBassResponseTest {
         val deltaDb = cutDb - flatDb
         assertTrue("Expected <= -6.0 dB attenuation at 8 kHz, got $deltaDb dB", deltaDb <= -6.0)
     }
+
+    @Test
+    fun lowShelfBassBoost_boosts60HzWithoutAltering4kHz() {
+        val sr = 48000
+        val processor = HorusMedia3AudioProcessor()
+        processor.updateDsp(
+            bandsDb = FloatArray(10) { 0f },
+            preampDb = 0f,
+            digitalGainDb = 0f,
+            eqBypass = false,
+            fullDryBypass = false,
+            safetyLimiterEnabled = true,
+            bassStrength = 1000,
+        )
+        val lowBuf = generateStereoSine(60.0, amplitude = 0.12f, sr = sr)
+        val lowRef = generateStereoSine(60.0, amplitude = 0.12f, sr = sr)
+        processor.pcmProcessor.processStereoInterleavedRange(lowBuf, lowBuf.size, bypass = false, eqBypass = false, safetyLimiterEnabled = true)
+        val lowDelta = measureRmsDb(lowBuf) - measureRmsDb(lowRef)
+        assertTrue("Expected >= +8.0 dB low-shelf boost at 60 Hz, got $lowDelta dB", lowDelta >= 8.0)
+
+        val highBuf = generateStereoSine(4000.0, amplitude = 0.12f, sr = sr)
+        val highRef = generateStereoSine(4000.0, amplitude = 0.12f, sr = sr)
+        processor.pcmProcessor.processStereoInterleavedRange(highBuf, highBuf.size, bypass = false, eqBypass = false, safetyLimiterEnabled = true)
+        val highDelta = measureRmsDb(highBuf) - measureRmsDb(highRef)
+        assertTrue("Expected minimal change at 4 kHz from low-shelf, got $highDelta dB", abs(highDelta) < 1.0)
+    }
+
+    @Test
+    fun session0DynamicsProcessing_enablesForEqAndBassWithoutMaxBoost() {
+        val paramsEqOnly = com.horus.audiocompanion.audio.boost.HorusExternalDspParams(
+            boostEnabled = false,
+            targetGainDb = 0f,
+            eqBandsDb = floatArrayOf(6f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+            eqBypass = false,
+            bassStrength = 0,
+        )
+        val stagesEq = com.horus.audiocompanion.audio.boost.HorusMultiStageDspMapper.computeStageGains(
+            paramsEqOnly, hasDp = true, hasLe = true, hasEq = true, hasBass = true,
+        )
+        assertTrue("DynamicsProcessing must enable when EQ is active", stagesEq.dpEnabled)
+
+        val paramsBassOnly = com.horus.audiocompanion.audio.boost.HorusExternalDspParams(
+            boostEnabled = false,
+            targetGainDb = 0f,
+            eqBandsDb = FloatArray(10) { 0f },
+            eqBypass = true,
+            bassStrength = 600,
+        )
+        val stagesBass = com.horus.audiocompanion.audio.boost.HorusMultiStageDspMapper.computeStageGains(
+            paramsBassOnly, hasDp = true, hasLe = true, hasEq = true, hasBass = true,
+        )
+        assertTrue("DynamicsProcessing must enable when BassBoost is active", stagesBass.dpEnabled)
+    }
 }

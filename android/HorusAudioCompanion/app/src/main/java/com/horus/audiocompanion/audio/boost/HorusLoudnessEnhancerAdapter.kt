@@ -135,7 +135,10 @@ object HorusMultiStageDspMapper {
             else -> 0.0f to 0.0f
         }
 
-        val dpActive = hasDp && (dpBoostDb > 0.05f || params.nightModeEnabled || abs(preamp) > 0.05f || (!hasEq && hasActiveEq(params)))
+        val dpActive = hasDp && (
+            dpBoostDb > 0.05f || params.nightModeEnabled || abs(preamp) > 0.05f ||
+                hasActiveEq(params) || params.bassStrength > 0
+            )
         val leMb = (leBoostDb * 100.0f).roundToInt()
         val leActive = hasLe && leMb > 0
         val eqActive = hasEq && (hasActiveEq(params) || params.nightModeEnabled || totalBoostDb > 0.05f)
@@ -190,7 +193,7 @@ object HorusMultiStageDspMapper {
 
     fun mbcCutoffHz(bandIndex: Int): Float = MBC_CUTOFFS_HZ[bandIndex.coerceIn(0, 2)]
 
-    private fun hasActiveEq(params: HorusExternalDspParams): Boolean =
+    internal fun hasActiveEq(params: HorusExternalDspParams): Boolean =
         !params.eqBypass && params.eqBandsDb.any { it.isFinite() && abs(it) > 0.05f }
 }
 
@@ -277,16 +280,22 @@ class HorusMultiStageEffectHandle(
             runCatching {
                 dpLocal.setInputGainAllChannelsTo(stages.dpInputGainDb)
 
-                // Pre-EQ stays flat if Equalizer owns EQ to avoid double filtering; acts as fallback otherwise
-                val useDpPreEq = eqLocal == null
+                // Pre-EQ handles EQ/BassBoost if system Equalizer is absent or lacks control
+                val eqHasControl = eqLocal != null && runCatching { eqLocal.hasControl() }.getOrDefault(false)
+                val useDpPreEq = !eqHasControl && (
+                    HorusMultiStageDspMapper.hasActiveEq(params) || params.nightModeEnabled || params.bassStrength > 0
+                    )
+                val bassFrac = (params.bassStrength.coerceIn(0, 1000) / 1000.0f)
                 val preEq = DynamicsProcessing.Eq(useDpPreEq, useDpPreEq, 10)
                 for (i in 0 until 10) {
+                    val bassLift = when (i) { 0 -> 8.0f * bassFrac; 1 -> 6.0f * bassFrac; 2 -> 3.0f * bassFrac; else -> 0f }
+                    val bandGain = (tenBands[i] + bassLift).coerceIn(-15.0f, 15.0f)
                     preEq.setBand(
                         i,
                         DynamicsProcessing.EqBand(
                             useDpPreEq,
                             HorusDspMath.PLATFORM_EQ_CUTOFF_HZ[i],
-                            if (useDpPreEq) tenBands[i] else 0.0f,
+                            if (useDpPreEq) bandGain else 0.0f,
                         ),
                     )
                 }

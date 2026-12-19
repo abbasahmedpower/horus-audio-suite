@@ -59,12 +59,22 @@ class SoftwarePcmProcessor(
         val a1: DoubleArray,
         val a2: DoubleArray,
         val gainLinear: Float,
+        val bassActive: Boolean = false,
+        val bassB0: Double = 1.0,
+        val bassB1: Double = 0.0,
+        val bassB2: Double = 0.0,
+        val bassA1: Double = 0.0,
+        val bassA2: Double = 0.0,
     )
 
     private val z1L = DoubleArray(10)
     private val z2L = DoubleArray(10)
     private val z1R = DoubleArray(10)
     private val z2R = DoubleArray(10)
+    private var bassZ1L = 0.0
+    private var bassZ2L = 0.0
+    private var bassZ1R = 0.0
+    private var bassZ2R = 0.0
 
     val truePeakLimiter = TruePeakLimiter(
         sampleRate = sampleRate,
@@ -122,6 +132,7 @@ class SoftwarePcmProcessor(
             z2L.fill(0.0)
             z1R.fill(0.0)
             z2R.fill(0.0)
+            bassZ1L = 0.0; bassZ2L = 0.0; bassZ1R = 0.0; bassZ2R = 0.0
         }
     }
 
@@ -130,12 +141,13 @@ class SoftwarePcmProcessor(
         z2L.fill(0.0)
         z1R.fill(0.0)
         z2R.fill(0.0)
+        bassZ1L = 0.0; bassZ2L = 0.0; bassZ1R = 0.0; bassZ2R = 0.0
         truePeakLimiter.reset()
         bypassTruePeakMeter.reset()
     }
 
     /** Precompute biquad coefficients ONLY when preset/gain changes and publish atomically. */
-    fun updateFilters(bandsDb: FloatArray, preampDb: Float, digitalGainDb: Float) {
+    fun updateFilters(bandsDb: FloatArray, preampDb: Float, digitalGainDb: Float, bassStrength: Int = 0) {
         require(preampDb.isFinite() && digitalGainDb.isFinite()) { "Preamp and digital gain must be finite" }
         require(bandsDb.size == 10) { "Expected 10 EQ bands" }
         val nb0 = DoubleArray(10)
@@ -159,7 +171,20 @@ class SoftwarePcmProcessor(
             na1[i] = c.a1
             na2[i] = c.a2
         }
-        filterSnapshot = FilterSnapshot(nb0, nb1, nb2, na1, na2, 10.0f.pow((preampDb + digitalGainDb) / 20.0f))
+        val clampedBass = bassStrength.coerceIn(0, 1000)
+        val bassGainDb = (clampedBass / 1000.0) * 12.0
+        val bassActive = clampedBass > 0
+        val bassCoeffs = if (bassActive) HorusDspMath.lowShelfBiquad(80.0, bassGainDb, 0.707, sr) else null
+        filterSnapshot = FilterSnapshot(
+            nb0, nb1, nb2, na1, na2,
+            10.0f.pow((preampDb + digitalGainDb) / 20.0f),
+            bassActive = bassActive,
+            bassB0 = bassCoeffs?.b0 ?: 1.0,
+            bassB1 = bassCoeffs?.b1 ?: 0.0,
+            bassB2 = bassCoeffs?.b2 ?: 0.0,
+            bassA1 = bassCoeffs?.a1 ?: 0.0,
+            bassA2 = bassCoeffs?.a2 ?: 0.0,
+        )
     }
 
     fun processStereoInterleaved(
@@ -281,6 +306,17 @@ class SoftwarePcmProcessor(
                         z2R[b] = b2[b] * r - a2[b] * yR
                         r = yR
                     }
+                }
+                if (snap.bassActive) {
+                    val yBL = snap.bassB0 * l + bassZ1L
+                    bassZ1L = snap.bassB1 * l - snap.bassA1 * yBL + bassZ2L
+                    bassZ2L = snap.bassB2 * l - snap.bassA2 * yBL
+                    l = yBL
+
+                    val yBR = snap.bassB0 * r + bassZ1R
+                    bassZ1R = snap.bassB1 * r - snap.bassA1 * yBR + bassZ2R
+                    bassZ2R = snap.bassB2 * r - snap.bassA2 * yBR
+                    r = yBR
                 }
                 wetScratch[i] = l.toFloat()
                 wetScratch[i + 1] = r.toFloat()

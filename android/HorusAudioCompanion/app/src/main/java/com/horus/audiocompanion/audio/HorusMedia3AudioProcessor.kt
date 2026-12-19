@@ -34,12 +34,13 @@ class HorusMedia3AudioProcessor(
         fullDryBypass: Boolean,
         safetyLimiterEnabled: Boolean = true,
         outputTrim: Float = 1.0f,
+        bassStrength: Int = 0,
     ) {
         this.eqBypass = eqBypass
         this.fullDryBypass = fullDryBypass
         this.safetyLimiterEnabled = safetyLimiterEnabled
         pcmProcessor.setOutputTrim(outputTrim)
-        pcmProcessor.updateFilters(bandsDb, preampDb, digitalGainDb)
+        pcmProcessor.updateFilters(bandsDb, preampDb, digitalGainDb, bassStrength)
     }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
