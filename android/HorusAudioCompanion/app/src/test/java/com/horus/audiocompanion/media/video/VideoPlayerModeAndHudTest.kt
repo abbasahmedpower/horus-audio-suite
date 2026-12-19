@@ -48,4 +48,20 @@ class VideoPlayerModeAndHudTest {
     fun `player mode enum covers internal external and ask`() {
         assertEquals(listOf(HorusVideoPlayerMode.INTERNAL, HorusVideoPlayerMode.EXTERNAL, HorusVideoPlayerMode.ASK), HorusVideoPlayerMode.entries)
     }
+
+    @Test
+    fun `top bar responsiveness and 35-percent gesture math behave smoothly`() {
+        assertFalse(MxGestureMath.shouldShowTopBarMeta(360))
+        assertTrue(MxGestureMath.shouldShowTopBarMeta(720))
+
+        // Full 0..100% sweep in ~35% of 1000px height (350px)
+        val bUp = MxGestureMath.computeBrightnessNormalized(0.2f, dragDeltaYPx = -280f, viewportHeightPx = 1000f)
+        assertEquals(1.0f, bUp, 1e-3f)
+        val bDown = MxGestureMath.computeBrightnessNormalized(0.5f, dragDeltaYPx = 350f, viewportHeightPx = 1000f)
+        assertEquals(0.05f, bDown, 1e-3f)
+
+        val vNorm = MxGestureMath.computeVolumeNormalized(0.5f, dragDeltaYPx = -175f, viewportHeightPx = 1000f)
+        assertEquals(1.0f, vNorm, 1e-3f)
+        assertEquals(100, MxGestureMath.computeVolumePercent(50, dragDeltaYPx = -175f, viewportHeightPx = 1000f))
+    }
 }

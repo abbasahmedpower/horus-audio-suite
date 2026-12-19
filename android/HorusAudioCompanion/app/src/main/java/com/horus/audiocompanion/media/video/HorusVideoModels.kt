@@ -113,15 +113,24 @@ object MxGestureMath {
     fun computeBrightnessNormalized(startBrightness: Float, dragDeltaYPx: Float, viewportHeightPx: Float): Float {
         if (viewportHeightPx <= 1f) return startBrightness.coerceIn(0.05f, 1.0f)
         val base = if (startBrightness < 0f) 0.5f else startBrightness
-        val delta = -dragDeltaYPx / viewportHeightPx
+        val sweepPx = (viewportHeightPx * 0.35f).coerceAtLeast(1f)
+        val delta = -dragDeltaYPx / sweepPx
         return (base + delta).coerceIn(0.05f, 1.0f)
+    }
+
+    fun computeVolumeNormalized(startNormalized: Float, dragDeltaYPx: Float, viewportHeightPx: Float): Float {
+        if (viewportHeightPx <= 1f) return startNormalized.coerceIn(0f, 1f)
+        val sweepPx = (viewportHeightPx * 0.35f).coerceAtLeast(1f)
+        val delta = -dragDeltaYPx / sweepPx
+        return (startNormalized + delta).coerceIn(0f, 1f)
     }
 
     fun computeVolumePercent(startPercent: Int, dragDeltaYPx: Float, viewportHeightPx: Float): Int {
         if (viewportHeightPx <= 1f) return startPercent.coerceIn(0, 100)
-        val delta = ((-dragDeltaYPx / viewportHeightPx) * 100f).roundToInt()
-        return (startPercent + delta).coerceIn(0, 100)
+        return (computeVolumeNormalized(startPercent / 100f, dragDeltaYPx, viewportHeightPx) * 100f).roundToInt().coerceIn(0, 100)
     }
+
+    fun shouldShowTopBarMeta(widthDp: Int): Boolean = widthDp >= 480
 }
 
 /**

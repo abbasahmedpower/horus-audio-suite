@@ -253,6 +253,7 @@ internal fun Modifier.horusVideoGestures(
     onVolumeChange: (Int) -> Unit,
     onHudText: (String?) -> Unit,
     onSingleTap: () -> Unit = {},
+    onVerticalGestureIndicator: (String?, Float?) -> Unit = { _, _ -> },
 ): Modifier = this
     .pointerInput(controlsLocked, exoPlayer) {
         if (!controlsLocked) {
@@ -285,7 +286,7 @@ internal fun Modifier.horusVideoGestures(
     .pointerInput(durationMs, viewportSize, systemVolumePercent, brightness, controlsLocked, exoPlayer) {
         if (!controlsLocked) {
             var startPos = 0L
-            var startVol = systemVolumePercent
+            var startVolNorm = systemVolumePercent / 100f
             var startBright = brightness
             var totalX = 0f
             var totalY = 0f
@@ -295,7 +296,7 @@ internal fun Modifier.horusVideoGestures(
             detectDragGestures(
                 onDragStart = { startOffset ->
                     startPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                    startVol = systemVolumePercent
+                    startVolNorm = (systemVolumePercent / 100f).coerceIn(0f, 1f)
                     startBright = brightness
                     totalX = 0f
                     totalY = 0f
@@ -312,14 +313,18 @@ internal fun Modifier.horusVideoGestures(
                         latestSeek = MxGestureMath.computeSeekPositionMs(startPos, totalX, viewportSize.width.toFloat(), durationMs)
                         onPositionPreview(latestSeek, true)
                         onHudText(MxGestureMath.formatSeekHud(startPos, latestSeek))
+                        onVerticalGestureIndicator(null, null)
                     } else if (isLeftSide) {
                         val nextB = MxGestureMath.computeBrightnessNormalized(startBright, totalY, viewportSize.height.toFloat())
                         onBrightnessChange(nextB)
                         onHudText("${(nextB * 100).toInt()}%")
+                        onVerticalGestureIndicator("BRIGHT", nextB)
                     } else {
-                        val nextVol = MxGestureMath.computeVolumePercent(startVol, totalY, viewportSize.height.toFloat())
+                        val nextVNorm = MxGestureMath.computeVolumeNormalized(startVolNorm, totalY, viewportSize.height.toFloat())
+                        val nextVol = (nextVNorm * 100f).toInt().coerceIn(0, 100)
                         onVolumeChange(nextVol)
                         onHudText("$nextVol%")
+                        onVerticalGestureIndicator("VOL", nextVNorm)
                     }
                 },
                 onDragEnd = {
@@ -328,6 +333,11 @@ internal fun Modifier.horusVideoGestures(
                         onPositionPreview(latestSeek, false)
                     }
                     onHudText(null)
+                    onVerticalGestureIndicator(null, null)
+                },
+                onDragCancel = {
+                    onHudText(null)
+                    onVerticalGestureIndicator(null, null)
                 },
             )
         }
