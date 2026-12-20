@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HorusDecoderSwitchTest {
-    private data class FakeCodec(val name: String, val isSoftware: Boolean)
+    private data class FakeCodec(val name: String, val isSoftware: Boolean, val isHardware: Boolean)
 
     @Test
     fun `capture handles null player cleanly without throwing`() {
@@ -34,8 +34,8 @@ class HorusDecoderSwitchTest {
     @Test
     fun `orderByPreference sorts HW HW+ and SW honestly without returning empty`() {
         val codecs = listOf(
-            FakeCodec("c2.android.avc.decoder", isSoftware = true),
-            FakeCodec("c2.mtk.avc.decoder", isSoftware = false),
+            FakeCodec("c2.android.avc.decoder", isSoftware = true, isHardware = false),
+            FakeCodec("c2.mtk.avc.decoder", isSoftware = false, isHardware = true),
         )
         val hw = HorusDecoderSwitch.orderByPreference(codecs, VideoDecoderPreference.HW, "video/avc") { it.isSoftware }
         assertFalse(hw.first().isSoftware)
@@ -48,6 +48,36 @@ class HorusDecoderSwitchTest {
 
         val hwPlusAudio = HorusDecoderSwitch.orderByPreference(codecs, VideoDecoderPreference.HW_PLUS, "audio/mp4a-latm") { it.isSoftware }
         assertEquals(codecs, hwPlusAudio)
+    }
+
+    @Test
+    fun `verified codec policy never labels software as hardware and falls back only when needed`() {
+        val codecs = listOf(
+            FakeCodec("c2.android.avc.decoder", isSoftware = true, isHardware = false),
+            FakeCodec("c2.mtk.avc.decoder", isSoftware = false, isHardware = true),
+        )
+        val sw = HorusDecoderSwitch.orderByVerifiedPreference(codecs, VideoDecoderPreference.SW, { it.isSoftware }, { it.isHardware })
+        assertEquals("c2.android.avc.decoder", sw.first().name)
+        val hw = HorusDecoderSwitch.orderByVerifiedPreference(codecs, VideoDecoderPreference.HW, { it.isSoftware }, { it.isHardware })
+        assertEquals("c2.mtk.avc.decoder", hw.first().name)
+        assertEquals("SW", HorusDecoderSwitch.classifyCodecName("c2.android.avc.decoder"))
+        assertEquals("HW/UNKNOWN", HorusDecoderSwitch.classifyCodecName("c2.mtk.avc.decoder"))
+
+        val softwareOnly = listOf(FakeCodec("c2.android.avc.decoder", true, false))
+        val hwFallback = HorusDecoderSwitch.orderByVerifiedPreference(softwareOnly, VideoDecoderPreference.HW_PLUS, { it.isSoftware }, { it.isHardware })
+        assertEquals(softwareOnly, hwFallback)
+    }
+
+    @Test
+    fun `switch guard serializes transitions and rollback preserves prior mode`() {
+        val guard = DecoderSwitchGuard()
+        assertTrue(guard.tryStart())
+        assertFalse(guard.tryStart())
+        guard.finish()
+        assertTrue(guard.tryStart())
+        guard.finish()
+        assertEquals(VideoDecoderPreference.HW, HorusDecoderSwitch.rollbackPreference(VideoDecoderPreference.HW, VideoDecoderPreference.SW))
+        assertEquals(VideoDecoderPreference.HW, HorusDecoderSwitch.rollbackPreference(VideoDecoderPreference.SW, VideoDecoderPreference.SW))
     }
 
     @Test

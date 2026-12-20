@@ -1,5 +1,4 @@
 package com.horus.audiocompanion.media.video
-
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.net.Uri
@@ -162,14 +161,15 @@ fun HorusVideoPlayerScreen(
             onCancelNoFrameWatchdog = { watchdogJob.cancel() },
             onMediaItemTransition = { nextUri -> if (nextUri != null && nextUri != videoUri) onSelectStreamUri(nextUri) },
         )
-        exoPlayer.addListener(listener)
+        val analyticsListener = createHorusDecoderAnalyticsListener({ decoderPref }, { playerGeneration }) { gestureHudText = it }
+        registerHorusVideoListeners(exoPlayer, listener, analyticsListener)
         HorusVideoExoPlayerFactory.setImmersiveFullscreen(context, true)
         if (exoPlayer.audioSessionId > 0) { activeAudioSessionId = exoPlayer.audioSessionId; onAudioSessionBound(exoPlayer.audioSessionId) }
         onDispose {
             watchdogJob.cancel()
             HorusVideoExoPlayerFactory.setImmersiveFullscreen(context, false)
             runCatching { videoUri?.toString()?.let { resumePositions[it] = exoPlayer.currentPosition.coerceAtLeast(0L) } }
-            runCatching { exoPlayer.removeListener(listener) }; runCatching { playerViewRef?.player = null }; runCatching { exoPlayer.clearVideoSurface() }; runCatching { textureViewRef?.let { exoPlayer.clearVideoTextureView(it) } }; runCatching { exoPlayer.stop() }; runCatching { exoPlayer.release() }
+            runCatching { exoPlayer.removeListener(listener) }; runCatching { exoPlayer.removeAnalyticsListener(analyticsListener) }; runCatching { playerViewRef?.player = null }; runCatching { exoPlayer.clearVideoSurface() }; runCatching { textureViewRef?.let { exoPlayer.clearVideoTextureView(it) } }; runCatching { exoPlayer.stop() }; runCatching { exoPlayer.release() }
             (context as? Activity)?.takeIf { !it.isDestroyed && !it.isFinishing }?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = initialBrightness } }
         }
     }
@@ -228,7 +228,7 @@ fun HorusVideoPlayerScreen(
             androidx.compose.runtime.key(playerGeneration) {
                 AndroidView(
                     factory = { ctx ->
-                        (LayoutInflater.from(ctx).inflate(R.layout.horus_texture_player_view, null, false) as PlayerView).apply {
+                        (LayoutInflater.from(ctx).inflate(R.layout.view_horus_video_player, null, false) as PlayerView).apply {
                             player = exoPlayer; useController = false; resizeMode = media3ResizeMode; playerViewRef = this
                             textureViewRef = videoSurfaceView as? TextureView
                         }

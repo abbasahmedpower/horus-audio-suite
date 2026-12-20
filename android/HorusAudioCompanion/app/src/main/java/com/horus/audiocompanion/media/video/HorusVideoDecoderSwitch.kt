@@ -17,6 +17,22 @@ data class DecoderSwitchSnapshot(
  * Sequence (executed on the Main looper): capture -> pause + detach view -> release old
  * (inside runCatching) -> build new -> reattach -> restore, never two live players at once.
  */
+internal class DecoderSwitchGuard {
+    @Volatile private var switching = false
+
+    @Synchronized
+    fun tryStart(): Boolean {
+        if (switching) return false
+        switching = true
+        return true
+    }
+
+    @Synchronized
+    fun finish() {
+        switching = false
+    }
+}
+
 object HorusDecoderSwitch {
     fun capture(player: Player?): DecoderSwitchSnapshot = runCatching {
         requireNotNull(player)
@@ -47,11 +63,10 @@ object HorusDecoderSwitch {
     }
 
     /**
-     * Honest semantics:
-     * - HW: hardware first for every mime, software as safe fallback.
-     * - HW+: hardware first for video only; audio keeps the platform default order.
-     * - SW: software first (c2.android.* / OMX.google.*), hardware as safe fallback.
-     * Never returns an empty list when [all] is non-empty.
+     * Verified policy:
+     * - SW: software first; hardware is returned only when no software decoder exists.
+     * - HW: hardwareAccelerated && !softwareOnly first; software fallback otherwise.
+     * - HW+: the same hardware-first policy plus Media3 decoder fallback enabled by the factory.
      */
     fun <T> orderByPreference(
         all: List<T>,
@@ -69,11 +84,35 @@ object HorusDecoderSwitch {
         return ordered.ifEmpty { all }
     }
 
+    fun <T> orderByVerifiedPreference(
+        all: List<T>,
+        pref: VideoDecoderPreference,
+        isSoftware: (T) -> Boolean,
+        isHardware: (T) -> Boolean,
+    ): List<T> {
+        if (all.size < 2) return all
+        val software = all.filter(isSoftware)
+        val hardware = all.filter(isHardware)
+        return when (pref) {
+            VideoDecoderPreference.SW -> if (software.isNotEmpty()) software else all
+            VideoDecoderPreference.HW, VideoDecoderPreference.HW_PLUS ->
+                if (hardware.isNotEmpty()) hardware + all.filterNot { isHardware(it) } else all
+        }
+    }
+
+    fun classifyCodecName(name: String): String {
+        val normalized = name.trim().lowercase()
+        return if (normalized.startsWith("c2.android.") || normalized.startsWith("omx.google.")) "SW" else "HW/UNKNOWN"
+    }
+
     fun describe(pref: VideoDecoderPreference): String = when (pref) {
         VideoDecoderPreference.HW -> "HW"
         VideoDecoderPreference.HW_PLUS -> "HW+"
         VideoDecoderPreference.SW -> "SW"
     }
+
+    fun rollbackPreference(previousWorking: VideoDecoderPreference, failed: VideoDecoderPreference): VideoDecoderPreference =
+        if (previousWorking == failed) fallbackFor(failed) else previousWorking
 
     fun fallbackNotice(failed: VideoDecoderPreference, active: VideoDecoderPreference): String =
         "${describe(failed)} decoder failed — using ${describe(active)}"

@@ -55,21 +55,36 @@ internal fun rememberSwitchableExoPlayer(
     var generation by remember { mutableIntStateOf(0) }
     var active by remember { mutableStateOf(decoderPref) }
     var activeAgent by remember { mutableStateOf(userAgent) }
+    val switchGuard = remember { DecoderSwitchGuard() }
     LaunchedEffect(decoderPref, userAgent) {
         if (decoderPref == active && userAgent == activeAgent) return@LaunchedEffect
-        val old = player
-        val snapshot = HorusDecoderSwitch.capture(old)
-        runCatching { old.pause() }
-        runCatching { old.clearVideoSurface() }
-        runCatching { textureView()?.let { old.clearVideoTextureView(it) } }
-        runCatching { playerView()?.player = null }
-        runCatching { old.stop() }
-        runCatching { old.release() }
-        player = HorusVideoExoPlayerFactory.build(context, audioProcessor, userAgent, decoderPref)
-        generation = HorusSurfaceRebindPolicy.nextSurfaceGeneration(generation)
-        active = decoderPref
-        activeAgent = userAgent
-        onSwitched(snapshot)
+        if (!switchGuard.tryStart()) return@LaunchedEffect
+        try {
+            val old = player
+            val snapshot = HorusDecoderSwitch.capture(old)
+            runCatching { old.clearVideoSurface() }
+            runCatching { old.stop() }
+            runCatching { old.release() }
+            runCatching { playerView()?.player = null }
+            runCatching { textureView()?.let { old.clearVideoTextureView(it) } }
+            generation = HorusSurfaceRebindPolicy.nextSurfaceGeneration(generation)
+
+            val candidate = runCatching {
+                HorusVideoExoPlayerFactory.build(context, audioProcessor, userAgent, decoderPref)
+            }.getOrNull()
+            if (candidate == null) {
+                val rollback = HorusVideoExoPlayerFactory.build(context, audioProcessor, activeAgent, active)
+                player = rollback
+                onSwitched(snapshot)
+                return@LaunchedEffect
+            }
+            player = candidate
+            active = decoderPref
+            activeAgent = userAgent
+            onSwitched(snapshot)
+        } finally {
+            switchGuard.finish()
+        }
     }
     return SwitchableExoPlayerHandle(player, generation)
 }

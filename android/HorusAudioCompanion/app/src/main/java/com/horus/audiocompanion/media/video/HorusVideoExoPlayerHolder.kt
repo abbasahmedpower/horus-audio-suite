@@ -18,13 +18,13 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import com.horus.audiocompanion.engine.HorusLog
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import com.horus.audiocompanion.ExternalAudioIntentResolver
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
-import com.horus.audiocompanion.engine.HorusLog
 import com.horus.audiocompanion.media.iptv.FailoverAction
 import com.horus.audiocompanion.media.iptv.HorusIptvParser
 import com.horus.audiocompanion.media.iptv.HorusIptvRepository
@@ -82,19 +82,32 @@ internal object HorusVideoExoPlayerFactory {
             val all = runCatching {
                 MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
             }.getOrDefault(emptyList())
-            HorusDecoderSwitch.orderByPreference(all, decoderPref, mimeType) { it.softwareOnly }
+            HorusDecoderSwitch.orderByVerifiedPreference(
+                all = all,
+                pref = decoderPref,
+                isSoftware = { it.softwareOnly },
+                isHardware = { it.hardwareAccelerated && !it.softwareOnly },
+            )
         }
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 ctx: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink = DefaultAudioSink.Builder(ctx)
-                .setAudioProcessors(arrayOf(horusAudioProcessor))
-                .setEnableFloatOutput(enableFloatOutput)
-                .build()
+            ): AudioSink {
+                val sink = DefaultAudioSink.Builder(ctx)
+                    .setAudioProcessors(arrayOf(horusAudioProcessor))
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .build()
+                sink.setOffloadMode(AudioSink.OFFLOAD_MODE_DISABLED)
+                return sink
+            }
         }.setMediaCodecSelector(codecSelector)
             .setEnableDecoderFallback(true)
+        if (decoderPref == VideoDecoderPreference.HW_PLUS) {
+            // Media3 1.5.1 verified API: HW+ is hardware-first plus async codec queueing and fallback.
+            renderersFactory.forceEnableMediaCodecAsynchronousQueueing()
+        }
         val perChannelFactory = IptvPlaybackPolicy.createPerChannelDataSourceFactory(context, customUserAgent)
         val extractorsFactory = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
         return ExoPlayer.Builder(context, renderersFactory)
