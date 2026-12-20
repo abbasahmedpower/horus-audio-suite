@@ -121,14 +121,9 @@ fun SoundProductSectionCard(
                     checked = playerState.systemMuted,
                     onCheckedChange = onToggleSystemMute,
                 )
-                Text(
-                    text = stringResource(R.string.studio_bass_boost_fmt, (playerState.bassStrength / 10).coerceIn(0, 100)),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Slider(
-                    value = playerState.bassStrength.toFloat(),
-                    onValueChange = { onBassStrengthChange(it.roundToInt().coerceIn(0, 1000)) },
-                    valueRange = 0f..1000f,
+                BassBoostControl(
+                    strength = playerState.bassStrength,
+                    onStrengthChange = onBassStrengthChange,
                 )
                 Text(
                     text = stringResource(R.string.studio_preamp_fmt, playerState.preampDb),

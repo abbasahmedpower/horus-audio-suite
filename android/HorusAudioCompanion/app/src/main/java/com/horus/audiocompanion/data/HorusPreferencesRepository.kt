@@ -55,6 +55,7 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         val SELECTED_DEVICE_ADDR = stringPreferencesKey("selected_device_address")
         val SOUND_PROFILE = stringPreferencesKey("sound_profile")
         val CUSTOM_EQ_BANDS = stringPreferencesKey("custom_eq_bands")
+        val BASS_STRENGTH = intPreferencesKey("bass_strength")
         val MAXBOOST_ENABLED = booleanPreferencesKey("maxboost_enabled")
         val MAXBOOST_PERCENT = intPreferencesKey("maxboost_percent")
         val OVERLAY_ENABLED = booleanPreferencesKey("overlay_enabled")
@@ -145,6 +146,8 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         if (parts.size == 10 && parts.all { it.isFinite() }) parts.toFloatArray() else null
     }
 
+    val bassStrength: Flow<Int> = safeData.map { (it[Keys.BASS_STRENGTH] ?: 0).coerceIn(0, 1000) }
+
     val maxBoostEnabled: Flow<Boolean> = safeData.map {
         it[Keys.MAXBOOST_ENABLED] ?: false
     }
@@ -177,6 +180,10 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
                 it[Keys.CUSTOM_EQ_BANDS] = bandsDb.joinToString(",")
             }
         }
+    }
+
+    suspend fun setBassStrength(strength: Int) {
+        context.horusDataStore.edit { it[Keys.BASS_STRENGTH] = strength.coerceIn(0, 1000) }
     }
 
     suspend fun setMaxBoostEnabled(enabled: Boolean) {

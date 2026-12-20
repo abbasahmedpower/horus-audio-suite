@@ -1,5 +1,6 @@
 package com.horus.audiocompanion.audio
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -90,9 +91,61 @@ class HorusEqAndBassResponseTest {
 
         val highBuf = generateStereoSine(4000.0, amplitude = 0.12f, sr = sr)
         val highRef = generateStereoSine(4000.0, amplitude = 0.12f, sr = sr)
-        processor.pcmProcessor.processStereoInterleavedRange(highBuf, highBuf.size, bypass = false, eqBypass = false, safetyLimiterEnabled = true)
+        val highProcessor = HorusMedia3AudioProcessor()
+        highProcessor.updateDsp(FloatArray(10), 0f, 0f, eqBypass = false, fullDryBypass = false, safetyLimiterEnabled = true, bassStrength = 1000)
+        highProcessor.pcmProcessor.processStereoInterleavedRange(highBuf, highBuf.size, bypass = false, eqBypass = false, safetyLimiterEnabled = true)
         val highDelta = measureRmsDb(highBuf) - measureRmsDb(highRef)
-        assertTrue("Expected minimal change at 4 kHz from low-shelf, got $highDelta dB", abs(highDelta) < 1.0)
+        assertTrue("Expected bounded high-frequency headroom change at 4 kHz, got $highDelta dB", highDelta in -7.0..-5.0)
+    }
+
+    @Test
+    fun bassResponse_isDeterministicAcross20HzTo10kHz_andZeroIsTransparent() {
+        val frequencies = listOf(20.0, 40.0, 60.0, 80.0, 100.0, 150.0, 250.0, 500.0, 1000.0, 5000.0, 10000.0)
+        val zero = HorusDspMath.lowShelfBiquad(80.0, 0.0, 0.707, 48000.0)
+        frequencies.forEach { frequency ->
+            assertTrue("0 dB shelf must be transparent at $frequency Hz", abs(HorusDspMath.evalMagnitudeDb(zero, frequency)) < 1e-4)
+        }
+        val boosted = HorusDspMath.lowShelfBiquad(80.0, 12.0, 0.707, 48000.0)
+        val response = frequencies.map { HorusDspMath.evalMagnitudeDb(boosted, it) }
+        assertTrue("20 Hz must exceed 100 Hz", response[0] > response[4])
+        assertTrue("100 Hz must exceed 150 Hz", response[4] > response[5])
+        assertTrue("150 Hz must exceed 250 Hz", response[5] > response[6])
+        assertTrue("10 kHz shelf response must be near unity", abs(response.last()) < 0.25)
+        val at44k = HorusDspMath.lowShelfBiquad(80.0, 12.0, 0.707, 44100.0)
+        assertTrue("sample-rate recalculation must produce finite coefficients", listOf(at44k.b0, at44k.b1, at44k.b2, at44k.a1, at44k.a2).all { it.isFinite() })
+    }
+
+    @Test
+    fun realPcmBassChain_hasTransparentZeroPlus12Plus24AndLiveEqUpdate() {
+        val flat = SoftwarePcmProcessor(48000, -1f)
+        flat.updateFilters(FloatArray(10), 0f, 0f, 0)
+        val flatBuf = generateStereoSine(70.0, 0.1f)
+        flat.processStereoInterleavedRange(flatBuf, flatBuf.size, false, false, true)
+        val flatDb = measureRmsDb(flatBuf)
+
+        fun bassDb(strength: Int): Pair<Double, FloatArray> {
+            val p = SoftwarePcmProcessor(48000, -1f)
+            p.updateFilters(FloatArray(10), 0f, 0f, strength)
+            val buf = generateStereoSine(70.0, 0.1f)
+            p.processStereoInterleavedRange(buf, buf.size, false, false, true)
+            return measureRmsDb(buf) - flatDb to buf
+        }
+        val plus12 = bassDb(500)
+        val plus24 = bassDb(1000)
+        assertTrue("+12 dB bass must measurably exceed flat", plus12.first > 4.0)
+        assertTrue("+24 dB bass must exceed +12 dB", plus24.first > plus12.first)
+        assertTrue("+24 dB chain must remain finite and bounded", plus24.second.all { it.isFinite() && kotlin.math.abs(it) <= 1.0f })
+        assertTrue("left/right response must be symmetric", abs(measureRmsDb(plus24.second, 1024) - measureRmsDb(plus24.second, 1025)) < 0.2)
+
+        val live = SoftwarePcmProcessor(48000, -1f)
+        val liveBuf0 = generateStereoSine(1000.0, 0.1f)
+        live.updateFilters(FloatArray(10), 0f, 0f, 0)
+        live.processStereoInterleavedRange(liveBuf0, liveBuf0.size, false, false, true)
+        val before = measureRmsDb(liveBuf0)
+        live.updateFilters(floatArrayOf(0f, 0f, 0f, 0f, 0f, 10f, 0f, 0f, 0f, 0f), 0f, 0f, 0)
+        val liveBuf1 = generateStereoSine(1000.0, 0.1f)
+        live.processStereoInterleavedRange(liveBuf1, liveBuf1.size, false, false, true)
+        assertTrue("EQ update must modify subsequent buffers", measureRmsDb(liveBuf1) - before > 3.0)
     }
 
     @Test

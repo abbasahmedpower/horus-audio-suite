@@ -8,6 +8,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import com.horus.audiocompanion.engine.HorusLog
 
 /**
  * Shared AndroidX Media3 AudioProcessor wrapping HORUS SoftwarePcmProcessor.
@@ -23,6 +24,13 @@ class HorusMedia3AudioProcessor(
     @Volatile var fullDryBypass: Boolean = false
     @Volatile var safetyLimiterEnabled: Boolean = true
     @Volatile var latestMetering: PcmMeteringSnapshot = PcmMeteringSnapshot()
+    @Volatile private var configured = false
+    @Volatile private var framesProcessed = 0L
+    @Volatile private var lastTelemetryMs = 0L
+    @Volatile private var eqBand0Db = 0f
+    @Volatile private var bassDb = 0f
+
+    override fun isActive(): Boolean = configured
 
     private var scratchFloats = FloatArray(4096)
 
@@ -39,6 +47,8 @@ class HorusMedia3AudioProcessor(
         this.eqBypass = eqBypass
         this.fullDryBypass = fullDryBypass
         this.safetyLimiterEnabled = safetyLimiterEnabled
+        eqBand0Db = bandsDb.getOrNull(0) ?: 0f
+        bassDb = (bassStrength.coerceIn(0, 1000) / 1000f) * 24f
         pcmProcessor.setOutputTrim(outputTrim)
         pcmProcessor.updateFilters(bandsDb, preampDb, digitalGainDb, bassStrength)
     }
@@ -53,6 +63,7 @@ class HorusMedia3AudioProcessor(
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
         pcmProcessor.setSampleRate(inputAudioFormat.sampleRate.coerceAtLeast(8000))
+        configured = true
         // Output stereo float/16-bit matching input encoding cleanly
         return AudioFormat(
             inputAudioFormat.sampleRate,
@@ -111,6 +122,12 @@ class HorusMedia3AudioProcessor(
             eqBypass = eqBypass,
             safetyLimiterEnabled = safetyLimiterEnabled,
         )
+        framesProcessed += stereoSamples / 2L
+        val now = System.currentTimeMillis()
+        if (now - lastTelemetryMs >= 3000L) {
+            lastTelemetryMs = now
+            HorusLog.log("HorusAudioDsp", "framesProcessed=$framesProcessed eqEnabled=${!eqBypass} eqBand0Db=$eqBand0Db bassDb=$bassDb peakOutDb=${latestMetering.outputPeakDbfs}")
+        }
 
         val outBytes = stereoSamples * bytesPerSample
         val outBuf = replaceOutputBuffer(outBytes).order(ByteOrder.nativeOrder())

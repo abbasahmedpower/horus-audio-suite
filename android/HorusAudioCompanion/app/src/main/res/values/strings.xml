@@ -426,6 +426,13 @@
     <string name="boost_target_external_session">External Audio Session</string>
     <string name="boost_target_none">None attached</string>
     <string name="studio_bass_boost_fmt">Bass Boost: %1$d%%</string>
+    <string name="studio_bass_boost_title">Bass Boost</string>
+    <string name="studio_bass_boost_status_fmt">Status: %1$s</string>
+    <string name="studio_bass_boost_db_fmt">+%.1f dB</string>
+    <string name="studio_bass_boost_reset">Reset to 0</string>
+    <string name="studio_dsp_status_internal_active">Internal PCM Active</string>
+    <string name="studio_dsp_status_session0_locked">Session-0 Locked/Unsupported</string>
+    <string name="studio_dsp_status_bypassed">Bypassed</string>
     <string name="studio_preamp_fmt">Preamp: %1$+.1f dB</string>
     <string name="studio_night_mode_label">Night Mode (DRC + HF Smooth)</string>
     <string name="studio_night_mode_desc">Compresses loud peaks and softens harsh highs for late-night listening</string>

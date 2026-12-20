@@ -59,7 +59,10 @@ class PlayerViewModel @Inject constructor(
                 runCatching { SoundProfile.valueOf(name) }.getOrNull()
             } ?: SoundProfile.BALANCED
             val savedBands = prefs.customEqBands.first() ?: HorusDspPreset.OPEN_FIT_BALANCED.bandsDb
+            val savedBass = prefs.bassStrength.first()
             musicPlayer.restorePreferences(savedProfile, savedBands)
+            musicPlayer.setStudioToneControls(bassStrength = savedBass)
+            syncMusicStudioToSessionBrain()
         }
     }
 
@@ -187,8 +190,10 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setBassStrength(strength: Int) {
-        musicPlayer.setStudioToneControls(bassStrength = strength)
+        val safeStrength = strength.coerceIn(0, 1000)
+        musicPlayer.setStudioToneControls(bassStrength = safeStrength)
         syncMusicStudioToSessionBrain()
+        viewModelScope.launch { prefs.setBassStrength(safeStrength) }
     }
 
     fun setPreampDb(preampDb: Float) {
@@ -229,7 +234,10 @@ class PlayerViewModel @Inject constructor(
                 runCatching { SoundProfile.valueOf(name) }.getOrNull()
             } ?: SoundProfile.BALANCED
             val savedBands = prefs.customEqBands.first() ?: HorusDspPreset.OPEN_FIT_BALANCED.bandsDb
+            val savedBass = prefs.bassStrength.first()
             musicPlayer.restorePreferences(savedProfile, savedBands)
+            musicPlayer.setStudioToneControls(bassStrength = savedBass)
+            syncMusicStudioToSessionBrain()
         }
     }
 

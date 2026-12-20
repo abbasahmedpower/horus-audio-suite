@@ -120,6 +120,21 @@ object HorusDspMath {
         return BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
     }
 
+    fun highPassBiquad(freqHz: Double = 28.0, q: Double = 0.707, sampleRate: Double = 48000.0): BiquadCoeffs {
+        require(freqHz.isFinite() && freqHz in 10.0..(sampleRate * 0.475))
+        require(q.isFinite() && q in 0.1..24.0)
+        val w0 = 2.0 * PI * freqHz / sampleRate
+        val cosW0 = cos(w0)
+        val alpha = sin(w0) / (2.0 * q)
+        val b0 = (1.0 + cosW0) / 2.0
+        val b1 = -(1.0 + cosW0)
+        val b2 = b0
+        val a0 = 1.0 + alpha
+        val a1 = -2.0 * cosW0
+        val a2 = 1.0 - alpha
+        return BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+    }
+
     fun lowShelfBiquad(freqHz: Double = 80.0, gainDb: Double, q: Double = 0.707, sampleRate: Double = 48000.0): BiquadCoeffs {
         require(freqHz.isFinite() && freqHz in 20.0..(sampleRate * 0.475)) { "Invalid frequency: $freqHz" }
         require(gainDb.isFinite() && gainDb in -24.0..24.0) { "Invalid gain: $gainDb" }

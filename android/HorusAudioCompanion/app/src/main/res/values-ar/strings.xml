@@ -426,6 +426,13 @@
     <string name="boost_target_external_session">جلسة تطبيق خارجي</string>
     <string name="boost_target_none">لا يوجد هدف مرتبط</string>
     <string name="studio_bass_boost_fmt">تعزيز البيس: %1$d%%</string>
+    <string name="studio_bass_boost_title">تعزيز الجهير</string>
+    <string name="studio_bass_boost_status_fmt">الحالة: %1$s</string>
+    <string name="studio_bass_boost_db_fmt">+%.1f ديسيبل</string>
+    <string name="studio_bass_boost_reset">إعادة الضبط إلى 0</string>
+    <string name="studio_dsp_status_internal_active">نشط عبر PCM الداخلي</string>
+    <string name="studio_dsp_status_session0_locked">الجلسة 0 مقفلة/غير مدعومة</string>
+    <string name="studio_dsp_status_bypassed">متجاوز</string>
     <string name="studio_preamp_fmt">مكسب أولي: %1$+.1f dB</string>
     <string name="studio_night_mode_label">الوضع الليلي (ضغط الديناميكية)</string>
     <string name="studio_night_mode_desc">يضغط القمم العالية وينعم الترددات الحادة للاستماع الليلي</string>

@@ -65,6 +65,18 @@ class SoftwarePcmProcessor(
         val bassB2: Double = 0.0,
         val bassA1: Double = 0.0,
         val bassA2: Double = 0.0,
+        val bass2Active: Boolean = false,
+        val bass2B0: Double = 1.0,
+        val bass2B1: Double = 0.0,
+        val bass2B2: Double = 0.0,
+        val bass2A1: Double = 0.0,
+        val bass2A2: Double = 0.0,
+        val hpActive: Boolean = false,
+        val hpB0: Double = 1.0,
+        val hpB1: Double = 0.0,
+        val hpB2: Double = 0.0,
+        val hpA1: Double = 0.0,
+        val hpA2: Double = 0.0,
     )
 
     private val z1L = DoubleArray(10)
@@ -75,6 +87,14 @@ class SoftwarePcmProcessor(
     private var bassZ2L = 0.0
     private var bassZ1R = 0.0
     private var bassZ2R = 0.0
+    private var bass2Z1L = 0.0
+    private var bass2Z2L = 0.0
+    private var bass2Z1R = 0.0
+    private var bass2Z2R = 0.0
+    private var hpZ1L = 0.0
+    private var hpZ2L = 0.0
+    private var hpZ1R = 0.0
+    private var hpZ2R = 0.0
 
     val truePeakLimiter = TruePeakLimiter(
         sampleRate = sampleRate,
@@ -133,6 +153,8 @@ class SoftwarePcmProcessor(
             z1R.fill(0.0)
             z2R.fill(0.0)
             bassZ1L = 0.0; bassZ2L = 0.0; bassZ1R = 0.0; bassZ2R = 0.0
+            bass2Z1L = 0.0; bass2Z2L = 0.0; bass2Z1R = 0.0; bass2Z2R = 0.0
+            hpZ1L = 0.0; hpZ2L = 0.0; hpZ1R = 0.0; hpZ2R = 0.0
         }
     }
 
@@ -142,6 +164,8 @@ class SoftwarePcmProcessor(
         z1R.fill(0.0)
         z2R.fill(0.0)
         bassZ1L = 0.0; bassZ2L = 0.0; bassZ1R = 0.0; bassZ2R = 0.0
+        bass2Z1L = 0.0; bass2Z2L = 0.0; bass2Z1R = 0.0; bass2Z2R = 0.0
+        hpZ1L = 0.0; hpZ2L = 0.0; hpZ1R = 0.0; hpZ2R = 0.0
         truePeakLimiter.reset()
         bypassTruePeakMeter.reset()
     }
@@ -172,18 +196,35 @@ class SoftwarePcmProcessor(
             na2[i] = c.a2
         }
         val clampedBass = bassStrength.coerceIn(0, 1000)
-        val bassGainDb = (clampedBass / 1000.0) * 12.0
+        val bassGainDb = (clampedBass / 1000.0) * 24.0
         val bassActive = clampedBass > 0
-        val bassCoeffs = if (bassActive) HorusDspMath.lowShelfBiquad(80.0, bassGainDb, 0.707, sr) else null
+        val firstGain = bassGainDb.coerceAtMost(12.0)
+        val secondGain = (bassGainDb - 12.0).coerceAtLeast(0.0)
+        val hp = if (bassActive) HorusDspMath.highPassBiquad(28.0, 0.707, sr) else null
+        val bassCoeffs = if (bassActive) HorusDspMath.lowShelfBiquad(75.0, firstGain, 0.707, sr) else null
+        val bass2Coeffs = if (secondGain > 0.0) HorusDspMath.lowShelfBiquad(65.0, secondGain, 0.8, sr) else null
+        val autoHeadroomDb = -(bassGainDb * 0.25).coerceAtMost(6.0)
         filterSnapshot = FilterSnapshot(
             nb0, nb1, nb2, na1, na2,
-            10.0f.pow((preampDb + digitalGainDb) / 20.0f),
+            10.0.pow((preampDb + digitalGainDb + autoHeadroomDb) / 20.0).toFloat(),
             bassActive = bassActive,
             bassB0 = bassCoeffs?.b0 ?: 1.0,
             bassB1 = bassCoeffs?.b1 ?: 0.0,
             bassB2 = bassCoeffs?.b2 ?: 0.0,
             bassA1 = bassCoeffs?.a1 ?: 0.0,
             bassA2 = bassCoeffs?.a2 ?: 0.0,
+            bass2Active = bass2Coeffs != null,
+            bass2B0 = bass2Coeffs?.b0 ?: 1.0,
+            bass2B1 = bass2Coeffs?.b1 ?: 0.0,
+            bass2B2 = bass2Coeffs?.b2 ?: 0.0,
+            bass2A1 = bass2Coeffs?.a1 ?: 0.0,
+            bass2A2 = bass2Coeffs?.a2 ?: 0.0,
+            hpActive = hp != null,
+            hpB0 = hp?.b0 ?: 1.0,
+            hpB1 = hp?.b1 ?: 0.0,
+            hpB2 = hp?.b2 ?: 0.0,
+            hpA1 = hp?.a1 ?: 0.0,
+            hpA2 = hp?.a2 ?: 0.0,
         )
     }
 
@@ -307,16 +348,38 @@ class SoftwarePcmProcessor(
                         r = yR
                     }
                 }
-                if (snap.bassActive) {
-                    val yBL = snap.bassB0 * l + bassZ1L
-                    bassZ1L = snap.bassB1 * l - snap.bassA1 * yBL + bassZ2L
-                    bassZ2L = snap.bassB2 * l - snap.bassA2 * yBL
-                    l = yBL
+                if (snap.hpActive) {
+                    val yL = snap.hpB0 * l + hpZ1L
+                    hpZ1L = snap.hpB1 * l - snap.hpA1 * yL + hpZ2L
+                    hpZ2L = snap.hpB2 * l - snap.hpA2 * yL
+                    l = yL
+                    val yR = snap.hpB0 * r + hpZ1R
+                    hpZ1R = snap.hpB1 * r - snap.hpA1 * yR + hpZ2R
+                    hpZ2R = snap.hpB2 * r - snap.hpA2 * yR
+                    r = yR
 
-                    val yBR = snap.bassB0 * r + bassZ1R
-                    bassZ1R = snap.bassB1 * r - snap.bassA1 * yBR + bassZ2R
-                    bassZ2R = snap.bassB2 * r - snap.bassA2 * yBR
-                    r = yBR
+                    val sL = snap.bassB0 * l + bassZ1L
+                    bassZ1L = snap.bassB1 * l - snap.bassA1 * sL + bassZ2L
+                    bassZ2L = snap.bassB2 * l - snap.bassA2 * sL
+                    l = sL
+                    val sR = snap.bassB0 * r + bassZ1R
+                    bassZ1R = snap.bassB1 * r - snap.bassA1 * sR + bassZ2R
+                    bassZ2R = snap.bassB2 * r - snap.bassA2 * sR
+                    r = sR
+
+                    if (snap.bass2Active) {
+                        val tL = snap.bass2B0 * l + bass2Z1L
+                        bass2Z1L = snap.bass2B1 * l - snap.bass2A1 * tL + bass2Z2L
+                        bass2Z2L = snap.bass2B2 * l - snap.bass2A2 * tL
+                        l = tL
+                        val tR = snap.bass2B0 * r + bass2Z1R
+                        bass2Z1R = snap.bass2B1 * r - snap.bass2A1 * tR + bass2Z2R
+                        bass2Z2R = snap.bass2B2 * r - snap.bass2A2 * tR
+                        r = tR
+                    }
+                    // Gentle low-band saturation after the shelves; bounded and finite.
+                    l = kotlin.math.tanh(l * 1.04)
+                    r = kotlin.math.tanh(r * 1.04)
                 }
                 wetScratch[i] = l.toFloat()
                 wetScratch[i + 1] = r.toFloat()
