@@ -377,9 +377,6 @@ class SoftwarePcmProcessor(
                         bass2Z2R = snap.bass2B2 * r - snap.bass2A2 * tR
                         r = tR
                     }
-                    // Gentle low-band saturation after the shelves; bounded and finite.
-                    l = kotlin.math.tanh(l * 1.04)
-                    r = kotlin.math.tanh(r * 1.04)
                 }
                 wetScratch[i] = l.toFloat()
                 wetScratch[i + 1] = r.toFloat()
