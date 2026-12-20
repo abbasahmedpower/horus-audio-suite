@@ -237,6 +237,7 @@ class HorusBoosterForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var notificationObserverJob: Job? = null
     private var lastForegroundMicActive: Boolean? = null
+    private var lastNotificationStateKey: String? = null
     private var isForegroundStarted = false
     @Volatile
     private var micTransitionInProgress = false
@@ -403,8 +404,31 @@ class HorusBoosterForegroundService : Service() {
         if (lastForegroundMicActive != needsMic) {
             promoteForeground(notif, needsMic)
         } else {
-            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notif)
+            postNotificationIfChanged(notificationStateKey(boost, brain, transp, noiseComp), notif)
         }
+    }
+
+    private fun notificationStateKey(
+        boost: MaxBoostUiState,
+        brain: SessionBrainUiState,
+        transp: TransparencyUiState,
+        noiseComp: NoiseCompensationUiState,
+    ): String = listOf(
+        boost.volumeBoostEnabled,
+        boost.volumeBoostPercent,
+        boost.requestedGainDb,
+        brain.activePlaybackCount,
+        brain.activeRouteKey,
+        transp.isEnabled,
+        noiseComp.isEnabled,
+        noiseComp.speechBandBoostDb,
+        noiseComp.bassCompensationDb,
+    ).joinToString("|")
+
+    private fun postNotificationIfChanged(key: String, notification: Notification) {
+        if (!HorusNotificationStateDeduper.shouldPost(lastNotificationStateKey, key)) return
+        lastNotificationStateKey = key
+        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
     }
 
     private fun startTransparencyFromService(intent: Intent? = null) {
@@ -630,7 +654,7 @@ class HorusBoosterForegroundService : Service() {
                         )
                     }
                 } else {
-                    getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notif)
+                    postNotificationIfChanged(notificationStateKey(boost, brain, transp, noiseComp), notif)
                 }
             }
         }

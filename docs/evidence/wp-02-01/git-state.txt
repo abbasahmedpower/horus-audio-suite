@@ -1,0 +1,24 @@
+## main...origin/main [ahead 38]
+ M AGENTS.md
+ M android/HorusAudioCompanion/app/build.gradle.kts
+ M android/HorusAudioCompanion/app/src/main/AndroidManifest.xml
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/HorusApplication.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/service/HorusBoosterForegroundService.kt
+ M android/HorusAudioCompanion/app/src/test/java/com/horus/audiocompanion/HorusPerformanceBenchmarkTest.kt
+ M android/HorusAudioCompanion/app/src/test/java/com/horus/audiocompanion/service/BoosterFgsMicLifecycleTest.kt
+ M requirements.txt
+ M src/buds_lab/desktop_gui.py
+ M src/buds_lab/engineering_lab/cli.py
+?? .cursor/
+?? .cursorignore
+?? .roorules
+?? AGENT_BOOTSTRAP_PROMPT.txt
+?? GEMINI.md
+?? Python/
+?? android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/service/HorusNotificationStateDeduper.kt
+?? appdata/
+?? docs/agent/
+?? docs/evidence/booster_and_feature_regression_audit.md
+?? docs/evidence/wp-01-16/
+?? docs/evidence/wp-02-01/
+?? src/buds_lab/sentry_init.py

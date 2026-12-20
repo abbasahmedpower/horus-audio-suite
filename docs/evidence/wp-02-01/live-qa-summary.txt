@@ -1,0 +1,6 @@
+adb devices -l: PASS; qwwkus4tca9xvwj7 connected
+pm install -r -t: Success
+record_audio grant: PASS
+MainActivity launch: PASS
+crash logcat: empty
+notification spam proof: not measurable without active booster state playback

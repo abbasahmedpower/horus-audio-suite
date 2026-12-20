@@ -1,0 +1,15 @@
+            extras={
+                android.reduced.images=Boolean (true)
+                android.appInfo=ApplicationInfo (ApplicationInfo{ee4077d com.openai.chatgpt})
+                android.showWhen=Boolean (true)
+            }
+      publicNotification=
+            None
+--
+                android.progress=Integer (0)
+                android.progressMax=Integer (0)
+                android.appInfo=ApplicationInfo (ApplicationInfo{ee4077d com.openai.chatgpt})
+                android.showWhen=Boolean (true)
+                android.largeIcon=null
+                android.infoText=null
+                com.openai.notification.AUTH_SESSION_ID=String (01a172f1-1f51-7515-a187-d311ebba2123)

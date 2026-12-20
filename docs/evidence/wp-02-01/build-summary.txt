@@ -1,0 +1,5 @@
+APK: dist/HORUS-v11.0.0-WP0201-MPV-SPLITDSP-debug.apk
+SHA-256: 4534c7448e0fba85791cbf2828fe2eb7a408292b92a8ce6eb77667922913401c
+Size: 94097334 bytes
+Gradle: BUILD SUCCESSFUL
+App tests: 309 passed; earbuds-core: 4 passed

@@ -12,6 +12,13 @@ import org.junit.Test
  * START_STICKY null-intent safety, permission denial/revocation recovery, and exception fallback.
  */
 class BoosterFgsMicLifecycleTest {
+    @Test
+    fun notificationDeduper_rejectsUnchangedState() {
+        assertTrue(HorusNotificationStateDeduper.shouldPost(null, "state"))
+        assertFalse(HorusNotificationStateDeduper.shouldPost("state", "state"))
+        assertTrue(HorusNotificationStateDeduper.shouldPost("state", "changed"))
+    }
+
 
     private val api36 = 36
     private val mediaPlayback = BoosterFgsMicLifecyclePolicy.FGS_TYPE_MEDIA_PLAYBACK
