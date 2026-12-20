@@ -44,6 +44,7 @@ object HorusLog {
         val safe = redactSecrets(message)
         if (entries.size >= MAX_ENTRIES) entries.removeFirst()
         entries.addLast("$ts [$tag] $safe")
+        runCatching { android.util.Log.i(tag, safe) }
     }
 
     @Synchronized

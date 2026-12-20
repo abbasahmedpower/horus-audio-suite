@@ -65,6 +65,7 @@ internal fun rememberSwitchableExoPlayer(
             runCatching { old.clearVideoSurface() }
             runCatching { old.stop() }
             runCatching { old.release() }
+            delay(100L)
             runCatching { playerView()?.player = null }
             runCatching { textureView()?.let { old.clearVideoTextureView(it) } }
             generation = HorusSurfaceRebindPolicy.nextSurfaceGeneration(generation)
@@ -89,7 +90,19 @@ internal fun rememberSwitchableExoPlayer(
     return SwitchableExoPlayerHandle(player, generation)
 }
 
+internal fun installTextureSurfaceListener(view: TextureView, onReady: (Boolean) -> Unit) {
+    view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+        override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = onReady(HorusSurfaceRebindPolicy.isTextureSurfaceReady(view))
+        override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = onReady(HorusSurfaceRebindPolicy.isTextureSurfaceReady(view))
+        override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean { onReady(false); return true }
+        override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
+    }
+}
+
 internal object HorusSurfaceRebindPolicy {
+    fun isTextureSurfaceReady(view: TextureView): Boolean =
+        view.isAvailable && view.surfaceTexture != null && view.width > 0 && view.height > 0
+
     fun nextSurfaceGeneration(current: Int): Int = current + 1
 
     fun shouldRebindPlayer(currentBoundPlayer: Any?, nextPlayer: Any): Boolean =

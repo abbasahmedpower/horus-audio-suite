@@ -9,6 +9,7 @@ import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.engine.HorusLog
 import com.horus.audiocompanion.media.iptv.HorusIptvRepository
@@ -62,6 +63,7 @@ object HorusExternalPlayerLauncher {
                     if (idx >= 0) idx else 0
                 }
                 val startPos = if (savedPosMs > 1000L) savedPosMs else 0L
+                exoPlayer.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                 exoPlayer.setMediaItems(safeQueue.map { MediaItem.fromUri(it) }, startIdx, startPos)
                 exoPlayer.prepare()
                 exoPlayer.setPlaybackSpeed(speed)

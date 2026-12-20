@@ -44,7 +44,6 @@ import com.horus.audiocompanion.media.iptv.StreamFailoverCoordinator
 import com.horus.audiocompanion.ui.theme.DarkColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
 @OptIn(UnstableApi::class)
 @Composable
 fun HorusVideoPlayerScreen(
@@ -67,7 +66,6 @@ fun HorusVideoPlayerScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val iptvState by HorusIptvRepository.state.collectAsState()
-
     var isPlaying by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -85,7 +83,6 @@ fun HorusVideoPlayerScreen(
     var activeAudioSessionId by remember { mutableIntStateOf(0) }; var panels by remember { mutableStateOf(VideoOverlayPanelFlags()) }
     var studioState by remember { mutableStateOf(VideoStudioDspState(dspEnabled = externalBoostEnabled, boostDb = externalBoostDb)) }
     var audioTracks by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }; var textTracks by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
-
     val initialBrightness = remember(context) { HorusSurfaceRebindPolicy.resolveInitialBrightness(context) }
     var brightness by remember { mutableFloatStateOf(initialBrightness) }
     var verticalGestureSide by remember { mutableStateOf<String?>(null) }; var verticalGestureFraction by remember { mutableFloatStateOf(0.5f) }
@@ -98,13 +95,12 @@ fun HorusVideoPlayerScreen(
     var repeatMode by rememberSaveable { mutableStateOf(VideoRepeatMode.OFF) }
     var abRepeatStartMs by remember { mutableStateOf<Long?>(null) }; var abRepeatEndMs by remember { mutableStateOf<Long?>(null) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }; var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
+    var surfaceReady by remember { mutableStateOf(false) }
     var pendingSwitchSnapshot by remember { mutableStateOf<DecoderSwitchSnapshot?>(null) }
     var decoderFallbackTried by remember(videoUri) { mutableStateOf(false) }
-
     HorusVideoBackHandler(context, panels, showQuickActions, { panels = it }, { showQuickActions = false }) {
         isLandscapeLocked = false; onBack()
     }
-
     val supportedDecoders = remember { DeviceCodecInspector.listSupportedVideoDecoders() }
     val outputSettings by remember(context) { com.horus.audiocompanion.data.HorusPreferencesRepository(context).videoOutputSettings }.collectAsState(initial = VideoOutputSettings())
     var decoderPrefManuallyChanged by rememberSaveable { mutableStateOf(false) }
@@ -113,7 +109,6 @@ fun HorusVideoPlayerScreen(
     val failoverCoordinator = remember(videoUri, iptvState.backupStreamUrl) {
         StreamFailoverCoordinator(videoUri?.toString().orEmpty(), listOfNotNull(iptvState.backupStreamUrl))
     }
-
     fun pushStudioDsp(next: VideoStudioDspState) {
         val passthrough = outputSettings.hdmiAudioMode == HdmiAudioOutputMode.HDMI_PASSTHROUGH
         studioState = HorusSurfaceRebindPolicy.syncBoostToProcessor(horusAudioProcessor, next, externalBoostEnabled, next.boostDb, passthrough)
@@ -124,7 +119,6 @@ fun HorusVideoPlayerScreen(
     fun applyBrightness(norm: Float) { brightness = norm; HorusSurfaceRebindPolicy.applyWindowBrightness(context, norm) }
 
     val (exoPlayer, playerGeneration) = rememberSwitchableExoPlayer(context, horusAudioProcessor, iptvState.customUserAgent, decoderPref, { playerViewRef }, { textureViewRef }) { pendingSwitchSnapshot = it }
-
     LaunchedEffect(externalBoostEnabled, externalBoostDb, outputSettings.hdmiAudioMode, exoPlayer) {
         val passthrough = outputSettings.hdmiAudioMode == HdmiAudioOutputMode.HDMI_PASSTHROUGH
         studioState = HorusSurfaceRebindPolicy.syncBoostToProcessor(horusAudioProcessor, studioState, externalBoostEnabled, externalBoostDb, passthrough)
@@ -159,6 +153,7 @@ fun HorusVideoPlayerScreen(
                 }
             },
             onCancelNoFrameWatchdog = { watchdogJob.cancel() },
+            onFirstFrameRendered = { exoPlayer.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT) },
             onMediaItemTransition = { nextUri -> if (nextUri != null && nextUri != videoUri) onSelectStreamUri(nextUri) },
         )
         val analyticsListener = createHorusDecoderAnalyticsListener({ decoderPref }, { playerGeneration }) { gestureHudText = it }
@@ -174,9 +169,11 @@ fun HorusVideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(videoUri, exoPlayer) {
+    LaunchedEffect(videoUri, exoPlayer, surfaceReady) {
         if (videoUri == null) {
             runCatching { exoPlayer.stop() }; isPlaying = false
+        } else if (!surfaceReady) {
+            return@LaunchedEffect
         } else if (!HorusVideoUriValidator.isSafePlaybackUri(videoUri.toString())) {
             runCatching { exoPlayer.stop() }; isPlaying = false
             val refusal = "Blocked unsafe media URI scheme or restricted path"
@@ -231,11 +228,14 @@ fun HorusVideoPlayerScreen(
                         (LayoutInflater.from(ctx).inflate(R.layout.view_horus_video_player, null, false) as PlayerView).apply {
                             player = exoPlayer; useController = false; resizeMode = media3ResizeMode; playerViewRef = this
                             textureViewRef = videoSurfaceView as? TextureView
+                            textureViewRef?.let { installTextureSurfaceListener(it) { surfaceReady = it } }
+                            surfaceReady = textureViewRef?.let(HorusSurfaceRebindPolicy::isTextureSurfaceReady) == true
                         }
                     },
                     update = { view ->
                         playerViewRef = view; if (view.player !== exoPlayer) { view.player = exoPlayer; view.onResume() }
                         view.resizeMode = media3ResizeMode; textureViewRef = view.videoSurfaceView as? TextureView
+                        surfaceReady = textureViewRef?.let(HorusSurfaceRebindPolicy::isTextureSurfaceReady) == true
                     },
                     onRelease = { view -> view.player = null },
                     modifier = videoModifier.graphicsLayer(scaleX = zoomScale, scaleY = zoomScale).horusVideoGestures(

@@ -140,6 +140,7 @@ internal object HorusVideoExoPlayerFactory {
         onDecoderFailure: (PlaybackException) -> Boolean = { false },
         onStartNoFrameWatchdog: () -> Unit = {},
         onCancelNoFrameWatchdog: () -> Unit = {},
+        onFirstFrameRendered: () -> Unit = {},
         onMediaItemTransition: (Uri?) -> Unit = {},
     ): Player.Listener = object : Player.Listener {
         private var hasRenderedFrame = false
@@ -180,6 +181,7 @@ internal object HorusVideoExoPlayerFactory {
         override fun onRenderedFirstFrame() {
             hasRenderedFrame = true
             onCancelNoFrameWatchdog()
+            onFirstFrameRendered()
         }
 
         override fun onPlayerError(error: PlaybackException) {

@@ -1,0 +1,28 @@
+## main...origin/main [ahead 36]
+ M AGENTS.md
+ M android/HorusAudioCompanion/app/build.gradle.kts
+ M android/HorusAudioCompanion/app/src/main/AndroidManifest.xml
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/HorusApplication.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/audio/HorusPcmPlayer.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/engine/HorusLog.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/media/video/HorusExternalPlayerLauncher.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/media/video/HorusVideoExoPlayerHolder.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/media/video/HorusVideoPlayerHost.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/media/video/HorusVideoScreen.kt
+ M android/HorusAudioCompanion/app/src/test/java/com/horus/audiocompanion/HorusPerformanceBenchmarkTest.kt
+ M android/HorusAudioCompanion/app/src/test/java/com/horus/audiocompanion/audio/HorusEqAndBassResponseTest.kt
+ M requirements.txt
+ M src/buds_lab/desktop_gui.py
+ M src/buds_lab/engineering_lab/cli.py
+?? .cursor/
+?? .cursorignore
+?? .roorules
+?? AGENT_BOOTSTRAP_PROMPT.txt
+?? GEMINI.md
+?? Python/
+?? appdata/
+?? docs/agent/
+?? docs/evidence/booster_and_feature_regression_audit.md
+?? docs/evidence/wp-01-16/
+?? docs/evidence/wp-01-18/
+?? src/buds_lab/sentry_init.py
