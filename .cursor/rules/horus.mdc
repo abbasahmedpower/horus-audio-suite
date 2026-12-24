@@ -1,0 +1,13 @@
+---
+description: HORUS Audio Suite Principal Architecture, Audio DSP, Media & UI Rules
+globs:
+alwaysApply: true
+---
+
+# HORUS Engineering & Troubleshooting Mandate
+1. **Read Before Edit:** Always read the exact target files before modifying. Never rewrite the entire app from scratch; refactor surgically module by module.
+2. **Clean-Room Only:** Never copy decompiled third-party code, assets, or proprietary `.so` binaries. Use official open-source Maven/Cargo libraries (e.g., Media3, `org.videolan.android:libvlc-all`, Coil, Rust crates).
+3. **Android 14-16 Service Compliance:** Any background audio boost or microphone transparency engine MUST run inside a properly declared `ForegroundService` (`mediaPlayback` / `microphone`) with deterministic teardown and AudioFocus recovery.
+4. **Honest Hardware vs Virtual ANC:** Never fake hardware ANC on Bluetooth A2DP. Always ask/let the user choose between Headset Hardware ANC and HORUS Virtual Mode; if the headset lacks hardware ANC, clearly state it and offer HORUS Virtual Mode (Adaptive LMS on wired/USB/PC, Adaptive Noise Compensation + Mic NR on Bluetooth).
+5. **UI Reference & Bilingual Parity:** Follow `stitch_horus_audio_super_app_system/horus_audio_design_system.md` tokens. Every user-visible string must exist in BOTH `res/values/strings.xml` and `res/values-ar/strings.xml` with zero hardcoded UI text.
+6. **Mandatory Verification:** After every task, run `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest` (and `cargo test` when editing Rust). If an Android device is connected via `adb`, install the debug APK and verify logs/behavior.

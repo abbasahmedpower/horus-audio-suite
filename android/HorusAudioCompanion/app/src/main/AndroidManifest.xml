@@ -33,6 +33,11 @@
     <!-- Experimental Transparency Monitor (requested strictly in-context when enabled) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- WP-02.01D direct-DUMP mode: required only for owner-authorized `adb shell pm grant`; never self-granted; optional for Play/non-DUMP builds -->
+    <uses-permission
+        android:name="android.permission.DUMP"
+        tools:ignore="ProtectedPermissions" />
+
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <application
@@ -46,6 +51,9 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Horus">
+        <meta-data
+            android:name="io.sentry.auto-init"
+            android:value="false" />
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"

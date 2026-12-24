@@ -1,0 +1,10 @@
+﻿root           606     2          0      0 0                   0 I [kworker/R-usb_audio_wq]
+root           658     2          0      0 0                   0 I [kworker/R-audio_ipi_dump_workqueue]
+audioserver   1515     1   12074968  16488 0                   0 S android.hardware.audio.service-aidl.mediatek
+audioserver   1601     1   12515468  28704 0                   0 S audioserver
+audioserver   1613     1   10844948   4432 0                   0 S android.hardware.audio.parameter_parser.service
+u0_a593       1887  1490   42441640 142276 0                   0 S audio.volumebooster.pro
+u0_a206       8831  1490   15777040 102988 0                   0 S com.milink.service:audio
+u0_a709      11225  1490   15628056  95380 0                   0 S com.pittvandewitt.wavelet:service
+u0_a208      12950  1490   15849588 117640 0                   0 S com.miui.misound
+u0_a720      29263  1490   17329136 397668 0                   0 S com.horus.audiocompanion

@@ -1,0 +1,25 @@
+targeted: :app:testDebugUnitTest --tests HorusDecoderSwitchTest --tests HorusEqAndBassResponseTest
+targeted exit: 0
+full: :earbuds-core:test :app:testDebugUnitTest :app:assembleDebug
+full exit: 0
+app unit report summary:
+<testsuite name="com.horus.audiocompanion.AcousticLocatorAndPlayerDspTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:32" hostname="DESKTOP-HNQ4HU5" time="0.047">
+<testsuite name="com.horus.audiocompanion.AuthoritativeRepoMigrationTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:32" hostname="DESKTOP-HNQ4HU5" time="0.004">
+<testsuite name="com.horus.audiocompanion.BleScannerManagerTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:32" hostname="DESKTOP-HNQ4HU5" time="0.013">
+<testsuite name="com.horus.audiocompanion.CrossLanguageParityTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:32" hostname="DESKTOP-HNQ4HU5" time="0.036">
+<testsuite name="com.horus.audiocompanion.DeviceIdentityEvaluatorTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:32" hostname="DESKTOP-HNQ4HU5" time="0.006">
+<testsuite name="com.horus.audiocompanion.EarbudsIdentityAndImageTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:32" hostname="DESKTOP-HNQ4HU5" time="0.066">
+<testsuite name="com.horus.audiocompanion.ExternalPlayerRoutingTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:32" hostname="DESKTOP-HNQ4HU5" time="0.006">
+<testsuite name="com.horus.audiocompanion.FastPairDecoderTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:32" hostname="DESKTOP-HNQ4HU5" time="0.434">
+<testsuite name="com.horus.audiocompanion.HorusEngineTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:32" hostname="DESKTOP-HNQ4HU5" time="0.06">
+<testsuite name="com.horus.audiocompanion.HorusPerformanceBenchmarkTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:32" hostname="DESKTOP-HNQ4HU5" time="0.296">
+<testsuite name="com.horus.audiocompanion.HorusSecurityAuditTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:33" hostname="DESKTOP-HNQ4HU5" time="0.802">
+<testsuite name="com.horus.audiocompanion.HorusVirtualAncMaskingTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:33" hostname="DESKTOP-HNQ4HU5" time="0.009">
+<testsuite name="com.horus.audiocompanion.LanMultipointTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:33" hostname="DESKTOP-HNQ4HU5" time="0.037">
+<testsuite name="com.horus.audiocompanion.MultipointStatusManagerTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:34" hostname="DESKTOP-HNQ4HU5" time="0.022">
+<testsuite name="com.horus.audiocompanion.QuickPanelFormatTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:34" hostname="DESKTOP-HNQ4HU5" time="0.002">
+<testsuite name="com.horus.audiocompanion.TouchGuardTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:34" hostname="DESKTOP-HNQ4HU5" time="0.011">
+<testsuite name="com.horus.audiocompanion.audio.AcousticLocatorEngineTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:34" hostname="DESKTOP-HNQ4HU5" time="0.01">
+<testsuite name="com.horus.audiocompanion.audio.ActiveMicCoordinatorTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:34" hostname="DESKTOP-HNQ4HU5" time="0.197">
+<testsuite name="com.horus.audiocompanion.audio.AudioSessionCoordinatorTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:34" hostname="DESKTOP-HNQ4HU5" time="0.003">
+<testsuite name="com.horus.audiocompanion.audio.AvSyncCompensationTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-19T23:54:34" hostname="DESKTOP-HNQ4HU5" time="0.003">

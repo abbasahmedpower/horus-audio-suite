@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.bluetooth.ActiveBluetoothCodecSnapshot
+import com.horus.audiocompanion.bluetooth.AndroidReadOnlyBlePort
 import com.horus.audiocompanion.bluetooth.BinaryTriageMetadata
 import com.horus.audiocompanion.bluetooth.BluetoothCodecFormatter
 import com.horus.audiocompanion.bluetooth.BluetoothCodecPreference
@@ -41,12 +42,10 @@ import com.horus.audiocompanion.bluetooth.EarbudsIdentityResolver
 import com.horus.audiocompanion.bluetooth.FirmwareAnalyzer
 import com.horus.audiocompanion.bluetooth.FirmwareUpdateCheckResult
 import com.horus.audiocompanion.bluetooth.PerDeviceAudioProfile
-import com.horus.audiocompanion.bluetooth.ReadOnlyBlePort
 import com.horus.audiocompanion.bluetooth.TelemetrySource
 import com.horus.audiocompanion.capability.DeviceCapabilityPackParser
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
-import java.util.UUID
 import kotlin.math.roundToInt
 
 private const val MAX_OFFLINE_FW_BYTES = 8 * 1024 * 1024
@@ -72,12 +71,10 @@ fun EarbudsCapabilitiesAndFirmwareScreen(
         val packs = DeviceCapabilityPackParser.loadFromAssets(context)
         DeviceCapabilityPackParser.capabilitiesForModel(packs, resolved.modelId)
     }
-    val analyzer = remember {
+    val analyzer = remember(snap.deviceAddress) {
         FirmwareAnalyzer(
-            blePort = object : ReadOnlyBlePort {
-                override suspend fun readCharacteristic(serviceUuid: UUID, characteristicUuid: UUID): Result<ByteArray> =
-                    Result.failure(UnsupportedOperationException("Read-only offline inspection"))
-            },
+            blePort = snap.deviceAddress?.let { AndroidReadOnlyBlePort(context, it) }
+                ?: AndroidReadOnlyBlePort.unavailable("No Bluetooth device address is selected"),
         )
     }
 
@@ -173,6 +170,10 @@ fun EarbudsCapabilitiesAndFirmwareScreen(
                     }
                 }
             }
+        }
+
+        item {
+            ChargingCaseAndDiagnosticsCard(snap = snap, activeCodec = activeCodec)
         }
 
         item {

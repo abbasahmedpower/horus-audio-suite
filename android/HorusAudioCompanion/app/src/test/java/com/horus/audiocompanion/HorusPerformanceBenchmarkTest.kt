@@ -20,8 +20,8 @@ class HorusPerformanceBenchmarkTest {
         val block = FloatArray(1024) { idx ->
             (0.5 * sin(2.0 * PI * 1000.0 * (idx / 2) / 48000.0)).toFloat()
         }
-        // Warmup
-        repeat(60) { proc.processStereoInterleaved(block, bypass = false) }
+        // Warmup (allow HotSpot C2 tier-4 compilation before measuring)
+        repeat(300) { proc.processStereoInterleaved(block, bypass = false) }
 
         val blocks = 200
         val t0 = System.nanoTime()

@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.horus.audiocompanion.R
+import com.horus.audiocompanion.ai.HorusAiTelemetryState
 import com.horus.audiocompanion.audio.SessionBrainUiState
 import com.horus.audiocompanion.audio.anc.DualMicCaptureSessionSnapshot
 import com.horus.audiocompanion.audio.anc.LatencyLabRecord
@@ -79,6 +80,12 @@ fun LabSettingsHubScreen(
     ancLabBusy: Boolean = false,
     onRunLatencyLab: () -> Unit = {},
     onRunDualMicProbe: () -> Unit = {},
+    onLimiterExperimentChanged: (Boolean) -> Unit = {},
+    onBuildOemDiagnosticsReport: () -> String = { "" },
+    onToggleEnhancedTracking: (Boolean) -> Unit = {},
+    onReconcileEnhancedSessions: () -> Unit = {},
+    aiRuntimeTelemetry: HorusAiTelemetryState = HorusAiTelemetryState(),
+    onToggleAiRuntime: (Boolean) -> Unit = {},
 ) {
     var activeSegment by remember(initialSegment) { mutableStateOf(initialSegment) }
     val segments = LabSettingsSegment.entries
@@ -120,6 +127,8 @@ fun LabSettingsHubScreen(
                 ancLabBusy = ancLabBusy,
                 onRunLatencyLab = onRunLatencyLab,
                 onRunDualMicProbe = onRunDualMicProbe,
+                aiRuntimeTelemetry = aiRuntimeTelemetry,
+                onToggleAiRuntime = onToggleAiRuntime,
             )
             LabSettingsSegment.SETTINGS -> HorusSettingsScreen(
                 settingsSnapshot = settingsSnapshot,
@@ -139,6 +148,12 @@ fun LabSettingsHubScreen(
                 onCheckUpdates = onCheckUpdates,
                 updateStatusText = updateStatusText,
                 selectedDeviceAddress = selectedDeviceAddress,
+                oemTelemetry = sessionBrainState.oemTelemetry,
+                onLimiterExperimentChanged = onLimiterExperimentChanged,
+                onBuildOemDiagnosticsReport = onBuildOemDiagnosticsReport,
+                enhancedTrackingState = sessionBrainState.enhancedTrackingState,
+                onToggleEnhancedTracking = onToggleEnhancedTracking,
+                onReconcileEnhancedSessions = onReconcileEnhancedSessions,
                 onBack = { activeSegment = LabSettingsSegment.DIAGNOSTICS },
             )
             LabSettingsSegment.ABOUT -> Column(

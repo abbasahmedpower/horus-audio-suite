@@ -1,0 +1,481 @@
+{
+  "schema_version": 1,
+  "catalog_version": "2026.12.23",
+  "description": "HORUS R11-WP01 Canonical Single-Source Device Catalog & Per-Capability E0..E5 Evidence Registry. All runtime readers project from this file.",
+  "models": [
+    {
+      "catalog_model_id": "XIAOMI_M2231E1",
+      "legacy_model_id": "M2231E1",
+      "manufacturer": "Xiaomi",
+      "product_family": "Redmi Buds",
+      "marketing_model_name": "Xiaomi Redmi Buds 4 Lite",
+      "exact_bt_names": [
+        "Redmi Buds 4 Lite",
+        "M2231E1"
+      ],
+      "form_factor": "STEM_TWS",
+      "charging_case_type": "CASE_BATTERY_NOT_EXPOSED",
+      "hardware_revision_scope": "M2231E1",
+      "revision_limitation": "Observed on owner unit only (Redmi Note 13 Pro, Android 16 / HyperOS 3.0); retail hardware revisions may vary.",
+      "firmware_range": "observed-unknown",
+      "color_variant": "default",
+      "fast_pair_model_ids": ["08c750"],
+      "company_ids": ["0x038F"],
+      "sdp_vendor_ids": ["0x02B0"],
+      "sdp_product_ids": ["0x042C"],
+      "supported_codecs": ["SBC"],
+      "adapter_ids": ["horus.generic.bt.audio.v1"],
+      "artwork_key": "redmi_buds_4_lite",
+      "bundled_vector_key": "ic_earbuds_redmi_4_lite",
+      "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
+      "source_url": "https://www.mi.com/global/product/redmi-buds-4-lite/specs",
+      "firmware_source_url": "https://www.mi.com/global/product/redmi-buds-4-lite/specs",
+      "last_verified_date": "2026-12-10",
+      "verification_state": "OWNER_DEVICE_VERIFIED",
+      "identity_evidence_level": "E4_VALIDATED",
+      "provenance_notes": "Physical capture in docs/evidence/boost/bt_dump_baseline.txt lines 287 (SDP 02B0:042C) and 358 (FAST_PAIR_08c750, untethered_case_battery=-1), docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md, and research_archive/gatt_dump.txt.",
+      "evidence_sources": [
+        "docs/evidence/boost/bt_dump_baseline.txt#L287",
+        "docs/evidence/boost/bt_dump_baseline.txt#L358",
+        "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+        "research_archive/gatt_dump.txt",
+        "https://www.mi.com/global/product/redmi-buds-4-lite/specs"
+      ],
+      "capabilities": {
+        "AUDIO_HARDWARE_ANC": "UNSUPPORTED_BY_HARDWARE",
+        "BATTERY_CASE": "UNSUPPORTED_BY_PROTOCOL",
+        "AUDIO_SOFTWARE_EQ": "SUPPORTED_AND_VERIFIED",
+        "OPERATION_FIRMWARE_UPDATE": "NEEDS_OFFICIAL_APP"
+      },
+      "capability_evidence": [
+        {
+          "capability_key": "identity_fast_pair_sdp",
+          "capability_id": "IDENTIFICATION_MODEL",
+          "state": "VALIDATED",
+          "evidence_level": "E4_VALIDATED",
+          "confidence_score": 0.98,
+          "protocol_or_transport": "BLE_FAST_PAIR_0xFE2C+CLASSIC_SDP",
+          "capture_reference": "docs/evidence/boost/bt_dump_baseline.txt#L287",
+          "verified_date": "2026-12-10",
+          "notes": "Confirmed FAST_PAIR_08c750 and Classic SDP VID=0x02B0 / PID=0x042C (CoD 0x240404) on owner M2231E1 unit."
+        },
+        {
+          "capability_key": "passive_fast_pair_battery",
+          "capability_id": "BATTERY_LEFT",
+          "state": "VALIDATED",
+          "evidence_level": "E4_VALIDATED",
+          "confidence_score": 0.95,
+          "protocol_or_transport": "BLE_FAST_PAIR_0xFE2C",
+          "capture_reference": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+          "verified_date": "2026-12-10",
+          "notes": "L/R battery observed via passive 0xFE2C Fast Pair broadcasts and Android dumpsys untethered fields."
+        },
+        {
+          "capability_key": "case_battery_telemetry",
+          "capability_id": "BATTERY_CASE",
+          "state": "UNAVAILABLE",
+          "evidence_level": "E4_VALIDATED",
+          "confidence_score": 0.95,
+          "protocol_or_transport": "BLE_FAST_PAIR_0xFE2C",
+          "capture_reference": "docs/evidence/boost/bt_dump_baseline.txt#L358",
+          "verified_date": "2026-12-10",
+          "notes": "Observed untethered_case_battery=-1 and 0x7F sentinel; case battery is not exposed and must never display as 0%."
+        },
+        {
+          "capability_key": "active_a2dp_codec_read",
+          "capability_id": "AUDIO_CODEC_OBSERVATION",
+          "state": "VALIDATED",
+          "evidence_level": "E4_VALIDATED",
+          "confidence_score": 0.95,
+          "protocol_or_transport": "BLUETOOTH_CLASSIC_A2DP",
+          "capture_reference": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+          "verified_date": "2026-12-10",
+          "notes": "Verified SBC-only on physical headset (optional codec support=0; LE_AUDIO=-1)."
+        },
+        {
+          "capability_key": "gatt_battery_service_0x180f",
+          "capability_id": "PLATFORM_GATT_ACCESS",
+          "state": "UNSUPPORTED",
+          "evidence_level": "E4_VALIDATED",
+          "confidence_score": 0.98,
+          "protocol_or_transport": "BLE_GATT",
+          "capture_reference": "research_archive/gatt_dump.txt",
+          "verified_date": "2026-12-10",
+          "notes": "0x180F BAS absent in live GATT dump (only 0x1800 GAP, 0x1801 GATT, and 0xFE2C Fast Pair exposed)."
+        },
+        {
+          "capability_key": "gatt_device_info_0x180a",
+          "capability_id": "IDENTIFICATION_FIRMWARE",
+          "state": "UNSUPPORTED",
+          "evidence_level": "E4_VALIDATED",
+          "confidence_score": 0.98,
+          "protocol_or_transport": "BLE_GATT",
+          "capture_reference": "research_archive/gatt_dump.txt",
+          "verified_date": "2026-12-10",
+          "notes": "0x180A DIS (including 0x2A26 firmware revision) is not exposed over standard BLE GATT."
+        },
+        {
+          "capability_key": "classic_spp_0x1101",
+          "state": "OBSERVED",
+          "evidence_level": "E1_OBSERVED",
+          "confidence_score": 0.85,
+          "protocol_or_transport": "BLUETOOTH_CLASSIC_RFCOMM",
+          "capture_reference": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+          "verified_date": "2026-12-10",
+          "notes": "0x1101 SPP service UUID observed in Classic SDP; protocol framing and version commands are NOT_TESTED pending BTSnoop capture."
+        },
+        {
+          "capability_key": "classic_spp_0x1101_protocol",
+          "state": "NOT_TESTED",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "BLUETOOTH_CLASSIC_RFCOMM",
+          "notes": "SPP command/response protocol unobserved; requires passive HCI BTSnoop capture."
+        },
+        {
+          "capability_key": "hardware_anc",
+          "capability_id": "AUDIO_HARDWARE_ANC",
+          "state": "BLOCKED_BY_HARDWARE",
+          "evidence_level": "E4_VALIDATED",
+          "confidence_score": 0.98,
+          "protocol_or_transport": "HARDWARE_SPEC",
+          "capture_reference": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+          "verified_date": "2026-12-10",
+          "notes": "Open-fit passive earbud with no hardware ANC or transparency DSP."
+        },
+        {
+          "capability_key": "charge_cycle_count",
+          "state": "UNSUPPORTED",
+          "evidence_level": "E4_VALIDATED",
+          "confidence_score": 0.95,
+          "protocol_or_transport": "BLE_FAST_PAIR_0xFE2C",
+          "capture_reference": "docs/reports/REDMI_BUDS_4_LITE_EVIDENCE.md",
+          "verified_date": "2026-12-10",
+          "notes": "Never exposed by Fast Pair or GATT on M2231E1."
+        },
+        {
+          "capability_key": "native_touch_remapping",
+          "capability_id": "CONTROL_TOUCH_GESTURES",
+          "state": "UNKNOWN",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "UNKNOWN",
+          "capture_reference": "research_archive/gatt_dump.txt",
+          "notes": "No documented GATT/SPP write specification; writes blocked by SafetyGate."
+        },
+        {
+          "capability_key": "firmware_readback",
+          "state": "UNKNOWN",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "UNKNOWN",
+          "notes": "No live wireless firmware readback mechanism observed or verified."
+        },
+        {
+          "capability_key": "firmware_flashing",
+          "capability_id": "OPERATION_FIRMWARE_UPDATE",
+          "state": "BLOCKED_BY_SECURITY",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "UNKNOWN",
+          "capture_reference": "docs/FIRMWARE_COMPATIBILITY.md",
+          "notes": "No verified signed update protocol, signature trust chain, or brick recovery path; flashing permanently blocked."
+        }
+      ]
+    },
+    {
+      "catalog_model_id": "BOSE_NC700_CD8256",
+      "legacy_model_id": "0xCD8256",
+      "manufacturer": "Bose",
+      "product_family": "Noise Cancelling Headphones",
+      "marketing_model_name": "Bose Noise Cancelling Headphones 700",
+      "exact_bt_names": [
+        "Bose NC 700 Headphones",
+        "Bose NC 700"
+      ],
+      "form_factor": "OVER_EAR_HEADPHONE",
+      "charging_case_type": "CASE_BATTERY_NOT_EXPOSED",
+      "fast_pair_model_ids": ["cd8256"],
+      "company_ids": ["0x009E"],
+      "supported_codecs": ["SBC", "AAC"],
+      "adapter_ids": ["horus.generic.bt.audio.v1"],
+      "artwork_key": "over_ear_headphones",
+      "bundled_vector_key": "ic_earbuds_over_ear",
+      "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
+      "published_firmware_version": "1.8.2",
+      "firmware_source_url": "https://www.bose.com/support",
+      "source_url": "https://developers.google.com/nearby/fast-pair/specifications/configuration",
+      "last_verified_date": "2026-12-10",
+      "verification_state": "RESEARCH_ONLY",
+      "provenance_confidence": "PROBABLE",
+      "identity_evidence_level": "E0_UNKNOWN",
+      "provenance_notes": "Unverified catalog reference (no local physical capture; cd8256 attribution is PROBABLE/E0_UNKNOWN pending hardware confirmation).",
+      "evidence_sources": ["https://developers.google.com/nearby/fast-pair/specifications/configuration"],
+      "capabilities": {
+        "AUDIO_HARDWARE_ANC": "NEEDS_OFFICIAL_APP",
+        "AUDIO_SOFTWARE_EQ": "SUPPORTED_AND_VERIFIED",
+        "OPERATION_FIRMWARE_UPDATE": "NEEDS_OFFICIAL_APP"
+      },
+      "capability_evidence": [
+        {
+          "capability_key": "passive_fast_pair_battery",
+          "state": "NOT_TESTED",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "BLE_FAST_PAIR_0xFE2C",
+          "notes": "No physical Bose NC 700 capture in repository."
+        },
+        {
+          "capability_key": "charge_cycle_count",
+          "state": "UNKNOWN",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "UNKNOWN",
+          "notes": "Not verified on physical hardware."
+        },
+        {
+          "capability_key": "firmware_flashing",
+          "capability_id": "OPERATION_FIRMWARE_UPDATE",
+          "state": "BLOCKED_BY_SECURITY",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "UNKNOWN",
+          "capture_reference": "docs/FIRMWARE_COMPATIBILITY.md",
+          "notes": "Firmware flashing is permanently blocked in HORUS; use official manufacturer app."
+        }
+      ]
+    },
+    {
+      "catalog_model_id": "APPLE_2024",
+      "legacy_model_id": "APPLE_2024",
+      "manufacturer": "Apple",
+      "product_family": "AirPods",
+      "marketing_model_name": "Apple AirPods Pro (2nd Gen USB-C)",
+      "exact_bt_names": [
+        "AirPods Pro"
+      ],
+      "form_factor": "STEM_TWS",
+      "charging_case_type": "INDEPENDENTLY_OBSERVABLE",
+      "fast_pair_model_ids": [],
+      "company_ids": ["0x004C"],
+      "supported_codecs": ["SBC", "AAC"],
+      "adapter_ids": ["horus.apple.continuity.readonly.v1"],
+      "artwork_key": "generic_earbuds",
+      "bundled_vector_key": "ic_earbuds_generic",
+      "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
+      "source_url": "https://www.bluetooth.com/specifications/assigned-numbers/",
+      "last_verified_date": "2026-12-23",
+      "verification_state": "RESEARCH_ONLY",
+      "identity_evidence_level": "E0_UNKNOWN",
+      "provenance_notes": "Parser unit-tested on synthetic vectors only; zero physical AirPods/Beats captures in repository.",
+      "evidence_sources": ["Bluetooth SIG Company ID 0x004C"],
+      "capabilities": {
+        "BATTERY_LEFT": "SUPPORTED_NOT_TESTED",
+        "BATTERY_RIGHT": "SUPPORTED_NOT_TESTED",
+        "BATTERY_CASE": "SUPPORTED_NOT_TESTED",
+        "AUDIO_HARDWARE_ANC": "UNSUPPORTED_BY_PROTOCOL",
+        "OPERATION_FIND_CASE_SPEAKER": "UNSUPPORTED_BY_PROTOCOL",
+        "OPERATION_FIRMWARE_UPDATE": "NEEDS_OFFICIAL_APP"
+      },
+      "capability_evidence": [
+        {
+          "capability_key": "apple_continuity_battery",
+          "capability_id": "BATTERY_LEFT",
+          "state": "NOT_TESTED",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "BLE_APPLE_CONTINUITY_0x004C",
+          "notes": "Parser verified on synthetic vectors only; physical hardware capture pending."
+        },
+        {
+          "capability_key": "firmware_flashing",
+          "capability_id": "OPERATION_FIRMWARE_UPDATE",
+          "state": "BLOCKED_BY_SECURITY",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "APPLE_PROPRIETARY_OTA",
+          "notes": "Apple-signed OTA only; firmware flashing blocked."
+        }
+      ]
+    },
+    {
+      "catalog_model_id": "GOOGLE_00000A",
+      "legacy_model_id": "0x00000A",
+      "manufacturer": "Google",
+      "product_family": "Fast Pair Reference",
+      "marketing_model_name": "Google Fast Pair Reference",
+      "exact_bt_names": [
+        "Fast Pair Reference"
+      ],
+      "form_factor": "IN_EAR_TWS",
+      "charging_case_type": "RELAYED_THROUGH_EARBUDS",
+      "fast_pair_model_ids": ["00000a"],
+      "company_ids": ["0x00E0"],
+      "supported_codecs": ["SBC"],
+      "adapter_ids": ["horus.generic.bt.audio.v1"],
+      "artwork_key": "generic_earbuds",
+      "bundled_vector_key": "ic_earbuds_generic",
+      "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
+      "firmware_source_url": "https://developers.google.com/nearby/fast-pair/specification/advanced/cryptographic-test-cases",
+      "source_url": "https://developers.google.com/nearby/fast-pair/specification/advanced/cryptographic-test-cases",
+      "last_verified_date": "2026-12-10",
+      "verification_state": "RESEARCH_ONLY",
+      "identity_evidence_level": "E0_UNKNOWN",
+      "provenance_notes": "Google Fast Pair anti-spoofing specification test reference Model ID 0x00000A (no physical device).",
+      "evidence_sources": [
+        "https://developers.google.com/nearby/fast-pair/specification/advanced/cryptographic-test-cases"
+      ],
+      "capabilities": {
+        "OPERATION_FIRMWARE_UPDATE": "NEEDS_OFFICIAL_APP"
+      },
+      "capability_evidence": [
+        {
+          "capability_key": "passive_fast_pair_battery",
+          "state": "NOT_TESTED",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "BLE_FAST_PAIR_0xFE2C",
+          "notes": "Specification reference test vector only."
+        },
+        {
+          "capability_key": "firmware_flashing",
+          "capability_id": "OPERATION_FIRMWARE_UPDATE",
+          "state": "BLOCKED_BY_SECURITY",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "UNKNOWN",
+          "notes": "Firmware flashing blocked."
+        }
+      ]
+    },
+    {
+      "catalog_model_id": "SAMSUNG_GALAXY_BUDS_FAMILY",
+      "manufacturer": "Samsung",
+      "product_family": "Galaxy Buds",
+      "marketing_model_name": "Samsung Galaxy Buds (Untested Family)",
+      "exact_bt_names": [],
+      "form_factor": "IN_EAR_TWS",
+      "charging_case_type": "RELAYED_THROUGH_EARBUDS",
+      "fast_pair_model_ids": [],
+      "company_ids": ["0x0075"],
+      "adapter_ids": ["horus.generic.bt.audio.v1"],
+      "artwork_key": "generic_earbuds",
+      "bundled_vector_key": "ic_earbuds_generic",
+      "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
+      "source_url": "https://www.bluetooth.com/specifications/assigned-numbers/",
+      "last_verified_date": "2026-12-23",
+      "verification_state": "UNTESTED_FAMILY",
+      "identity_evidence_level": "E0_UNKNOWN",
+      "provenance_notes": "Untested vendor family placeholder; zero physical captures in repository.",
+      "evidence_sources": ["Bluetooth SIG Company ID 0x0075"],
+      "capabilities": {
+        "OPERATION_FIRMWARE_UPDATE": "NEEDS_OFFICIAL_APP"
+      },
+      "capability_evidence": [
+        {
+          "capability_key": "vendor_protocol_telemetry",
+          "state": "NOT_TESTED",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "BLUETOOTH_CLASSIC_RFCOMM",
+          "notes": "Untested vendor family; no physical captures."
+        },
+        {
+          "capability_key": "firmware_flashing",
+          "capability_id": "OPERATION_FIRMWARE_UPDATE",
+          "state": "BLOCKED_BY_SECURITY",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "UNKNOWN",
+          "notes": "Firmware flashing blocked."
+        }
+      ]
+    },
+    {
+      "catalog_model_id": "HUAWEI_FREEBUDS_FAMILY",
+      "manufacturer": "Huawei",
+      "product_family": "FreeBuds",
+      "marketing_model_name": "Huawei FreeBuds (Untested Family)",
+      "exact_bt_names": [],
+      "form_factor": "STEM_TWS",
+      "charging_case_type": "RELAYED_THROUGH_EARBUDS",
+      "fast_pair_model_ids": [],
+      "company_ids": ["0x027D"],
+      "adapter_ids": ["horus.generic.bt.audio.v1"],
+      "artwork_key": "generic_earbuds",
+      "bundled_vector_key": "ic_earbuds_generic",
+      "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
+      "source_url": "https://www.bluetooth.com/specifications/assigned-numbers/",
+      "last_verified_date": "2026-12-23",
+      "verification_state": "UNTESTED_FAMILY",
+      "identity_evidence_level": "E0_UNKNOWN",
+      "provenance_notes": "Untested vendor family placeholder; zero physical captures in repository.",
+      "evidence_sources": ["Bluetooth SIG Company ID 0x027D"],
+      "capabilities": {
+        "OPERATION_FIRMWARE_UPDATE": "NEEDS_OFFICIAL_APP"
+      },
+      "capability_evidence": [
+        {
+          "capability_key": "vendor_protocol_telemetry",
+          "state": "NOT_TESTED",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "UNKNOWN",
+          "notes": "Untested vendor family; no physical captures."
+        },
+        {
+          "capability_key": "firmware_flashing",
+          "capability_id": "OPERATION_FIRMWARE_UPDATE",
+          "state": "BLOCKED_BY_SECURITY",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "UNKNOWN",
+          "notes": "Firmware flashing blocked."
+        }
+      ]
+    },
+    {
+      "catalog_model_id": "SONY_AUDIO_FAMILY",
+      "manufacturer": "Sony",
+      "product_family": "WF/WH Audio",
+      "marketing_model_name": "Sony Audio (Untested Family)",
+      "exact_bt_names": [],
+      "form_factor": "UNKNOWN",
+      "charging_case_type": "RELAYED_THROUGH_EARBUDS",
+      "fast_pair_model_ids": [],
+      "company_ids": ["0x012D"],
+      "adapter_ids": ["horus.generic.bt.audio.v1"],
+      "artwork_key": "generic_earbuds",
+      "bundled_vector_key": "ic_earbuds_generic",
+      "image_license": "Bundled HORUS Original Vector (Apache-2.0)",
+      "source_url": "https://www.bluetooth.com/specifications/assigned-numbers/",
+      "last_verified_date": "2026-12-23",
+      "verification_state": "UNTESTED_FAMILY",
+      "identity_evidence_level": "E0_UNKNOWN",
+      "provenance_notes": "Untested vendor family placeholder; zero physical captures in repository.",
+      "evidence_sources": ["Bluetooth SIG Company ID 0x012D"],
+      "capabilities": {
+        "OPERATION_FIRMWARE_UPDATE": "NEEDS_OFFICIAL_APP"
+      },
+      "capability_evidence": [
+        {
+          "capability_key": "vendor_protocol_telemetry",
+          "state": "NOT_TESTED",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "BLUETOOTH_CLASSIC_RFCOMM",
+          "notes": "Untested vendor family; no physical captures."
+        },
+        {
+          "capability_key": "firmware_flashing",
+          "capability_id": "OPERATION_FIRMWARE_UPDATE",
+          "state": "BLOCKED_BY_SECURITY",
+          "evidence_level": "E0_UNKNOWN",
+          "confidence_score": null,
+          "protocol_or_transport": "UNKNOWN",
+          "notes": "Firmware flashing blocked."
+        }
+      ]
+    }
+  ]
+}

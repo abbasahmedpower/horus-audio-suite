@@ -40,6 +40,7 @@ from buds_lab.engineering_lab import (
 )
 from buds_lab.monitoring.battery_monitor import FastPairParseStatus, decode_fast_pair
 from buds_lab.monitoring.case_battery import BatteryComponent, parse_fast_pair_to_canonical
+from buds_lab.sentry_init import init_sentry
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BAND_CENTERS_HZ = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
@@ -888,6 +889,7 @@ def qt_available() -> bool:
 
 
 def launch() -> None:
+    init_sentry()
     if PYSIDE6_AVAILABLE:
         app = QApplication.instance() or QApplication(sys.argv)
         window = HorusQtApp()

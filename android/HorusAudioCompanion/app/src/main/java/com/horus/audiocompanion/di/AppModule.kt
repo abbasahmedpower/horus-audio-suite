@@ -1,6 +1,14 @@
 package com.horus.audiocompanion.di
 
 import android.content.Context
+import com.horus.audiocompanion.ai.DspHybridNativeBackendAdapter
+import com.horus.audiocompanion.ai.HorusAiAudioEnhancementController
+import com.horus.audiocompanion.ai.HorusAiBackendType
+import com.horus.audiocompanion.ai.HorusAiCapability
+import com.horus.audiocompanion.ai.HorusAiRuntimeHub
+import com.horus.audiocompanion.ai.LiteRtAiBackend
+import com.horus.audiocompanion.ai.OnnxRuntimeAiBackend
+import com.horus.audiocompanion.ai.PendingExternalAiBackendAdapter
 import com.horus.audiocompanion.audio.AcousticLocatorEngine
 import com.horus.audiocompanion.audio.ActiveMicCoordinator
 import com.horus.audiocompanion.audio.AndroidAudioInspector
@@ -175,4 +183,36 @@ object AppModule {
         },
         isVirtualShieldRunning = { noiseCompensation.state.value.isEnabled },
     )
+
+    @Provides
+    @Singleton
+    fun provideHorusAiRuntimeHub(@ApplicationContext context: Context): HorusAiRuntimeHub {
+        val hub = HorusAiRuntimeHub(
+            initialAdapters = listOf(
+                DspHybridNativeBackendAdapter(),
+                OnnxRuntimeAiBackend(),
+                LiteRtAiBackend(),
+                PendingExternalAiBackendAdapter(
+                    backendType = HorusAiBackendType.MEDIAPIPE_AUDIO,
+                    supportedCapabilities = setOf(
+                        HorusAiCapability.AMBIENT_NOISE_ANALYSIS,
+                        HorusAiCapability.SPECTRAL_SCENE_CLASSIFICATION,
+                    ),
+                ),
+                PendingExternalAiBackendAdapter(
+                    backendType = HorusAiBackendType.DESKTOP_LAN_BRIDGE,
+                    supportedCapabilities = setOf(HorusAiCapability.EXTENSIBLE_TASK_INFERENCE),
+                    disabledByDefault = true,
+                ),
+            ),
+        )
+        hub.setModelsDirectory(java.io.File(context.filesDir, "ai_models"))
+        return hub
+    }
+
+    @Provides
+    @Singleton
+    fun provideHorusAiAudioEnhancementController(
+        aiRuntimeHub: HorusAiRuntimeHub,
+    ): HorusAiAudioEnhancementController = HorusAiAudioEnhancementController(aiRuntimeHub = aiRuntimeHub)
 }

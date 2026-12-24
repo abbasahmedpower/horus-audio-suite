@@ -266,9 +266,17 @@ class MainActivity : ComponentActivity() {
             section.toLibrarySegmentOrNull()?.let { seg -> requestedLibrarySegment = seg }
             horusVm.selectTab(section.toNavTab().ordinal)
         }
-        // Security (S2): Exported MainActivity MUST NOT let third-party apps trigger live mic capture
-        // in release builds. Allow intent-triggered start strictly in DEBUG builds for ADB verification.
+        // Security (S2 / R12-SEC02): Exported MainActivity MUST NOT let third-party apps trigger live mic capture
+        // in release builds, and even in DEBUG builds rejects external app callers/referrers.
         if (BuildConfig.DEBUG && incoming.getBooleanExtra(EXTRA_START_TRANSPARENCY, false)) {
+            val callerPkg = callingPackage
+            val refHost = referrer?.host
+            val isExternalCaller = (callerPkg != null && callerPkg != packageName) ||
+                (refHost != null && refHost != packageName && refHost != "com.android.shell")
+            if (isExternalCaller) {
+                HorusLog.log("HorusMain", "BLOCKED_EXTERNAL_TRANSPARENCY_INTENT")
+                return
+            }
             dspVm.refreshTransparencyPermission()
             val nsEnabled = incoming.getBooleanExtra(HorusBoosterForegroundService.EXTRA_NS_ENABLED, false)
             val aecEnabled = incoming.getBooleanExtra(HorusBoosterForegroundService.EXTRA_AEC_ENABLED, false)
@@ -471,6 +479,10 @@ class MainActivity : ComponentActivity() {
                         onToggleShizukuDiscovery = { maxBoostVm.setShizukuDiscoveryOptIn(it) },
                         onPollShizuku = { maxBoostVm.pollShizukuSessionsOnce() },
                         onToggleExperimentalCapture = { maxBoostVm.setExperimentalCaptureOptIn(it) },
+                        onLimiterExperimentChanged = { maxBoostVm.setExperimentalDynamicsLimiterEnabled(it) },
+                        onBuildOemDiagnosticsReport = { maxBoostVm.buildOemAudioDiagnosticsReport() },
+                        onToggleEnhancedTracking = { maxBoostVm.setEnhancedSessionTrackingEnabled(it) },
+                        onReconcileEnhancedSessions = { maxBoostVm.reconcileEnhancedSessionsOnce() },
                         hasBluetoothPermissions = hasBluetoothPermissions,
                         onToggleBackgroundMonitoring = ::setBackgroundMonitoring,
                         onRequestPermissions = { permissionLauncher.launch(requiredPermissions()) },

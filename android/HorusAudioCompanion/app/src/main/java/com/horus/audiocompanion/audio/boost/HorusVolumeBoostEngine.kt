@@ -5,7 +5,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Clean-room serialized Volume Boost Engine:
@@ -24,11 +28,17 @@ class HorusVolumeBoostEngine(
     private val enableGlobalMixByDefault: Boolean = false,
 ) {
     private val registry = HorusAudioSessionRegistry()
-    private val controlExecutor = Executors.newSingleThreadExecutor { r ->
+    private val controlExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "HorusBoostControlThread").apply { isDaemon = true }
     }
     private val _state = MutableStateFlow(BoostEngineUiState())
     val state: StateFlow<BoostEngineUiState> = _state.asStateFlow()
+
+    // R12-Fix1: Latest-wins slider coalescing + bounded control-loss reclaim
+    private val pendingIntensity = AtomicReference<Int?>(null)
+    private val intensityDrainScheduled = AtomicBoolean(false)
+    private val globalReclaimAttempts = AtomicInteger(0)
+    private val maxGlobalReclaimAttempts = 3
 
     private var globalHandle: HorusEffectHandle? = null
     @Volatile private var globalMixEnabled: Boolean = false
@@ -162,10 +172,15 @@ class HorusVolumeBoostEngine(
             val latest = _state.value
             val active = globalMixEnabled && status != AudioEffectStatus.UNSUPPORTED && status != AudioEffectStatus.CREATION_FAILED
             val anyEnabled = status == AudioEffectStatus.ENABLED || registry.snapshot().any { it.status == AudioEffectStatus.ENABLED }
+            val effectiveReason = if (status == AudioEffectStatus.ENABLED || status == AudioEffectStatus.DISABLED) {
+                reason
+            } else {
+                latest.globalMixReason.takeIf { it.isNotBlank() } ?: reason
+            }
             _state.value = latest.copy(
                 globalMixEnabled = active,
                 globalMixVerifiedDeltaDb = if (active) verifiedGlobalDeltaDb else null,
-                globalMixReason = reason,
+                globalMixReason = effectiveReason,
                 dspParams = updatedParams,
                 activeBackend = if (status == AudioEffectStatus.ENABLED) AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO else latest.activeBackend,
                 activeStatus = status,
@@ -182,7 +197,7 @@ class HorusVolumeBoostEngine(
                     latest.capability
                 },
                 lastInitSuccessAtMs = if (status == AudioEffectStatus.ENABLED) System.currentTimeMillis() else latest.lastInitSuccessAtMs,
-                lastFailureReason = if (status == AudioEffectStatus.ENABLED || status == AudioEffectStatus.DISABLED) null else reason,
+                lastFailureReason = if (status == AudioEffectStatus.ENABLED || status == AudioEffectStatus.DISABLED) null else effectiveReason,
             )
         }
     }
@@ -283,13 +298,30 @@ class HorusVolumeBoostEngine(
         }
         val created = effectFactory.createVerifiedGlobalSessionZero {
             controlExecutor.execute {
-                HorusLog.log("HorusBoostEngine", "Verified Session-0 control lost — scheduling reclaim")
+                val cur = _state.value
+                val shouldReclaim = !shutdown && globalMixEnabled && (cur.masterEnabled || cur.dspParams.hasActiveProcessing)
                 runCatching { globalHandle?.release() }
                 globalHandle = null
-                _state.value = _state.value.copy(
-                    activeStatus = AudioEffectStatus.CONTROL_NOT_GRANTED,
-                    lastFailureReason = "Session-0 control temporarily revoked by OEM Audio HAL — reclaiming",
-                )
+                if (!shouldReclaim) {
+                    HorusLog.log("HorusBoostEngine", "Session-0 control lost while boost inactive — staying idle")
+                    return@execute
+                }
+                val attempt = globalReclaimAttempts.incrementAndGet()
+                if (attempt <= maxGlobalReclaimAttempts) {
+                    val backoffMs = (250L * attempt).coerceAtMost(1_500L)
+                    HorusLog.log("HorusBoostEngine", "Verified Session-0 control lost — scheduling bounded reclaim #$attempt in ${backoffMs}ms")
+                    _state.value = cur.copy(
+                        activeStatus = AudioEffectStatus.CONTROL_NOT_GRANTED,
+                        lastFailureReason = "Session-0 control revoked by OEM Audio HAL — reclaiming (#$attempt)",
+                    )
+                    controlExecutor.schedule({ reattachGlobalMix() }, backoffMs, TimeUnit.MILLISECONDS)
+                } else {
+                    HorusLog.log("HorusBoostEngine", "Verified Session-0 reclaim cap reached ($maxGlobalReclaimAttempts); pausing retries")
+                    _state.value = cur.copy(
+                        activeStatus = AudioEffectStatus.CONTROL_NOT_GRANTED,
+                        lastFailureReason = "Session-0 control revoked after $maxGlobalReclaimAttempts attempts",
+                    )
+                }
             }
         }
         if (created.isFailure) {
@@ -307,12 +339,26 @@ class HorusVolumeBoostEngine(
         }
         val handle = created.getOrThrow()
         val st = handle.applyDspParams(effectiveParams)
+        val ctrl = runCatching { handle.hasControl() }.getOrDefault(false)
+        runCatching {
+            android.util.Log.i(
+                "HorusBoost",
+                "SESSION0_ATTACH wantActive=$wantActive reqDb=${"%.1f".format(effectiveParams.targetGainDb)} " +
+                    "backend=${handle.backendType.name} status=$st hasControl=$ctrl",
+            )
+        }
         if (wantActive && st != AudioEffectStatus.ENABLED) {
             handle.release()
-            disableGlobalMixLocked(reason = "Session-0 enable failed ($st)", reportUnsupported = false)
-            return st
+            val failMsg = if (!ctrl || st == AudioEffectStatus.CONTROL_NOT_GRANTED) {
+                "Session-0 control conflict (another booster or Dolby DAP holds control)"
+            } else {
+                "Session-0 enable failed ($st)"
+            }
+            disableGlobalMixLocked(reason = failMsg, reportUnsupported = false)
+            return if (!ctrl) AudioEffectStatus.CONTROL_NOT_GRANTED else st
         }
         globalMixEnabled = true
+        globalReclaimAttempts.set(0)
         if (verifiedGlobalRouteKey == null) {
             verifiedGlobalRouteKey = DeviceRouteKey.current("Auto Session-0")
         }
@@ -473,25 +519,131 @@ class HorusVolumeBoostEngine(
         }
     }
 
-    fun setIntensity(percent: Int) {
+    /**
+     * R12-BOOST-LIVE-FIX: Direct 0..1000% Boost Index entry point (`0.0..+30.0 dB` via [HorusExtremeBoostCurve]).
+     * Eliminates 0..100 clamping and applies target gain atomically with masterEnabled on `controlExecutor`.
+     */
+    fun setBoostIndex(
+        enabled: Boolean,
+        boostIndex: Int,
+        extremeOptIn: ExtremeBoostOptIn = ExtremeBoostOptIn(false),
+    ) {
         if (shutdown) return
-        val safeIntensity = RequestedBoostIntensity(percent.coerceIn(0, 100))
+        val clampedIdx = HorusExtremeBoostCurve.clampIndex(boostIndex, extremeOptIn).value
+        val requestedDb = HorusExtremeBoostCurve.indexToRequestedGainDb(clampedIdx, extremeOptIn).db
+        val targetTier = when (HorusExtremeBoostCurve.zoneForIndex(clampedIdx)) {
+            BoostZone.EXTREME -> BoostPolicyTier.LAB
+            BoostZone.PRO_TURBO -> BoostPolicyTier.EXTENDED
+            else -> BoostPolicyTier.DEFAULT_SAFE
+        }
         controlExecutor.execute {
             val cur = _state.value
-            val targetDb = HorusBoostPolicy.intensityToTargetGainDb(safeIntensity, cur.policyTier)
-            val targetMb = HorusBoostPolicy.dbToMillibels(targetDb.db)
+            val effectiveDb = TargetGainDb(if (enabled) requestedDb else 0.0f)
+            val effectiveMb = TargetGainMillibels(if (enabled) HorusExtremeBoostCurve.indexToMillibels(clampedIdx, extremeOptIn) else 0)
+            val legacyPct = ((clampedIdx / 10.0f).toInt()).coerceIn(0, 100)
             val nextParams = cur.dspParams.copy(
-                boostEnabled = cur.masterEnabled,
-                targetGainDb = if (cur.masterEnabled) targetDb.db else 0.0f,
+                boostEnabled = enabled && effectiveDb.db > 0.0f,
+                targetGainDb = effectiveDb.db,
             )
+            AndroidLoudnessEnhancerFactory.lastRequestedBoostIndex = clampedIdx
+            runCatching {
+                android.util.Log.i(
+                    "HorusBoost",
+                    "SET_BOOST_INDEX enabled=$enabled boostIndex=$clampedIdx reqDb=${"%.1f".format(requestedDb)} " +
+                        "tier=${AndroidLoudnessEnhancerFactory.activePowerTier} zone=${HorusExtremeBoostCurve.zoneForIndex(clampedIdx)} optIn=${extremeOptIn.enabled} globalMix=$globalMixEnabled",
+                )
+            }
             _state.value = cur.copy(
-                requestedIntensity = safeIntensity,
-                targetGainDb = if (cur.masterEnabled) targetDb else TargetGainDb(0.0f),
-                targetGainMb = if (cur.masterEnabled) targetMb else TargetGainMillibels(0),
+                masterEnabled = enabled,
+                policyTier = targetTier,
+                requestedIntensity = RequestedBoostIntensity(legacyPct),
+                boostIndex = clampedIdx,
+                powerTier = AndroidLoudnessEnhancerFactory.activePowerTier,
+                targetGainDb = effectiveDb,
+                targetGainMb = effectiveMb,
                 dspParams = nextParams,
             )
-            if (cur.masterEnabled || nextParams.hasActiveProcessing) {
-                applyAllHandlesLocked(targetDb, targetMb, cur.policyTier, nextParams)
+            applyAllHandlesLocked(
+                targetDb = effectiveDb,
+                targetMb = effectiveMb,
+                tier = targetTier,
+                params = nextParams,
+            )
+        }
+    }
+
+    /**
+     * Switches power tier (`CLEAN_STUDIO`, `EXTREME_DIRECT`, `UNLEASHED_OVERDRIVE`) atomically:
+     * releases any existing Session-0 handle immediately so Equalizer/BassBoost are NEVER leaked
+     * when exiting Unleashed Overdrive, then re-attaches cleanly if boost is active.
+     */
+    fun setPowerTier(
+        tier: HorusBoostPowerTier,
+        bassOverdriveEnabled: Boolean = AndroidLoudnessEnhancerFactory.unleashedBassOverdriveEnabled,
+    ) {
+        if (shutdown) return
+        controlExecutor.execute {
+            val changed = AndroidLoudnessEnhancerFactory.activePowerTier != tier ||
+                AndroidLoudnessEnhancerFactory.unleashedBassOverdriveEnabled != bassOverdriveEnabled
+            AndroidLoudnessEnhancerFactory.activePowerTier = tier
+            AndroidLoudnessEnhancerFactory.unleashedBassOverdriveEnabled = bassOverdriveEnabled
+            if (changed) {
+                runCatching { globalHandle?.release() }
+                globalHandle = null
+            }
+            val cur = _state.value
+            runCatching {
+                android.util.Log.i(
+                    "HorusBoost",
+                    "SET_POWER_TIER tier=$tier bassOverdrive=$bassOverdriveEnabled changed=$changed masterEnabled=${cur.masterEnabled} globalMix=$globalMixEnabled boostIndex=${cur.boostIndex}",
+                )
+            }
+            _state.value = cur.copy(powerTier = tier)
+            if (cur.masterEnabled || cur.dspParams.hasActiveProcessing) {
+                applyAllHandlesLocked(cur.targetGainDb, cur.targetGainMb, cur.policyTier, cur.dspParams)
+            } else {
+                _state.value = _state.value.copy(
+                    activeEffectCount = 0,
+                    eqAllBandGainMb = 0,
+                    readBackGainMb = null,
+                )
+            }
+        }
+    }
+
+    fun setIntensity(percent: Int) {
+        if (shutdown) return
+        val clamped = percent.coerceIn(0, 100)
+        pendingIntensity.set(clamped)
+        if (intensityDrainScheduled.compareAndSet(false, true)) {
+            controlExecutor.execute {
+                try {
+                    while (!shutdown) {
+                        val nextPct = pendingIntensity.getAndSet(null) ?: break
+                        val safeIntensity = RequestedBoostIntensity(nextPct)
+                        val cur = _state.value
+                        val targetDb = HorusBoostPolicy.intensityToTargetGainDb(safeIntensity, cur.policyTier)
+                        val targetMb = HorusBoostPolicy.dbToMillibels(targetDb.db)
+                        val nextParams = cur.dspParams.copy(
+                            boostEnabled = cur.masterEnabled,
+                            targetGainDb = if (cur.masterEnabled) targetDb.db else 0.0f,
+                        )
+                        _state.value = cur.copy(
+                            requestedIntensity = safeIntensity,
+                            targetGainDb = if (cur.masterEnabled) targetDb else TargetGainDb(0.0f),
+                            targetGainMb = if (cur.masterEnabled) targetMb else TargetGainMillibels(0),
+                            dspParams = nextParams,
+                        )
+                        if (cur.masterEnabled || nextParams.hasActiveProcessing) {
+                            applyAllHandlesLocked(targetDb, targetMb, cur.policyTier, nextParams)
+                        }
+                    }
+                } finally {
+                    intensityDrainScheduled.set(false)
+                    if (pendingIntensity.get() != null && !shutdown) {
+                        setIntensity(pendingIntensity.get() ?: clamped)
+                    }
+                }
             }
         }
     }
@@ -610,6 +762,47 @@ class HorusVolumeBoostEngine(
         }
     }
 
+    fun reattachSession(sessionId: Int) {
+        if (shutdown || sessionId <= 0) return
+        controlExecutor.execute {
+            val cur = _state.value
+            val params = cur.dspParams.copy(
+                boostEnabled = cur.masterEnabled,
+                targetGainDb = if (cur.masterEnabled) cur.targetGainDb.db else 0.0f,
+            )
+            var matched = false
+            var recreatedEntry: ManagedSessionEntry? = null
+            registry.forEachActiveSlot { entry, handle ->
+                if (entry.sessionId.id != sessionId) return@forEachActiveSlot entry
+                matched = true
+                val wantActive = params.hasActiveProcessing
+                // Do not destroy a valid, controlled handle unnecessarily on route events.
+                if (handle.hasControl() && (!wantActive || entry.status == AudioEffectStatus.ENABLED)) {
+                    val verifyStatus = handle.applyDspParams(params)
+                    if (!wantActive || verifyStatus == AudioEffectStatus.ENABLED) {
+                        return@forEachActiveSlot entry.copy(
+                            status = verifyStatus,
+                            reason = "Route re-evaluated: existing handle verified ($verifyStatus)",
+                            updatedAtMs = System.currentTimeMillis(),
+                        )
+                    }
+                }
+                recreatedEntry = entry
+                entry
+            }
+            val stale = recreatedEntry
+            if (matched && stale != null) {
+                registry.closeSession(stale.packageIdentity, stale.sessionId)
+                onThirdPartySessionOpened(
+                    pkgName = stale.packageIdentity.packageName,
+                    rawSessionId = stale.sessionId.id,
+                    discoverySource = stale.discoverySource,
+                    measuredDeltaDb = stale.measuredDeltaDb,
+                )
+            }
+        }
+    }
+
     fun onThirdPartySessionClosed(pkgName: String, rawSessionId: Int) {
         if (shutdown) return
         val pkg = AudioPackageIdentity(pkgName.trim())
@@ -689,8 +882,28 @@ class HorusVolumeBoostEngine(
             lastFailure != null -> lastFailure!!
             else -> AudioEffectStatus.DISABLED
         }
+        val activeReadBackHandle = globalHandle ?: registry.activeHandles().firstOrNull()
+        val readBackMb = activeReadBackHandle?.readBackTargetGainMillibels()
+        val eqAllBandMb = activeReadBackHandle?.appliedEqAllBandGainMb() ?: 0
+        val effCount = activeReadBackHandle?.activeEffectCount() ?: 0
+        val vendorClamped = activeReadBackHandle?.isVendorClamped() == true
+        val ctrlOwned = activeReadBackHandle?.hasControl() == true
+        runCatching {
+            android.util.Log.i(
+                "HorusBoost",
+                "boostIndex=${latest.boostIndex} tier=${AndroidLoudnessEnhancerFactory.activePowerTier} requestedGainDb=${"%.1f".format(targetDb.db)} " +
+                    "targetGainMb=${targetMb.millibels} readBackGainMb=${readBackMb ?: -1} eqMb=$eqAllBandMb effects=$effCount hasControl=$ctrlOwned",
+            )
+        }
         _state.value = latest.copy(
             activeStatus = resolvedStatus,
+            powerTier = AndroidLoudnessEnhancerFactory.activePowerTier,
+            readBackGainMb = readBackMb,
+            eqAllBandGainMb = eqAllBandMb,
+            activeEffectCount = effCount,
+            halMaxGainMbProbed = AndroidLoudnessEnhancerFactory.lastProbedHalMaxGainMb,
+            vendorClamped = vendorClamped,
+            hasControl = ctrlOwned,
             activeBackend = when {
                 anyEnabled && latest.globalMixEnabled -> AudioEffectBackend.EXPERIMENTAL_SESSION_ZERO
                 anyEnabled && registry.activeHandles().isNotEmpty() -> registry.activeHandles().first().backendType

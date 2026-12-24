@@ -1,0 +1,4 @@
+PASS	206	android\HorusAudioCompanion\app\src\main\java\com\horus\audiocompanion\ui\components\HorusOemAudioDiagnosticsSection.kt
+PASS	305	android\HorusAudioCompanion\app\src\main\java\com\horus\audiocompanion\ui\HorusSettingsScreen.kt
+PASS	303	android\HorusAudioCompanion\app\src\main\java\com\horus\audiocompanion\ui\HorusSettingsSections.kt
+PASS	166	android\HorusAudioCompanion\app\src\main\java\com\horus\audiocompanion\ui\LabSettingsHubScreen.kt

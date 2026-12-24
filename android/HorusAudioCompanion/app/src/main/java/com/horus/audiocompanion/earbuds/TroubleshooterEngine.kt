@@ -8,6 +8,10 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
+import com.horus.earbudscore.DiagnosticHypothesisEngine
+import com.horus.earbudscore.DiagnosticObservation
+import com.horus.earbudscore.FaultHypothesis
+import com.horus.earbudscore.ObservationDomain
 
 class TroubleshooterEngine(
     private val context: Context,
@@ -36,6 +40,32 @@ class TroubleshooterEngine(
             Check(CheckId.MIC_EXCLUSIVITY, micPermission && !micActive, if (!micPermission) "RECORD_AUDIO permission not granted" else if (micActive) "An input device is active; exclusivity cannot be ruled out" else "No active microphone input observed"),
             Check(CheckId.BOOST_CALIBRATION, !boostCalibration().isNullOrBlank(), boostCalibration() ?: "Boost calibration status not exposed"),
             Check(CheckId.BLUETOOTH_CODEC, !activeCodec().isNullOrBlank(), activeCodec() ?: "Active Bluetooth codec not exposed by Android"),
+        )
+    }
+
+    /**
+     * Wave 2 (WP05) non-breaking alignment with `:earbuds-core` [DiagnosticHypothesisEngine].
+     * Converts software-observable checks into truthful [FaultHypothesis] entries that
+     * never overclaim [ObservationDomain.PHYSICALLY_VERIFIED_HARDWARE_FAULT].
+     */
+    fun evaluateHypotheses(
+        checks: List<Check> = inspect(),
+        engine: DiagnosticHypothesisEngine = DiagnosticHypothesisEngine(),
+    ): List<FaultHypothesis> = evaluateChecksToHypotheses(checks, engine)
+
+    companion object {
+        fun evaluateChecksToHypotheses(
+            checks: List<Check>,
+            engine: DiagnosticHypothesisEngine = DiagnosticHypothesisEngine(),
+        ): List<FaultHypothesis> = engine.evaluateObservations(
+            checks.map { check ->
+                DiagnosticObservation(
+                    domain = ObservationDomain.SOFTWARE_OBSERVABLE_SYMPTOM,
+                    sourceCheckId = check.id.name,
+                    summary = check.value,
+                    passed = check.passed,
+                )
+            },
         )
     }
 }

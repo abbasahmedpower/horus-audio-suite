@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.horus.audiocompanion.audio.anc.LatencyLabRecord
 import com.horus.audiocompanion.audio.anc.LatencyLabStoreCodec
@@ -82,6 +83,7 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         val SEAMLESS_AUTO_FALLBACK = booleanPreferencesKey("seamless_auto_fallback")
         val HDMI_EXTERNAL_DISPLAY = booleanPreferencesKey("hdmi_external_display")
         val HDMI_AUDIO_MODE = stringPreferencesKey("hdmi_audio_mode")
+        val PINNED_EXTERNAL_PA_DEVICES = stringSetPreferencesKey("pinned_external_pa_devices_v1")
     }
 
     private val safeData: Flow<Preferences> = context.horusDataStore.data.catch { exc ->
@@ -349,6 +351,20 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
             prefs[Keys.SEAMLESS_AUTO_FALLBACK] = settings.seamlessAutoFallback
             prefs[Keys.HDMI_EXTERNAL_DISPLAY] = settings.hdmiExternalDisplayEnabled
             prefs[Keys.HDMI_AUDIO_MODE] = settings.hdmiAudioMode.name
+        }
+    }
+
+    val pinnedExternalPaDevices: Flow<Set<String>> = safeData.map { prefs ->
+        prefs[Keys.PINNED_EXTERNAL_PA_DEVICES] ?: emptySet()
+    }
+
+    suspend fun setDevicePinnedAsExternalPa(deviceKey: String, pinned: Boolean) {
+        val clean = deviceKey.trim()
+        if (clean.isEmpty()) return
+        context.horusDataStore.edit { prefs ->
+            val current = (prefs[Keys.PINNED_EXTERNAL_PA_DEVICES] ?: emptySet()).toMutableSet()
+            if (pinned) current.add(clean) else current.remove(clean)
+            prefs[Keys.PINNED_EXTERNAL_PA_DEVICES] = current
         }
     }
 }

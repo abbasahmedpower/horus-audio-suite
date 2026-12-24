@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "deprecated_notice": "LEGACY COMPATIBILITY MIRROR ONLY (R11-WP01) — canonical runtime source of truth is assets/device_catalog/universal_models_v1.json.",
   "packs": [
     {
       "pack_id": "redmi_buds_4_lite",

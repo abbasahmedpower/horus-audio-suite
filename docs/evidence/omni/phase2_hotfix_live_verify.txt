@@ -1,0 +1,137 @@
+﻿=== INSTALL (pm install -r -t, preserve data) ===
+adb.exe : D:\projects and VS\projects\buds-ble-lab\dist\HORUS-v10.2.1-OMNI-PHASE2-HOTFIX-debug.apk: 1 file pushed, 0 
+skipped. 113.5 MB/s (86853175 bytes in 0.730s)
+At line:8 char:10
++ $out += (& $adb -s $dev push $apk /data/local/tmp/horus_omni_phase2_h ...
++          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (D:\projects and...ytes in 0.730s):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Success
+=== CLEAR LOGS + FORCE-STOP + COLD LAUNCH ===
+Starting: Intent { cmp=com.horus.audiocompanion/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.horus.audiocompanion/.MainActivity
+TotalTime: 7668
+WaitTime: 7729
+Complete
+=== PID CHECK ===
+20501
+=== CRASH LOGCAT ===
+=== HORUSBOOST LOGCAT ===
+=== AUDIO_FLINGER SESSION 0 EFFECTS ===
+
+> Output thread 0xb400007becd37520, name AudioOut_D, tid 1942, type 0 (MIXER):
+    I/O handle: 13
+    Standby: yes
+> Output thread 0xb400007bea282520, name AudioOut_15, tid 1955, type 0 (MIXER):
+    I/O handle: 21
+    Standby: no
+> 	Effect ID 26563:
+> 		Session State Registered Internal Enabled Suspended:
+  		15673   003   y          n        y       n
+  		Descriptor:
+> 			  Pid Priority Ctrl Locked client server
+  			 1242        0  yes    yes      0      0
+  		Status Engine:
+> 	Effect ID 26563 HAL dump:
+      2 effects for session 0
+  	In buffer                               Out buffer                                 Active tracks:
+> 	Effect ID 11:
+> 		Session State Registered Internal Enabled Suspended:
+  		00000   000   y          n        n       n
+  		Descriptor:
+> 			  Pid Priority Ctrl Locked client server
+  			15054        0  yes    yes      0      0
+  			 6881        0  yes    yes      0      0
+> 	Effect ID 11 HAL dump:
+> 	Effect ID 19:
+> 		Session State Registered Internal Enabled Suspended:
+  		00000   003   y          n        y       n
+  		Descriptor:
+> 			  Pid Priority Ctrl Locked client server
+  			15054        0  yes    yes      0      0
+  			12575        0  yes    yes      0      0
+> 	Effect ID 19 HAL dump:
+    Local log:
+                                                           Type     Id Active Client(pid/uid) Session Port Id S  Flags 
+  Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns 
+ Flushed BitPerfect InternalMute   Latency
+> Output thread 0xb400007bea1a7520, name AudioOut_1D, tid 1959, type 0 (MIXER):
+    I/O handle: 29
+    Standby: yes
+> Output thread 0xb400007be314f520, name AudioOut_25, tid 1964, type 0 (MIXER):
+    I/O handle: 37
+    Standby: yes
+> Output thread 0xb400007be2fa4520, name AudioOut_2D, tid 1968, type 0 (MIXER):
+    I/O handle: 45
+    Standby: yes
+
+
+
+=== LIVE SLIDER DRAG PROOF (PID 20501) ===
+=== LIVE AUDIO_FLINGER SESSION 0 (PID 20501 ACTIVE) ===
+
+>  20501  10720  com.horus.audiocompanion
+   29224  10174  com.google.android.googlequicksearchbox
+   29292  99038  com.google.android.googlequicksearchbox
+> Output thread 0xb400007becd37520, name AudioOut_D, tid 1942, type 0 (MIXER):
+    I/O handle: 13
+    Standby: yes
+> Output thread 0xb400007bea282520, name AudioOut_15, tid 1955, type 0 (MIXER):
+    I/O handle: 21
+    Standby: no
+> 	Effect ID 26563:
+> 		Session State Registered Internal Enabled Suspended:
+  		15673   003   y          n        y       n
+  		Descriptor:
+> 			  Pid Priority Ctrl Locked client server
+  			 1242        0  yes    yes      0      0
+  		Status Engine:
+> 	Effect ID 26563 HAL dump:
+      3 effects for session 0
+  	In buffer                               Out buffer                                 Active tracks:
+> 	Effect ID 11:
+> 		Session State Registered Internal Enabled Suspended:
+  		00000   000   y          n        n       n
+  		Descriptor:
+> 			  Pid Priority Ctrl Locked client server
+  			15054        0  yes    yes      0      0
+  			 6881        0  yes    yes      0      0
+> 	Effect ID 11 HAL dump:
+> 	Effect ID 19:
+> 		Session State Registered Internal Enabled Suspended:
+  		00000   003   y          n        y       n
+  		Descriptor:
+> 			  Pid Priority Ctrl Locked client server
+  			15054        0  yes    yes      0      0
+  			12575        0  yes    yes      0      0
+> 	Effect ID 19 HAL dump:
+> 	Effect ID 26587:
+> 		Session State Registered Internal Enabled Suspended:
+  		00000   003   y          n        y       n
+  		Descriptor:
+> 		- name: Loudness Enhancer
+  		- implementor: The Android Open Source Project
+  		1 Clients:
+> 			  Pid Priority Ctrl Locked client server
+> 			20501        0  yes    yes      0      0
+  		Status Engine:
+  		000    0xb400007a57835580
+> 	Effect ID 26587 HAL dump:
+    Local log:
+                                                           Type     Id Active Client(pid/uid) Session Port Id S  Flags 
+  Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns 
+ Flushed BitPerfect InternalMute   Latency
+> Output thread 0xb400007bea1a7520, name AudioOut_1D, tid 1959, type 0 (MIXER):
+    I/O handle: 29
+    Standby: yes
+> Output thread 0xb400007be314f520, name AudioOut_25, tid 1964, type 0 (MIXER):
+    I/O handle: 37
+    Standby: yes
+> Output thread 0xb400007be2fa4520, name AudioOut_2D, tid 1968, type 0 (MIXER):
+    I/O handle: 45
+    Standby: yes
+
+

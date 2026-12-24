@@ -1,0 +1,23 @@
+﻿=== RETRY STREAMING INSTALL (adb install -r -t, preserve data) ===
+Performing Streamed Install
+Success
+=== POST-INSTALL PACKAGE TIMESTAMP ===
+
+    versionCode=100201 minSdk=28 targetSdk=35
+    versionName=10.2.1
+    lastUpdateTime=2026-12-24 04:02:04
+    signatures=PackageSignatures{3b8722a version:2, signatures:[6d79b6], past signatures:[]}
+=== CLEAR CRASH LOG + FORCE-STOP + COLD LAUNCH ===
+Starting: Intent { cmp=com.horus.audiocompanion/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.horus.audiocompanion/.MainActivity
+TotalTime: 6024
+WaitTime: 6054
+Complete
+=== PID CHECK ===
+17214
+=== CRASH LOGCAT ===
+=== HORUSBOOST LOGCAT (PID 17214) ===
+
+

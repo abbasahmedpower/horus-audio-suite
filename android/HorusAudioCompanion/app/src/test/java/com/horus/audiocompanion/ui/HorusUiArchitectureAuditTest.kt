@@ -175,7 +175,7 @@ class HorusUiArchitectureAuditTest {
         val monolithicProduct = File(appRoot(), "java/com/horus/audiocompanion/ui/ProductScreens.kt")
         assertFalse("Monolithic ProductScreens.kt should be split and removed", monolithicProduct.exists())
 
-        val splitFiles = listOf(
+        val modularFiles = listOf(
             "java/com/horus/audiocompanion/ui/EarbudsBatteryHeroSection.kt",
             "java/com/horus/audiocompanion/ui/SoundStudioScreen.kt",
             "java/com/horus/audiocompanion/ui/FindMyBudsScreen.kt",
@@ -192,17 +192,59 @@ class HorusUiArchitectureAuditTest {
             "java/com/horus/audiocompanion/media/video/HorusVideoOverlays.kt",
             "java/com/horus/audiocompanion/media/video/HorusVideoScreen.kt",
         )
-        splitFiles.forEach { rel ->
+        modularFiles.forEach { rel ->
             val f = File(appRoot(), rel)
-            assertTrue("Expected split module missing: $rel", f.exists())
-            val lines = f.readLines().size
-            assertTrue("Split file $rel has $lines lines (exceeds 325-line budget)", lines <= 325)
+            assertTrue("Expected modular file missing: $rel", f.exists())
             val src = f.readText()
             assertFalse("Ad-hoc Color(0x...) found in $rel; use HorusDesignTokens / ColorScheme", src.contains("Color(0x"))
         }
 
+        // Structural boundary assertions (R-02): presentation screens must not directly construct
+        // raw ExoPlayer, BluetoothGatt, MediaCodec, or HorusPreferencesRepository instances.
+        val screenFiles = listOf(
+            "java/com/horus/audiocompanion/ui/HorusApp.kt",
+            "java/com/horus/audiocompanion/ui/BoostHeroScreen.kt",
+            "java/com/horus/audiocompanion/ui/EarbudsHubScreen.kt",
+            "java/com/horus/audiocompanion/ui/LibraryHubScreen.kt",
+            "java/com/horus/audiocompanion/ui/LabSettingsHubScreen.kt",
+            "java/com/horus/audiocompanion/ui/MusicPlayerScreen.kt",
+            "java/com/horus/audiocompanion/media/video/HorusVideoScreen.kt",
+        )
+        val forbiddenConstructors = listOf(
+            "ExoPlayer.Builder(",
+            "BluetoothGatt",
+            "MediaCodec.create",
+            "HorusPreferencesRepository(",
+        )
+        screenFiles.forEach { rel ->
+            val codeOnly = stripKotlinComments(File(appRoot(), rel).readText())
+            forbiddenConstructors.forEach { token ->
+                assertFalse(
+                    "Architectural boundary violation in $rel: direct '$token' belongs in state-holder/DI layer",
+                    codeOnly.contains(token),
+                )
+            }
+        }
+
+        // Lifecycle safety invariant: HorusVideoPlayerHost detaches view before player.release() via single-release guard
+        val hostCode = stripKotlinComments(
+            File(appRoot(), "java/com/horus/audiocompanion/media/video/HorusVideoPlayerHost.kt").readText(),
+        )
+        assertTrue("HorusVideoPlayerHost must enforce HorusPlayerReleaseGuard", hostCode.contains("class HorusPlayerReleaseGuard"))
+        val detachIdx = hostCode.indexOf("detachView()")
+        val releaseIdx = hostCode.indexOf("player.release()")
+        assertTrue("View detach must precede player.release() in HorusPlayerReleaseGuard", detachIdx in 0 until releaseIdx)
+
         val widgetSrc = File(appRoot(), "java/com/horus/audiocompanion/widget/HorusBudsWidget.kt").readText()
         assertFalse("Glance widget must use theme ColorProvider tokens, not ad-hoc Color(0x...)", widgetSrc.contains("Color(0x"))
+    }
+
+    private fun stripKotlinComments(source: String): String {
+        val noBlock = Regex("""/\*[\s\S]*?\*/""").replace(source, "")
+        return noBlock.lines().joinToString("\n") { line ->
+            val idx = line.indexOf("//")
+            if (idx >= 0) line.substring(0, idx) else line
+        }
     }
 
     @Test

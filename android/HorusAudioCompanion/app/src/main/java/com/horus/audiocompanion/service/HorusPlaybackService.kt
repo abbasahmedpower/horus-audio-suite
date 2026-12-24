@@ -1,8 +1,14 @@
 package com.horus.audiocompanion.service
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.audiofx.AudioEffect
+import android.os.Build
 import android.os.Process
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -18,6 +24,10 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.horus.audiocompanion.ExternalAudioIntentResolver
 import com.horus.audiocompanion.audio.HorusMedia3AudioProcessor
+import com.horus.audiocompanion.audio.HorusSessionBrain
+import com.horus.audiocompanion.audio.boost.ExternalSessionEventKind
+import com.horus.audiocompanion.audio.boost.NormalizedExternalSessionEvent
+import com.horus.audiocompanion.engine.HorusLog
 import com.horus.audiocompanion.touch.HorusTouchGuardController
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -64,12 +74,58 @@ class HorusPlaybackService : MediaSessionService() {
     @Inject
     lateinit var touchGuardController: HorusTouchGuardController
 
+    @Inject
+    lateinit var sessionBrain: HorusSessionBrain
+
+    @Volatile private var effectReceiverRegistered = false
+    private val effectReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val action = intent.action ?: return
+            val kind = when (action) {
+                AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION -> ExternalSessionEventKind.OPEN
+                AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION -> ExternalSessionEventKind.CLOSE
+                else -> return
+            }
+            val sid = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, AudioEffect.ERROR)
+            val pkg = intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME)
+            val senderPkg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                runCatching { sentFromPackage }.getOrNull()
+            } else {
+                null
+            }
+            val senderUid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                runCatching { sentFromUid }.getOrNull()
+            } else {
+                null
+            }
+            HorusLog.log("HorusOemAudio", "BROADCAST_${kind.name} sid=$sid")
+            sessionBrain.onExternalEffectSessionEvent(
+                NormalizedExternalSessionEvent(
+                    kind = kind,
+                    packageName = pkg,
+                    sessionId = sid,
+                    senderPackage = senderPkg,
+                    senderUid = senderUid,
+                ),
+            )
+        }
+    }
+
     private var mediaSession: MediaSession? = null
     private var player: ExoPlayer? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        val filter = IntentFilter().apply {
+            addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION)
+            addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
+        }
+        if (!effectReceiverRegistered) {
+            ContextCompat.registerReceiver(this, effectReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            effectReceiverRegistered = true
+        }
+        sessionBrain.ensureReceiversRegistered()
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: android.content.Context,
@@ -170,7 +226,18 @@ class HorusPlaybackService : MediaSessionService() {
             .build()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        val currentSession = mediaSession ?: return null
+        val tier = HorusMediaSessionAccessPolicy.classifyController(
+            controllerUid = controllerInfo.uid,
+            appUid = applicationInfo.uid,
+            isMediaNotificationController = currentSession.isMediaNotificationController(controllerInfo),
+            isPlatformTrusted = controllerInfo.isTrusted,
+            isAutomotiveOrCompanion = currentSession.isAutomotiveController(controllerInfo) ||
+                currentSession.isAutoCompanionController(controllerInfo),
+        )
+        return if (tier == MediaControllerTrustTier.REJECTED) null else currentSession
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val currentPlayer = mediaSession?.player
@@ -184,6 +251,10 @@ class HorusPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        if (effectReceiverRegistered) {
+            runCatching { unregisterReceiver(effectReceiver) }
+            effectReceiverRegistered = false
+        }
         mediaSession?.run {
             player.stop()
             player.release()

@@ -1,0 +1,48 @@
+=== HORUS OEM AUDIO DIAGNOSTICS (WP-02.01B) ===
+Note: Local export only. No cloud upload. Descriptor presence does not prove audible gain.
+
+[Device]
+manufacturer=UNKNOWN
+model=UNKNOWN
+build_display=UNKNOWN
+sdk_int=35
+app_version=10.2.0
+app_build_variant=debug
+
+[Engine & A/B Limiter Experiment]
+oem_status=WAITING_FOR_VALID_SESSION
+control_verification=UNKNOWN
+active_engine=NONE
+engine_class=UNKNOWN
+session_id=UNKNOWN
+requested_priority=0
+requested_gain_db=NOT_MEASURED
+has_control=UNKNOWN
+is_enabled=UNKNOWN
+applied_configuration=UNKNOWN
+selected_ab_profile=PROFILE_A_BASELINE
+experimental_dynamics_limiter_enabled=false
+limiter_config=DISABLED_OR_NOT_APPLICABLE
+selected_diagnostic_session=NO_ELIGIBLE_DIAGNOSTIC_SESSION
+last_error=NONE
+last_reattach_result=UNKNOWN
+last_rollback_status=NONE
+
+[Output Route & Playback Observation]
+observable_current_route=UNKNOWN
+oem_internal_hal_route=NOT_EXPOSED_BY_ANDROID
+horus_own_playback_active=false
+announced_external_sessions=0
+public_playback_configs=UNKNOWN
+private_audioflinger_session_ids=NOT_EXPOSED_BY_ANDROID
+output_devices_count=0
+
+[AudioEffect Descriptors (AudioEffect.queryEffects)]
+query_status=UNKNOWN
+descriptor_count=0
+
+[Power & Permissions]
+ignoring_battery_optimizations=UNKNOWN
+record_audio_permission=UNKNOWN
+bluetooth_connect_permission=NOT_EXPOSED_BY_ANDROID
+service_status=UNKNOWN

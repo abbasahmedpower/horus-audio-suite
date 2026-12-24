@@ -1,0 +1,17 @@
+=== DEVICE IDENTITY ===
+manufacturer=Xiaomi
+model=23117RA68G
+android_release=16
+sdk_int=36
+build_display=BP2A.250605.031.A3
+=== PUSH APK ===
+D:\projects and VS\projects\buds-ble-lab\android\HorusAudioCompanion\app\build\outputs\apk\debug\app-debug.apk: 1 file pushed, 0 skipped. 35.7 MB/s (94097334 bytes in 2.512s)
+=== NON-DESTRUCTIVE INSTALL (-r -t) ===
+Success
+INSTALL_EXIT=0
+=== CLEANUP TMP APK ===
+=== LAUNCH & SMOKE ===
+Starting: Intent { cmp=com.horus.audiocompanion/.MainActivity }
+RUNNING_PID=11391
+=== CRASH LOGCAT ===
+NO_CRASHES_OBSERVED

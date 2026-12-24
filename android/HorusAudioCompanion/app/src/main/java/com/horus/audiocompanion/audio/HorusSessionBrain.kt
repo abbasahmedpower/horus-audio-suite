@@ -16,23 +16,42 @@ import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.horus.audiocompanion.audio.boost.AndroidDumpsysAudioRunner
+import com.horus.audiocompanion.audio.boost.AndroidOemDualEngineFactory
 import com.horus.audiocompanion.audio.boost.AndroidPlaybackActivitySource
 import com.horus.audiocompanion.audio.boost.AndroidReflectiveShizukuBridge
+import com.horus.audiocompanion.audio.boost.ArbitrationDecision
+import com.horus.audiocompanion.audio.boost.AudioEffectArbitrator
 import com.horus.audiocompanion.audio.boost.AudioEffectBackend
 import com.horus.audiocompanion.audio.boost.AudioEffectStatus
+import com.horus.audiocompanion.audio.boost.HorusAudioArbitrationFlags
+import com.horus.audiocompanion.audio.boost.HorusEffectOwner
 import com.horus.audiocompanion.audio.boost.BoostActivationState
 import com.horus.audiocompanion.audio.boost.BoostPolicyTier
+import com.horus.audiocompanion.audio.boost.BoostZone
 import com.horus.audiocompanion.audio.boost.BroadcastRateLimiter
 import com.horus.audiocompanion.audio.boost.DeviceRouteKey
 import com.horus.audiocompanion.audio.boost.DeviceTruthProbeRecord
 import com.horus.audiocompanion.audio.boost.DeviceTruthProbeSerializer
+import com.horus.audiocompanion.audio.boost.EnhancedTrackingUiState
+import com.horus.audiocompanion.audio.boost.ExternalSessionEventKind
+import com.horus.audiocompanion.audio.boost.ExtremeBoostOptIn
 import com.horus.audiocompanion.audio.boost.HorusBoostPolicy
 import com.horus.audiocompanion.audio.boost.HorusBoostStatusMapper
 import com.horus.audiocompanion.audio.boost.HorusDeviceTruthProbeRunner
+import com.horus.audiocompanion.audio.boost.HorusEnhancedSessionTracker
+import com.horus.audiocompanion.audio.boost.HorusExtremeBoostCurve
+import com.horus.audiocompanion.audio.boost.HorusOemAudioDiagnostics
+import com.horus.audiocompanion.audio.boost.HorusOemDualEngineCoordinator
+import com.horus.audiocompanion.audio.boost.HorusOemSessionOrchestrator
 import com.horus.audiocompanion.audio.boost.HorusPlaybackCaptureController
 import com.horus.audiocompanion.audio.boost.HorusShizukuSessionDiscovery
 import com.horus.audiocompanion.audio.boost.HorusVolumeBoostEngine
 import com.horus.audiocompanion.audio.boost.ManagedSessionEntry
+import com.horus.audiocompanion.audio.boost.NormalizedExternalSessionEvent
+import com.horus.audiocompanion.audio.boost.OemEngineTelemetry
+import com.horus.audiocompanion.audio.boost.OemProfileSwitchResult
+import com.horus.audiocompanion.audio.boost.OemSessionAdmissionResult
 import com.horus.audiocompanion.audio.boost.PerAppBoostOutcome
 import com.horus.audiocompanion.audio.boost.PerAppExternalBoostUiModel
 import com.horus.audiocompanion.audio.boost.PlaybackCaptureUiState
@@ -111,6 +130,13 @@ data class SessionBrainUiState(
     val engineActiveStatus: AudioEffectStatus = AudioEffectStatus.DISABLED,
     val engineActiveBackend: AudioEffectBackend = AudioEffectBackend.NONE,
     val engineConfiguredGainDb: Float = 0.0f,
+    val boostPowerTier: com.horus.audiocompanion.audio.boost.HorusBoostPowerTier = com.horus.audiocompanion.audio.boost.HorusBoostPowerTier.CLEAN_STUDIO,
+    val lastReadBackGainMb: Int? = null,
+    val eqAllBandGainMb: Int = 0,
+    val activeEffectCount: Int = 0,
+    val halMaxGainMbProbed: Int? = null,
+    val vendorGainClamped: Boolean = false,
+    val effectHasControl: Boolean = false,
     val lastSuccessfulInitAtMs: Long? = null,
     val engineFailureReason: String? = null,
     val bassStrength: Int = 0,
@@ -121,6 +147,15 @@ data class SessionBrainUiState(
     val eqBypass: Boolean = true,
     val virtualSpeechLiftDb: Float = 0.0f,
     val virtualBassLiftDb: Float = 0.0f,
+    val oemTelemetry: OemEngineTelemetry = OemEngineTelemetry(),
+    val enhancedTrackingState: EnhancedTrackingUiState = EnhancedTrackingUiState(),
+    val genesisMasteringConfig: com.horus.audiocompanion.audio.dsp.HorusGenesisMasteringConfig =
+        com.horus.audiocompanion.audio.dsp.HorusGenesisMasteringConfig(),
+    val genesisDolbyDetected: Boolean = false,
+    val genesisInGainReadbackDb: Float? = null,
+    val genesisLimPostReadbackDb: Float? = null,
+    val genesisTotalCumulativeDb: Float? = null,
+    val genesisStageBreakdown: String = "",
 )
 
 /**
@@ -581,6 +616,15 @@ class HorusSessionBrain(
     val state: StateFlow<SessionBrainUiState> = _state.asStateFlow()
 
     private val tracker = SessionBrainStateTracker()
+    private val oemOrchestrator = HorusOemSessionOrchestrator(ownPackageName = context.packageName)
+    private val oemDualEngineCoordinator = HorusOemDualEngineCoordinator(
+        factory = AndroidOemDualEngineFactory(),
+        orchestrator = oemOrchestrator,
+    )
+    private val enhancedSessionTracker = HorusEnhancedSessionTracker(
+        runner = AndroidDumpsysAudioRunner(context),
+        ownPackageName = context.packageName,
+    )
     private val broadcastRateLimiter = BroadcastRateLimiter(maxEventsPerWindow = 12, windowMs = 10_000L)
     private val spoofValidator = SpoofedBroadcastValidator(
         activitySource = AndroidPlaybackActivitySource(context),
@@ -592,6 +636,9 @@ class HorusSessionBrain(
         ownPackageName = context.packageName,
     )
     val playbackCaptureController = HorusPlaybackCaptureController()
+    val effectArbitrator = AudioEffectArbitrator(
+        initialRouteKey = DeviceRouteKey.current(detectActiveOutputRouteLabel()),
+    )
 
     private val probeRecordsByKey = linkedMapOf<String, DeviceTruthProbeRecord>()
     private val attachedEnhancers = mutableMapOf<Int, LoudnessEnhancer>()
@@ -602,16 +649,109 @@ class HorusSessionBrain(
     @Volatile private var horusOwnPlaybackActive: Boolean = false
     @Volatile private var savedMusicVolumeBeforeMute: Int? = null
     private var calibrationJob: Job? = null
+    private var a2dpReattachJob: Job? = null
 
-    private val effectReceiver: BroadcastReceiver = object : BroadcastReceiver() {
-        override fun onReceive(ctx: Context?, intent: Intent?) {
-            if (callbackRegistrar.isReleased) return
-            val action = intent?.action ?: return
-            val pkg = intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME)
-            val sessionId = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, AudioEffect.ERROR)
-            when (action) {
-                AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION -> handleOpenSession(pkg, sessionId)
-                AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION -> handleCloseSession(pkg, sessionId)
+    /**
+     * WP-02.01C: Single receiver ownership.
+     * HorusPlaybackService is the SOLE Android BroadcastReceiver owner for external
+     * ACTION_OPEN/CLOSE_AUDIO_EFFECT_CONTROL_SESSION intents and forwards normalized events here.
+     */
+    fun onExternalEffectSessionEvent(event: NormalizedExternalSessionEvent) {
+        if (callbackRegistrar.isReleased) return
+        when (event.kind) {
+            ExternalSessionEventKind.OPEN -> {
+                val admission = oemOrchestrator.open(
+                    packageName = event.packageName,
+                    sessionId = event.sessionId,
+                    senderPackage = event.senderPackage,
+                    senderUid = event.senderUid,
+                    nowMs = event.receivedAtMs,
+                )
+                if (admission is OemSessionAdmissionResult.Accepted) {
+                    val sid = admission.session.sessionId
+                    val pkg = admission.session.packageName
+                    val engState = boostEngine?.state?.value
+                    val prodEnabled = engState?.masterEnabled == true
+                    val prodGainDb = if (prodEnabled) engState?.targetGainDb?.db ?: 0.0f else 0.0f
+                    if (HorusAudioArbitrationFlags.enableAudioEffectArbitrator) {
+                        val routeKey = effectArbitrator.activeRouteKey
+                        val routeGen = effectArbitrator.activeRouteGeneration
+                        val oemDecision = effectArbitrator.acquire(
+                            audioSessionId = sid,
+                            requestedOwner = HorusEffectOwner.OEM_DUAL_ENGINE,
+                            routeKey = routeKey,
+                            routeGeneration = routeGen,
+                            packageName = pkg,
+                            releaseCallback = { oemDualEngineCoordinator.detachSession(sid) },
+                        )
+                        if (oemDecision is ArbitrationDecision.Granted) {
+                            val oemSnap = oemDualEngineCoordinator.attachSession(
+                                sessionId = sid,
+                                gainDb = prodGainDb,
+                                enabled = prodEnabled,
+                            )
+                            val oemHandle = oemDualEngineCoordinator.activeHandleFor(sid)
+                            if (oemHandle != null && !oemHandle.isReleased()) {
+                                val res = if (prodEnabled && oemHandle.isEnabled() && oemHandle.hasControl()) {
+                                    SessionEffectResult.APPLIED
+                                } else {
+                                    SessionEffectResult.STANDBY
+                                }
+                                val updated = tracker.onSessionOpened(
+                                    packageName = pkg,
+                                    audioSessionId = sid,
+                                    result = res,
+                                    reason = "Arbitrated single-owner OEM_DUAL_ENGINE (${oemSnap.activeEngine.name}; external=${oemDecision.lease.externalEffectState.name})",
+                                    configuredGainDb = if (res == SessionEffectResult.APPLIED) prodGainDb else 0.0f,
+                                    discoverySource = event.discoverySource,
+                                )
+                                _state.update { cur ->
+                                    val next = cur.copy(externalSessions = updated)
+                                    next.copy(perAppResults = buildPerAppSnapshot(next))
+                                }
+                            } else {
+                                // OEM dual-engine could not attach; release lease and fall back cleanly to VOLUME_BOOST_ENGINE
+                                effectArbitrator.releaseSession(sid, expectedOwner = HorusEffectOwner.OEM_DUAL_ENGINE)
+                                val vbDecision = effectArbitrator.acquire(
+                                    audioSessionId = sid,
+                                    requestedOwner = HorusEffectOwner.VOLUME_BOOST_ENGINE,
+                                    routeKey = routeKey,
+                                    routeGeneration = routeGen,
+                                    packageName = pkg,
+                                    releaseCallback = {
+                                        boostEngine?.onThirdPartySessionClosed(pkg, sid)
+                                        releaseSessionEffects(sid)
+                                    },
+                                )
+                                if (vbDecision is ArbitrationDecision.Granted) {
+                                    handleOpenSession(pkg, sid)
+                                }
+                            }
+                        }
+                    } else {
+                        oemDualEngineCoordinator.attachSession(
+                            sessionId = sid,
+                            gainDb = prodGainDb,
+                            enabled = prodEnabled,
+                        )
+                        handleOpenSession(pkg, sid)
+                    }
+                }
+                refreshOemTelemetry()
+            }
+            ExternalSessionEventKind.CLOSE -> {
+                val closed = oemOrchestrator.close(
+                    packageName = event.packageName,
+                    sessionId = event.sessionId,
+                    senderPackage = event.senderPackage,
+                    senderUid = event.senderUid,
+                )
+                if (HorusAudioArbitrationFlags.enableAudioEffectArbitrator) {
+                    effectArbitrator.releaseSession(event.sessionId, invokeReleaseCallback = true)
+                }
+                oemDualEngineCoordinator.detachSession(event.sessionId)
+                handleCloseSession(closed?.packageName ?: event.packageName, event.sessionId)
+                refreshOemTelemetry()
             }
         }
     }
@@ -630,6 +770,8 @@ class HorusSessionBrain(
             if (callbackRegistrar.isReleased) return
             val removedExternal = removedDevices?.any { isExternalOutputType(it.type) } == true
             if (removedExternal) {
+                val devType = removedDevices?.firstOrNull { isExternalOutputType(it.type) }?.type ?: -1
+                scheduleDebouncedA2dpReattach(devType, "AudioDeviceRemoved")
                 handleRouteChangeSafety(isHeadsetDisconnect = true, trigger = "AudioDeviceRemoved")
             }
         }
@@ -638,8 +780,28 @@ class HorusSessionBrain(
             if (callbackRegistrar.isReleased) return
             val addedExternal = addedDevices?.any { isExternalOutputType(it.type) } == true
             if (addedExternal) {
+                val devType = addedDevices?.firstOrNull { isExternalOutputType(it.type) }?.type ?: -1
+                scheduleDebouncedA2dpReattach(devType, "AudioDeviceAdded")
                 handleRouteChangeSafety(isHeadsetDisconnect = false, trigger = "AudioDeviceAdded")
             }
+        }
+    }
+
+    /**
+     * 350 ms debounced A2DP / BLE / Wired / USB Session-0 auto-reattach so Bluetooth Absolute Volume
+     * and HAL route transitions never drop HORUS mastering boost.
+     */
+    private fun scheduleDebouncedA2dpReattach(deviceType: Int, trigger: String) {
+        a2dpReattachJob?.cancel()
+        a2dpReattachJob = scope.launch(Dispatchers.IO) {
+            delay(350L)
+            if (callbackRegistrar.isReleased) return@launch
+            val routeLabel = detectActiveOutputRouteLabel()
+            com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.genesisActiveRouteLabel = routeLabel
+            runCatching {
+                android.util.Log.i("HorusBoost", "BT_A2DP_REATTACH route=$routeLabel type=$deviceType trigger=$trigger")
+            }
+            boostEngine?.reattachGlobalMix()
         }
     }
 
@@ -688,19 +850,9 @@ class HorusSessionBrain(
     }
 
     private val callbackRegistrar: SessionCallbackRegistrar = SessionCallbackRegistrar(
-        registerEffectReceiver = {
-            val filter = IntentFilter().apply {
-                addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION)
-                addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(effectReceiver, filter, Context.RECEIVER_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                context.registerReceiver(effectReceiver, filter)
-            }
-        },
-        unregisterEffectReceiver = { context.unregisterReceiver(effectReceiver) },
+        // WP-02.01C: External AudioEffect OPEN/CLOSE BroadcastReceiver is owned solely by HorusPlaybackService.
+        registerEffectReceiver = {},
+        unregisterEffectReceiver = {},
         registerNoisyReceiver = {
             val noisyFilter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -749,8 +901,20 @@ class HorusSessionBrain(
                             engineActiveStatus = engineUiState.activeStatus,
                             engineActiveBackend = engineUiState.activeBackend,
                             engineConfiguredGainDb = if (engineUiState.masterEnabled) engineUiState.targetGainDb.db else 0.0f,
+                            boostPowerTier = engineUiState.powerTier,
+                            lastReadBackGainMb = engineUiState.readBackGainMb,
+                            eqAllBandGainMb = engineUiState.eqAllBandGainMb,
+                            activeEffectCount = engineUiState.activeEffectCount,
+                            halMaxGainMbProbed = engineUiState.halMaxGainMbProbed,
+                            vendorGainClamped = engineUiState.vendorClamped,
+                            effectHasControl = engineUiState.hasControl,
                             lastSuccessfulInitAtMs = engineUiState.lastInitSuccessAtMs,
                             engineFailureReason = engineUiState.lastFailureReason,
+                            genesisDolbyDetected = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.lastGenesisDolbyDetected,
+                            genesisInGainReadbackDb = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.lastGenesisInGainReadbackDb,
+                            genesisLimPostReadbackDb = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.lastGenesisLimPostReadbackDb,
+                            genesisTotalCumulativeDb = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.lastGenesisTotalCumulativeDb,
+                            genesisStageBreakdown = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.lastGenesisStageBreakdown,
                         )
                         next.copy(perAppResults = buildPerAppSnapshot(next))
                     }
@@ -803,6 +967,30 @@ class HorusSessionBrain(
         horusOwnPlaybackActive = active
         val list = runCatching { audioManager.activePlaybackConfigurations }.getOrDefault(emptyList())
         playbackCallback.onPlaybackConfigChanged(list.toMutableList())
+    }
+
+    /**
+     * R-03 (ISS-01): Claims exclusive ownership of an internal HORUS playback session for
+     * [HorusEffectOwner.IN_APP_FLOAT32_PCM_DSP] (or [HorusEffectOwner.BYPASSED_PASSTHROUGH]),
+     * deterministically displacing any competing native Android AudioEffect handles on [sessionId].
+     */
+    fun claimInternalPcmSession(
+        sessionId: Int,
+        isPassthrough: Boolean = false,
+    ): ArbitrationDecision {
+        val owner = if (isPassthrough) HorusEffectOwner.BYPASSED_PASSTHROUGH else HorusEffectOwner.IN_APP_FLOAT32_PCM_DSP
+        return effectArbitrator.acquire(
+            audioSessionId = sessionId,
+            requestedOwner = owner,
+            routeKey = effectArbitrator.activeRouteKey,
+            routeGeneration = effectArbitrator.activeRouteGeneration,
+            packageName = context.packageName,
+        )
+    }
+
+    fun releaseInternalPcmSession(sessionId: Int) {
+        effectArbitrator.releaseSession(sessionId, expectedOwner = HorusEffectOwner.IN_APP_FLOAT32_PCM_DSP, invokeReleaseCallback = false)
+        effectArbitrator.releaseSession(sessionId, expectedOwner = HorusEffectOwner.BYPASSED_PASSTHROUGH, invokeReleaseCallback = false)
     }
 
     private fun buildPerAppSnapshot(cur: SessionBrainUiState): List<PerAppExternalBoostUiModel> {
@@ -1114,47 +1302,34 @@ class HorusSessionBrain(
     }
 
     /**
-     * Task 5 fix: Uses [HorusBoostPolicy.dbToMillibelsFor] single source of truth instead of
-     * a hardcoded 1200 mB fallback clamp.
+     * Task 5 / R12-Fix3 single-owner contract:
+     * - Session 0 is exclusively owned by [HorusVolumeBoostEngine]; never allocate duplicate
+     *   AudioEffects on Session 0 here.
+     * - On non-zero external sessions, attach a single [LoudnessEnhancer] capped by
+     *   [HorusBoostPolicy.dbToMillibelsFor] without stacking a second unconfigured [DynamicsProcessing].
      */
     private fun attachToSession(
         sessionId: Int,
         targetGainDb: Float,
         tier: BoostPolicyTier = BoostPolicyTier.DEFAULT_SAFE,
     ): Pair<SessionEffectResult, String> {
+        if (sessionId <= 0) {
+            return SessionEffectResult.REFUSED to "Session $sessionId is reserved for single-owner HorusVolumeBoostEngine"
+        }
         val gainMb = HorusBoostPolicy.dbToMillibelsFor(
             requestedDb = targetGainDb,
             tier = tier,
             backend = AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER,
         ).millibels
         return runCatching {
+            attachedDynamics.remove(sessionId)?.release()
             val enhancer = LoudnessEnhancer(sessionId).apply {
                 setTargetGain(gainMb)
                 enabled = gainMb > 0
             }
             attachedEnhancers.put(sessionId, enhancer)?.release()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                runCatching {
-                    val dp = DynamicsProcessing(
-                        0,
-                        sessionId,
-                        DynamicsProcessing.Config.Builder(
-                            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                            2,
-                            true,
-                            10,
-                            false,
-                            0,
-                            false,
-                            0,
-                            true,
-                        ).build(),
-                    )
-                    attachedDynamics.put(sessionId, dp)?.release()
-                }
-            }
             val result = if (gainMb > 0) SessionEffectResult.APPLIED else SessionEffectResult.STANDBY
-            result to "Attached LoudnessEnhancer (+DynamicsProcessing where supported) to session $sessionId"
+            result to "Attached single LoudnessEnhancer to session $sessionId"
         }.getOrElse { exc ->
             val r = if (exc is UnsupportedOperationException) SessionEffectResult.UNSUPPORTED else SessionEffectResult.REFUSED
             r to (exc.message ?: "OS/OEM refused effect attachment on session $sessionId")
@@ -1185,10 +1360,28 @@ class HorusSessionBrain(
                     targetGainDb = gainDb,
                 )
             }
-            syncUserGlobalStack(engine, reason = if (enabled) "User boost enabled ($safePct%)" else "Boost disabled")
+            // R12-BOOST-LIVE-FIX: pass explicit `enabled` override so syncUserGlobalStack does NOT
+            // read stale `engine.state.value.masterEnabled == false` before controlExecutor runs!
+            syncUserGlobalStack(
+                engine = engine,
+                reason = if (enabled) "User boost enabled ($safePct%, +${"%.1f".format(gainDb)} dB)" else "Boost disabled",
+                boostEnabledOverride = enabled,
+            )
             playbackCaptureController.updateGain(gainDb, tier)
+            if (!HorusAudioArbitrationFlags.enableAudioEffectArbitrator ||
+                effectArbitrator.hasAnyLeaseFor(HorusEffectOwner.OEM_DUAL_ENGINE)
+            ) {
+                oemDualEngineCoordinator.updateProductionGain(gainDb, enabled)
+            }
+            refreshOemTelemetry()
         } else {
             applyGainToTier2Sessions(gainDb, tier)
+            if (!HorusAudioArbitrationFlags.enableAudioEffectArbitrator ||
+                effectArbitrator.hasAnyLeaseFor(HorusEffectOwner.OEM_DUAL_ENGINE)
+            ) {
+                oemDualEngineCoordinator.updateProductionGain(gainDb, enabled)
+            }
+            refreshOemTelemetry()
         }
     }
 
@@ -1208,7 +1401,7 @@ class HorusSessionBrain(
         val copyBands = FloatArray(10) { idx ->
             bandsDb.getOrNull(idx)?.coerceIn(-12.0f, 12.0f) ?: 0.0f
         }
-        val safePreamp = preampDb.coerceIn(-12.0f, 12.0f)
+        val safePreamp = preampDb.coerceIn(-15.0f, 15.0f)
         val safeBass = bassStrength.coerceIn(0, 1000)
         val prevMuted = _state.value.systemMuted
         _state.update { cur ->
@@ -1343,10 +1536,54 @@ class HorusSessionBrain(
         }
     }
 
-    private fun syncUserGlobalStack(engine: HorusVolumeBoostEngine, reason: String) {
+    /**
+     * R12-BOOST-LIVE-FIX: Direct 0..1000% Boost Index sync (`0.0..+30.0 dB` via [HorusExtremeBoostCurve])
+     * without legacy 0..100 clamping or async `syncUserGlobalStack` disable race.
+     */
+    fun syncExtremeBoostIndex(
+        enabled: Boolean,
+        boostIndex: Int,
+        extremeOptIn: Boolean,
+    ) {
+        ensureReceiversRegistered()
+        val optIn = ExtremeBoostOptIn(extremeOptIn)
+        val clampedIdx = HorusExtremeBoostCurve.clampIndex(boostIndex, optIn).value
+        val gainDb = if (enabled) HorusExtremeBoostCurve.indexToRequestedGainDb(clampedIdx, optIn).db else 0.0f
+        val tier = when (HorusExtremeBoostCurve.zoneForIndex(clampedIdx)) {
+            BoostZone.EXTREME -> BoostPolicyTier.LAB
+            BoostZone.PRO_TURBO -> BoostPolicyTier.EXTENDED
+            else -> BoostPolicyTier.DEFAULT_SAFE
+        }
+        val engine = boostEngine
+        if (engine != null) {
+            if (enabled && clampedIdx > 500 && _state.value.nightModeEnabled) {
+                setNightModeEnabled(false)
+            }
+            engine.setBoostIndex(enabled = enabled, boostIndex = clampedIdx, extremeOptIn = optIn)
+            syncUserGlobalStack(
+                engine = engine,
+                reason = if (enabled) "Extreme Boost Index $clampedIdx% (+${"%.1f".format(gainDb)} dB)" else "Boost disabled",
+                boostEnabledOverride = enabled,
+            )
+            playbackCaptureController.updateGain(gainDb, tier)
+            if (!HorusAudioArbitrationFlags.enableAudioEffectArbitrator ||
+                effectArbitrator.hasAnyLeaseFor(HorusEffectOwner.OEM_DUAL_ENGINE)
+            ) {
+                oemDualEngineCoordinator.updateProductionGain(gainDb, enabled)
+            }
+            refreshOemTelemetry()
+        }
+    }
+
+    private fun syncUserGlobalStack(
+        engine: HorusVolumeBoostEngine,
+        reason: String,
+        boostEnabledOverride: Boolean? = null,
+    ) {
         val engState = engine.state.value
         val brainState = _state.value
-        val shouldEnable = engState.masterEnabled ||
+        val effectiveMaster = boostEnabledOverride ?: engState.masterEnabled
+        val shouldEnable = effectiveMaster ||
             engState.dspParams.hasActiveProcessing ||
             brainState.nightModeEnabled ||
             brainState.systemMuted ||
@@ -1357,6 +1594,12 @@ class HorusSessionBrain(
         val routeKey = DeviceRouteKey.current(detectActiveOutputRouteLabel())
         val probe = synchronized(probeRecordsByKey) { probeRecordsByKey[routeKey.storageKey] }
         val verifiedDelta = if (probe?.sessionZeroVerified == true) probe.globalSessionZeroLoudness.measuredDeltaDb else null
+        runCatching {
+            android.util.Log.i(
+                "HorusBoost",
+                "SYNC_GLOBAL shouldEnable=$shouldEnable override=$boostEnabledOverride route=${routeKey.outputRoute} reason=$reason",
+            )
+        }
         engine.setUserGlobalStackEnabled(
             enabled = shouldEnable,
             currentRouteKey = routeKey,
@@ -1503,7 +1746,16 @@ class HorusSessionBrain(
             "Route switched to $newRouteLabel -> re-attaching Session-0 in 400 ms"
         }
         HorusLog.log("HorusSessionBrain", reason)
+        if (HorusAudioArbitrationFlags.enableAudioEffectArbitrator) {
+            effectArbitrator.advanceRouteGeneration(newKey, invokeReleaseCallbacks = false)
+        }
         boostEngine?.onOutputRouteChanged(newKey, isHeadsetDisconnect)
+        if (isHeadsetDisconnect) {
+            oemDualEngineCoordinator.releaseAll()
+        } else {
+            oemDualEngineCoordinator.onRouteChanged(newRouteLabel)
+        }
+        refreshOemTelemetry()
         attachedEnhancers.keys.toList().forEach { releaseSessionEffects(it) }
         shizukuDiscovery.resetAndDetachAll { _, _ -> }
         playbackCaptureController.stopOnRouteSafety(reason)
@@ -1540,9 +1792,185 @@ class HorusSessionBrain(
         runCatching { attachedDynamics.remove(sessionId)?.release() }
     }
 
+    fun setBoostPowerTier(
+        tier: com.horus.audiocompanion.audio.boost.HorusBoostPowerTier,
+        bassOverdriveEnabled: Boolean = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.unleashedBassOverdriveEnabled,
+    ) {
+        val engine = boostEngine ?: return
+        engine.setPowerTier(tier, bassOverdriveEnabled)
+        syncUserGlobalStack(
+            engine = engine,
+            reason = "Power tier ${tier.name} (bass=$bassOverdriveEnabled)",
+            boostEnabledOverride = engine.state.value.masterEnabled,
+        )
+    }
+
+    /**
+     * HORUS GENESIS CLUB-PRO: Atomically updates 5-stage DynamicsProcessing mastering config,
+     * switches Session-0 backend cleanly on engineMode change, and optionally nudges STREAM_MUSIC
+     * to max when explicit `autoMaxSystemVolume` opt-in is enabled (never auto-lowers volume).
+     */
+    fun updateGenesisMasteringConfig(
+        config: com.horus.audiocompanion.audio.dsp.HorusGenesisMasteringConfig,
+        activeCodecLabel: String = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.genesisActiveCodecLabel,
+    ) {
+        val prevMode = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.genesisMasteringConfig.engineMode
+        val dolbyDetected = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.detectDolbyAtmosEffect()
+        val routeLabel = detectActiveOutputRouteLabel()
+        val enriched = config.copy(dolbyAtmosDetected = dolbyDetected)
+        com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.lastGenesisDolbyDetected = dolbyDetected
+        com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.genesisActiveCodecLabel = activeCodecLabel
+        com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.genesisActiveRouteLabel = routeLabel
+        com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.genesisMasteringConfig = enriched
+
+        if (enriched.routeProfile == com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.SUBWOOFER_PA_DJ ||
+            enriched.routeProfile == com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.DEAD_EARBUD_RESCUE
+        ) {
+            if (_state.value.nightModeEnabled) {
+                setNightModeEnabled(false)
+            }
+        }
+        if (enriched.autoMaxSystemVolume) {
+            runCatching {
+                val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (curVol < maxVol) {
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, maxVol, 0)
+                }
+            }
+        }
+
+        _state.update {
+            it.copy(
+                genesisMasteringConfig = enriched,
+                genesisDolbyDetected = dolbyDetected,
+                genesisInGainReadbackDb = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.lastGenesisInGainReadbackDb,
+                genesisLimPostReadbackDb = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.lastGenesisLimPostReadbackDb,
+                genesisTotalCumulativeDb = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.lastGenesisTotalCumulativeDb,
+                genesisStageBreakdown = com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.lastGenesisStageBreakdown,
+            )
+        }
+
+        val engine = boostEngine ?: return
+        if (prevMode != enriched.engineMode) {
+            engine.reattachGlobalMix()
+        }
+        syncUserGlobalStack(
+            engine = engine,
+            reason = "Genesis ${enriched.engineMode.name}/${enriched.routeProfile.name}",
+            boostEnabledOverride = engine.state.value.masterEnabled,
+        )
+    }
+
+    fun setExperimentalDynamicsLimiterEnabled(enabled: Boolean): OemProfileSwitchResult {
+        val result = oemDualEngineCoordinator.setExperimentalDynamicsLimiterEnabled(enabled)
+        refreshOemTelemetry()
+        return result
+    }
+
+    fun setEnhancedSessionTrackingEnabled(enabled: Boolean) {
+        val next = enhancedSessionTracker.setEnabled(enabled) { evt ->
+            onExternalEffectSessionEvent(evt)
+        }
+        _state.update { it.copy(enhancedTrackingState = next) }
+        if (enabled) {
+            reconcileEnhancedSessionsOnce(force = true)
+        }
+    }
+
+    fun reconcileEnhancedSessionsOnce(force: Boolean = false) {
+        scope.launch(Dispatchers.IO) {
+            val next = enhancedSessionTracker.reconcileOnce(
+                correlatedMediaPackages = HorusMediaNotificationListener.activeMediaPackages.value,
+                currentOutputRoute = _state.value.activeRouteKey.outputRoute,
+                force = force,
+            ) { evt ->
+                onExternalEffectSessionEvent(evt)
+            }
+            _state.update { it.copy(enhancedTrackingState = next) }
+        }
+    }
+
+    fun buildOemAudioDiagnosticsReport(): String {
+        refreshOemTelemetry()
+        return HorusOemAudioDiagnostics.collectAndFormat(
+            context = context,
+            telemetry = _state.value.oemTelemetry,
+            horusOwnPlaybackActive = horusOwnPlaybackActive,
+            announcedExternalSessionCount = oemOrchestrator.activeSessions().size,
+            serviceStatus = if (callbackRegistrar.isActive) "REGISTERED_ACTIVE" else "INACTIVE",
+        )
+    }
+
+    /**
+     * HORUS OMNI Phase 1: Read-only live audio-path inspection snapshot grounded in real
+     * engine, route, and session state (never fabricates PCM telemetry on platform-effect paths).
+     */
+    fun inspectAudioPath(uiReportsBoostActive: Boolean = boostEngine?.state?.value?.masterEnabled == true):
+        com.horus.audiocompanion.audio.inspector.AudioPathInspectionReport {
+        val brain = _state.value
+        val eng = boostEngine?.state?.value
+        val routeLabel = brain.activeRouteKey.outputRoute
+        val routeType = com.horus.audiocompanion.audio.inspector.HorusAudioPathInspector.classifyRouteType(routeLabel)
+        val activeSession = eng?.activeSessions?.firstOrNull { it.status == AudioEffectStatus.ENABLED }
+        val status = eng?.activeStatus ?: brain.engineActiveStatus
+        val backend = eng?.activeBackend ?: brain.engineActiveBackend
+        val isGenesisDp = brain.genesisMasteringConfig.engineMode ==
+            com.horus.audiocompanion.audio.dsp.HorusMasteringEngineMode.GENESIS_DP
+        val requestedDb = if (isGenesisDp && uiReportsBoostActive) {
+            com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.lastGenesisRequestedCumulativeDb
+                .takeIf { it > 0.05f }
+                ?: (eng?.targetGainDb?.db ?: brain.engineConfiguredGainDb).coerceAtMost(86.0f)
+        } else {
+            eng?.targetGainDb?.db ?: brain.engineConfiguredGainDb
+        }
+        val readBackDb = if (isGenesisDp) {
+            brain.genesisTotalCumulativeDb
+                ?: com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.lastGenesisTotalCumulativeDb
+                ?: eng?.readBackGainMb?.let { it / 100.0f }
+        } else {
+            eng?.readBackGainMb?.let { it / 100.0f } ?: brain.lastReadBackGainMb?.let { it / 100.0f }
+        }
+        val appliedDb = readBackDb ?: if (status == AudioEffectStatus.ENABLED) requestedDb else 0.0f
+        val discovery = com.horus.audiocompanion.audio.inspector.AudioPathDiscoverySnapshot(
+            outputDeviceName = routeLabel,
+            outputRouteType = routeType,
+            outputDeviceClass = com.horus.audiocompanion.audio.inspector.OutputDeviceClass.PERSONAL,
+            audioSessionId = activeSession?.sessionId?.id ?: 0,
+            activePlayerSessionId = brain.externalSessions.firstOrNull()?.audioSessionId,
+            playbackClientPackage = activeSession?.packageIdentity?.packageName
+                ?: brain.externalSessions.firstOrNull()?.packageName,
+            horusOwnsPcmPath = horusOwnPlaybackActive,
+            activeEffectImplementation = if (isGenesisDp) "GENESIS_DP_5STAGE" else backend.name,
+            effectStatus = status,
+            effectEnabled = status == AudioEffectStatus.ENABLED,
+            effectHasControl = eng?.hasControl ?: (status == AudioEffectStatus.ENABLED),
+            effectReleased = status == AudioEffectStatus.RELEASED,
+            uiReportsBoostActive = uiReportsBoostActive,
+            requestedGainDb = requestedDb,
+            appliedOrReadbackGainDb = if (horusOwnPlaybackActive || status == AudioEffectStatus.ENABLED || status == AudioEffectStatus.DISABLED || readBackDb != null) appliedDb else null,
+            sampleRateHz = lastObservedSampleRateHz.takeIf { it > 0 },
+            processingBackend = backend,
+            platformLimitation = if (!isGenesisDp && (eng?.vendorClamped == true || brain.vendorGainClamped)) {
+                "Vendor clamped LoudnessEnhancer targetGain (readBack=${eng?.readBackGainMb ?: brain.lastReadBackGainMb} mB)"
+            } else {
+                brain.engineFailureReason
+            },
+        )
+        return com.horus.audiocompanion.audio.inspector.HorusAudioPathInspector.inspect(discovery)
+    }
+
+    private fun refreshOemTelemetry() {
+        val snap = oemDualEngineCoordinator.snapshotTelemetry(internalPcmActive = horusOwnPlaybackActive)
+        _state.update { it.copy(oemTelemetry = snap.copy(currentRoute = it.activeRouteKey.outputRoute)) }
+    }
+
     fun release() {
         callbackRegistrar.release()
         scope.cancel()
+        effectArbitrator.releaseAll(invokeReleaseCallbacks = false)
+        oemDualEngineCoordinator.releaseAll()
+        oemOrchestrator.clear()
         playbackCaptureController.stop("SessionBrain released")
         attachedEnhancers.keys.toList().forEach { releaseSessionEffects(it) }
     }

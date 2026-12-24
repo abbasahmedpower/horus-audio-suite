@@ -268,13 +268,25 @@ object EarbudsCatalogParser {
         )
     }
 
-    fun loadFromAssets(context: Context, assetName: String = "earbuds_catalog.json"): EarbudsCatalogLoadResult =
-        runCatching {
+    /**
+     * R11-WP01 Single-Source Consolidation:
+     * Default runtime loads project directly from the canonical catalog
+     * (`device_catalog/universal_models_v1.json`) via [CanonicalCatalogBridge],
+     * eliminating silent drift across assets while keeping explicit legacy
+     * [assetName] fallback for compatibility tests.
+     */
+    fun loadFromAssets(context: Context, assetName: String = "earbuds_catalog.json"): EarbudsCatalogLoadResult {
+        if (assetName == "earbuds_catalog.json") {
+            val canonical = CanonicalCatalogBridge.loadCanonicalFromAssets(context)
+            return CanonicalCatalogBridge.toLegacyEarbudsCatalog(canonical)
+        }
+        // Legacy mirrors remain available only to explicitly named migration/tests;
+        // they are never a trusted production fallback for the canonical asset.
+        return runCatching {
             val raw = context.assets.open(assetName).bufferedReader(Charsets.UTF_8).use { it.readText() }
             parse(raw)
-        }.getOrElse {
-            EarbudsCatalogLoadResult(0, "", emptyList(), 0)
-        }
+        }.getOrElse { EarbudsCatalogLoadResult(0, "", emptyList(), 0) }
+    }
 }
 
 /**
@@ -357,19 +369,21 @@ class EarbudsIdentityResolver(
             }
         }
 
-        // Stage 2: Exact full Bluetooth name match in catalog (NO partial substring guessing per H2)
+        // An exact catalog name may be accepted only with its matching company ID.
+        // Partial names and names without corroboration remain provisional and never
+        // project a catalog model or catalog capabilities.
         if (cleanBtName.isNotEmpty()) {
             val exactNameMatch = catalog.firstOrNull { entry ->
-                entry.exactBtNames.any { it.equals(cleanBtName, ignoreCase = true) }
+                entry.exactBtNames.any { it.equals(cleanBtName, ignoreCase = true) } ||
+                    entry.displayName.equals(cleanBtName, ignoreCase = true)
             }
-            if (exactNameMatch != null) {
-                val vidMatched = exactNameMatch.vendorIdInt()?.let { it in manufacturerIds } == true ||
-                    exactNameMatch.sdpVendorIdInt()?.let { it in manufacturerIds } == true
+            val matchingVendorId = exactNameMatch?.vendorIdInt()
+            if (exactNameMatch != null && matchingVendorId != null && matchingVendorId in manufacturerIds) {
                 return exactNameMatch.toResolved(
-                    matchedBy = if (vidMatched) "Exact BT name + Vendor ID (${exactNameMatch.vendorId})" else "Exact BT name",
+                    matchedBy = "Exact Bluetooth name + vendor ID (0x%04X)".format(matchingVendorId),
                     stage = IdentificationStage.CATALOG_EXACT_NAME,
-                    confidenceScore = if (vidMatched) 0.90f else 0.85f,
-                    telemetrySource = if (vidMatched) TelemetrySource.FAST_PAIR_ADVERTISEMENT else TelemetrySource.AUDIO_MANAGER_HEADSET,
+                    confidenceScore = 0.90f,
+                    telemetrySource = TelemetrySource.AUDIO_MANAGER_HEADSET,
                     ouiVendor = ouiVendor,
                 )
             }

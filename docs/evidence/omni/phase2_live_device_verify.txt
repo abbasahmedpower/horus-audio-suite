@@ -1,0 +1,71 @@
+﻿=== DEVICE INFO ===
+23117RA68G
+16
+36
+=== INSTALL (pm install -r -t, preserve data) ===
+adb.exe : D:\projects and VS\projects\buds-ble-lab\dist\HORUS-v10.2.1-OMNI-PHASE2-debug.apk: 1 file pushed, 0 skipped. 
+91.8 MB/s (86853175 bytes in 0.902s)
+At line:10 char:10
++ $out += (& $adb -s $dev push $apk /data/local/tmp/horus_omni_phase2.a ...
++          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (D:\projects and...ytes in 0.902s):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Success
+=== CLEAR CRASH BUFFER + FORCE-STOP + COLD LAUNCH ===
+Starting: Intent { cmp=com.horus.audiocompanion/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.horus.audiocompanion/.MainActivity
+TotalTime: 8306
+WaitTime: 8452
+Complete
+=== PID CHECK ===
+9177
+=== CRASH LOGCAT ===
+=== HORUSBOOST LOGCAT (LAST 40 LINES) ===
+--------- beginning of main
+12-24 02:51:43.186  9177  9177 I HorusBoost: SYNC_GLOBAL shouldEnable=false override=false route=Phone Speaker reason=Boost disabled
+12-24 02:51:43.232  9177  9351 I HorusSessionBrain: AUTO_CALIBRATION_CACHE_HIT route=Phone Speaker verified=true reason=startup
+12-24 02:51:47.110  9177  9177 I HorusBoost: SYNC_GLOBAL shouldEnable=false override=null route=Phone Speaker reason=Sound Studio DSP updated
+12-24 02:51:47.319  9177  9177 I HorusBoost: SYNC_GLOBAL shouldEnable=false override=false route=Phone Speaker reason=Boost disabled
+=== AUDIO_FLINGER SESSION 0 EFFECTS ===
+
+>    pid    uid  name
+    1242   1041  audioserver
+>   session  cnt     pid    uid  name
+        521    1    2649   1001  android.uid.phone
+> 	Effect ID 26339:
+  		Session State Registered Internal Enabled Suspended:
+> 			  Pid Priority Ctrl Locked client server
+  			 1242        0  yes    yes      0      0
+> 	Effect ID 26339 HAL dump:
+>     4 effects for session 0
+  	In buffer                               Out buffer                                 Active tracks:
+> 	Effect ID 11:
+  		Session State Registered Internal Enabled Suspended:
+> 			  Pid Priority Ctrl Locked client server
+  			15054        0  yes    yes      0      0
+> 	Effect ID 11 HAL dump:
+> 	Effect ID 19:
+  		Session State Registered Internal Enabled Suspended:
+> 			  Pid Priority Ctrl Locked client server
+  			15054        0  yes    yes      0      0
+> 	Effect ID 19 HAL dump:
+> 	Effect ID 18619:
+  		Session State Registered Internal Enabled Suspended:
+> 		- name: EqualizerBundle
+  		- implementor: NXP Software Ltd.
+> 			  Pid Priority Ctrl Locked client server
+  			12426    2147483647  yes    yes      0      0
+> 	Effect ID 18619 HAL dump:
+> 	Effect ID 21483:
+  		Session State Registered Internal Enabled Suspended:
+> 		- name: Loudness Enhancer
+  		- implementor: The Android Open Source Project
+> 			  Pid Priority Ctrl Locked client server
+  			12426        0  yes    yes      0      0
+> 	Effect ID 21483 HAL dump:
+    Local log:
+
+

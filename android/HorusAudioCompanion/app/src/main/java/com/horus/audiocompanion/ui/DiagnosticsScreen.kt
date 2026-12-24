@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import com.horus.audiocompanion.R
+import com.horus.audiocompanion.ai.HorusAiTelemetryState
 import com.horus.audiocompanion.audio.BoostPocResult
 import com.horus.audiocompanion.audio.HorusBoostPoc
 import com.horus.audiocompanion.audio.SessionBrainUiState
@@ -45,6 +46,7 @@ import com.horus.audiocompanion.audio.guards.GuardStatus
 import com.horus.audiocompanion.engine.HorusLog
 import com.horus.audiocompanion.service.OemBatteryGuidance
 import com.horus.audiocompanion.ui.components.AncLatencyLabCard
+import com.horus.audiocompanion.ui.components.HorusAiRuntimeCard
 import com.horus.audiocompanion.ui.components.HorusScreenStateCard
 import com.horus.audiocompanion.ui.components.HorusScreenStateKind
 import com.horus.audiocompanion.ui.components.HorusSwitch
@@ -71,6 +73,8 @@ fun DiagnosticsScreen(
     ancLabBusy: Boolean = false,
     onRunLatencyLab: () -> Unit = {},
     onRunDualMicProbe: () -> Unit = {},
+    aiRuntimeTelemetry: HorusAiTelemetryState = HorusAiTelemetryState(),
+    onToggleAiRuntime: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -107,6 +111,13 @@ fun DiagnosticsScreen(
                     Text(codecs.joinToString(), style = MaterialTheme.typography.labelSmall)
                 }
             }
+        }
+
+        item {
+            HorusAiRuntimeCard(
+                telemetry = aiRuntimeTelemetry,
+                onToggleRuntime = onToggleAiRuntime,
+            )
         }
 
         item {

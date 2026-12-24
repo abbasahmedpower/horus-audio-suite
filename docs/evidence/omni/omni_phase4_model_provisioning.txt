@@ -1,0 +1,20 @@
+﻿[2026-12-24 04:44:11] HORUS Phase 4 Model Provisioning START (repo=breizhn/DTLN commit=1de1f15a8b5b7e1c44905618ff2ef70ca8277fbc license=MIT pkg=com.horus.audiocompanion dev=qwwkus4tca9xvwj7)
+[2026-12-24 04:44:11] HOST_CACHE_HIT dtln_model_1.onnx bytes=1458237 sha256=22b91cae3855e5a0620e66a917ca6c82c58db0e842c770f58d86751c5e8d4ae3
+[2026-12-24 04:44:11] HOST_CACHE_HIT dtln_model_2.onnx bytes=2510010 sha256=e20c92f9233fccf29cddf86970d0d0161a03aebccc26d6f4d5639c4d5ec2e639
+[2026-12-24 04:44:11] HOST_CACHE_HIT dtln_model_1.tflite bytes=1459944 sha256=91281a38e80fe9fd330e28eda7e16fe4e483ee5199a3e687a099939013c25de0
+[2026-12-24 04:44:11] HOST_CACHE_HIT dtln_model_2.tflite bytes=2515804 sha256=7ae37ec802862d8a65b5cdabfbcbbe22caaf7cd39e79adf574d15837d1520830
+[2026-12-24 04:44:11] MANIFEST_WRITTEN dtln_manifest_v1.json sha256=e4a7a188d742cbf7107dbc0e9b16c834e34f104f6a3d1f943a9ed9fecdbd071c
+[2026-12-24 04:44:11] DEVICE_RUN_AS_OK uid=10720(u0_a720) gid=10720(u0_a720) groups=10720(u0_a720),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs),50720(all_a720) context=u:r:runas_app:s0:c208,c258,c512,c768
+[2026-12-24 04:44:12] DEVICE_STAGE_VERIFIED dtln_model_1.onnx sha256=22b91cae3855e5a0620e66a917ca6c82c58db0e842c770f58d86751c5e8d4ae3
+[2026-12-24 04:44:12] DEVICE_STAGE_VERIFIED dtln_model_2.onnx sha256=e20c92f9233fccf29cddf86970d0d0161a03aebccc26d6f4d5639c4d5ec2e639
+[2026-12-24 04:44:13] DEVICE_STAGE_VERIFIED dtln_model_1.tflite sha256=91281a38e80fe9fd330e28eda7e16fe4e483ee5199a3e687a099939013c25de0
+[2026-12-24 04:44:13] DEVICE_STAGE_VERIFIED dtln_model_2.tflite sha256=7ae37ec802862d8a65b5cdabfbcbbe22caaf7cd39e79adf574d15837d1520830
+[2026-12-24 04:44:13] ATOMIC_ACTIVATION_COMPLETE:
+[2026-12-24 04:44:13]   total 7778
+[2026-12-24 04:44:13]   drwxrwxrwx 2 u0_a720 u0_a720    3452 2026-12-24 04:44 .
+[2026-12-24 04:44:13]   drwxrwx--x 5 u0_a720 u0_a720    3452 2026-12-24 04:44 ..
+[2026-12-24 04:44:13]   -rw-rw-rw- 1 u0_a720 u0_a720    2051 2026-12-24 04:44 dtln_manifest_v1.json
+[2026-12-24 04:44:13]   -rw-rw-rw- 1 u0_a720 u0_a720 1458237 2026-12-24 04:44 dtln_model_1.onnx
+[2026-12-24 04:44:13]   -rw-rw-rw- 1 u0_a720 u0_a720 1459944 2026-12-24 04:44 dtln_model_1.tflite
+[2026-12-24 04:44:13]   -rw-rw-rw- 1 u0_a720 u0_a720 2510010 2026-12-24 04:44 dtln_model_2.onnx
+[2026-12-24 04:44:13]   -rw-rw-rw- 1 u0_a720 u0_a720 2515804 2026-12-24 04:44 dtln_model_2.tflite

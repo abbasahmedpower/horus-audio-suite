@@ -1,0 +1,31 @@
+﻿=== R12-Fix2 LIVE USB SMOKE TEST ===
+Timestamp: 2026-12-23 19:49:55
+Device: qwwkus4tca9xvwj7
+APK_SHA256=23F5AFFBE8BE8C7D5920748E24EFB5AD136EEE619F6D7DB12D913CDFAC36DA97
+DEX_EXIT=0
+--- 1. Install (-r -t, preserving user data) ---
+INSTALL_EXIT=0
+  Performing Streamed Install
+  Success
+--- 2. Clear crash logcat buffer & launch MainActivity ---
+  Starting: Intent { cmp=com.horus.audiocompanion/.MainActivity }
+  Status: ok
+  LaunchState: COLD
+  Activity: com.horus.audiocompanion/.MainActivity
+  TotalTime: 5253
+  WaitTime: 5284
+  Complete
+--- 3. Process liveness (pidof) ---
+PID=17068
+--- 4. Crash logcat (-b crash) ---
+  <empty - ZERO crashes>
+--- 5. dumpsys media.audio_flinger (Confirm R12-Fix1 Single DynamicsProcessing Intact) ---
+   17068  10720  com.horus.audiocompanion
+    1 Effect Chains
+  		- name: EqualizerBundle
+  		- name: Loudness Enhancer
+    0 Effect Chains
+    0 Effect Chains
+    0 Effect Chains
+    0 Effect Chains
+  -   0 Effect Chains

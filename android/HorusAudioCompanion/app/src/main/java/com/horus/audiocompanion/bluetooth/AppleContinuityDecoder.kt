@@ -1,5 +1,9 @@
 package com.horus.audiocompanion.bluetooth
 
+import com.horus.earbudscore.AppleContinuityCoreAdapter
+import com.horus.earbudscore.BatteryComponent
+import com.horus.earbudscore.BluetoothAssignedNumbers
+
 enum class AppleContinuityStatus {
     SUCCESS,
     NOT_PROXIMITY_PAIRING,
@@ -18,90 +22,56 @@ data class AppleContinuityPayload(
 )
 
 /**
- * Clean-room Apple Continuity Proximity Pairing (0x004C, message type 0x07) decoder
- * for AirPods & Beats BLE advertisements.
- * Zero GPL code; 0x0F nibbles / out-of-range values ALWAYS map to `null` (Unavailable).
+ * Android app adapter delegating Apple Continuity (0x004C, type 0x07) byte parsing
+ * to [:earbuds-core] [AppleContinuityCoreAdapter] (single source of truth).
+ * Unknown 0x0F nibbles / out-of-range values ALWAYS map to `levelPercent = null, charging = null`.
  */
 object AppleContinuityDecoder {
-    const val APPLE_MANUFACTURER_ID = 0x004C
-    private const val PROXIMITY_PAIRING_TYPE = 0x07
-    private const val MIN_LENGTH = 9
-
-    private val modelNames = mapOf(
-        0x2002 to "Apple AirPods (1st Gen)",
-        0x200F to "Apple AirPods (2nd Gen)",
-        0x2013 to "Apple AirPods (3rd Gen)",
-        0x2019 to "Apple AirPods (4th Gen)",
-        0x201B to "Apple AirPods (4th Gen ANC)",
-        0x200E to "Apple AirPods Pro",
-        0x2014 to "Apple AirPods Pro (2nd Gen)",
-        0x2024 to "Apple AirPods Pro (2nd Gen USB-C)",
-        0x200A to "Apple AirPods Max",
-        0x201F to "Apple AirPods Max (USB-C)",
-        0x2010 to "Beats Flex",
-        0x200B to "Powerbeats Pro",
-        0x2011 to "Beats Studio Buds",
-        0x2016 to "Beats Studio Buds+",
-        0x2012 to "Beats Fit Pro",
-        0x2017 to "Beats Studio Pro",
-    )
+    const val APPLE_MANUFACTURER_ID = BluetoothAssignedNumbers.COMPANY_ID_APPLE
+    private val coreAdapter = AppleContinuityCoreAdapter()
 
     fun decode(manufacturerData: ByteArray?): AppleContinuityPayload {
-        if (manufacturerData == null || manufacturerData.size < 2) {
+        if (manufacturerData == null) {
             return AppleContinuityPayload(AppleContinuityStatus.MALFORMED_SHORT)
         }
-        val msgType = manufacturerData[0].toInt() and 0xFF
-        if (msgType != PROXIMITY_PAIRING_TYPE) {
-            return AppleContinuityPayload(AppleContinuityStatus.NOT_PROXIMITY_PAIRING)
+        val core = coreAdapter.parseTelemetry(manufacturerData, observedAtEpochMs = 0L)
+        if (!core.accepted) {
+            val err = core.errorReason.orEmpty()
+            val status = if (err.startsWith("NOT_PROXIMITY_PAIRING")) {
+                AppleContinuityStatus.NOT_PROXIMITY_PAIRING
+            } else {
+                AppleContinuityStatus.MALFORMED_SHORT
+            }
+            return AppleContinuityPayload(status)
         }
-        if (manufacturerData.size < MIN_LENGTH) {
-            return AppleContinuityPayload(AppleContinuityStatus.MALFORMED_SHORT)
+
+        val id = core.identityUpdate
+        val modelHex = id?.catalogModelId?.removePrefix("APPLE_")
+        val modelName = id?.exactModelName ?: modelHex?.let { "Apple / Beats Audio (0x$it)" }
+        val byComp = core.batteryReadings.associateBy { it.component }
+        val left = byComp[BatteryComponent.LEFT_EARBUD]?.let {
+            BatterySlot(rawByte = it.percent?.div(10) ?: 0x0F, levelPercent = it.percent, charging = it.isCharging)
         }
-
-        val modelLow = manufacturerData[3].toInt() and 0xFF
-        val modelHigh = manufacturerData[4].toInt() and 0xFF
-        val modelId = (modelHigh shl 8) or modelLow
-        val modelHex = "%04X".format(modelId)
-        val modelName = modelNames[modelId] ?: "Apple / Beats Audio (0x$modelHex)"
-
-        val statusFlags = manufacturerData[5].toInt() and 0xFF
-        val leftIsPrimary = (statusFlags and 0x20) != 0
-
-        val podsByte = manufacturerData[6].toInt() and 0xFF
-        val primaryNibble = (podsByte shr 4) and 0x0F
-        val secondaryNibble = podsByte and 0x0F
-
-        val caseAndChargeByte = manufacturerData[7].toInt() and 0xFF
-        val caseNibble = caseAndChargeByte and 0x0F
-        val chargeFlags = (caseAndChargeByte shr 4) and 0x0F
-
-        val primaryCharging = (chargeFlags and 0x01) != 0
-        val secondaryCharging = (chargeFlags and 0x02) != 0
-        val caseCharging = (chargeFlags and 0x04) != 0
-
-        val leftNibble = if (leftIsPrimary) primaryNibble else secondaryNibble
-        val rightNibble = if (leftIsPrimary) secondaryNibble else primaryNibble
-        val leftCharging = if (leftIsPrimary) primaryCharging else secondaryCharging
-        val rightCharging = if (leftIsPrimary) secondaryCharging else primaryCharging
-
-        val lidByte = manufacturerData[8].toInt() and 0xFF
-        val isLidClosed = (lidByte and 0x08) != 0
-        val lidOpen = !isLidClosed
-
+        val right = byComp[BatteryComponent.RIGHT_EARBUD]?.let {
+            BatterySlot(rawByte = it.percent?.div(10) ?: 0x0F, levelPercent = it.percent, charging = it.isCharging)
+        }
+        val caseSlot = byComp[BatteryComponent.CHARGING_CASE]?.let {
+            BatterySlot(rawByte = it.percent?.div(10) ?: 0x0F, levelPercent = it.percent, charging = it.isCharging)
+        }
+        val lidOpen = core.lidOpen
         return AppleContinuityPayload(
             status = AppleContinuityStatus.SUCCESS,
             modelIdHex = modelHex,
             modelName = modelName,
-            left = decodeNibble(leftNibble, leftCharging),
-            right = decodeNibble(rightNibble, rightCharging),
-            caseSlot = decodeNibble(caseNibble, caseCharging),
+            left = left,
+            right = right,
+            caseSlot = caseSlot,
             lidOpen = lidOpen,
-            lidEvent = if (lidOpen) LidEventState.OPEN_VERIFIED else LidEventState.CLOSED_OR_SILENT,
+            lidEvent = when (lidOpen) {
+                true -> LidEventState.OPEN_VERIFIED
+                false -> LidEventState.CLOSED_OR_SILENT
+                null -> LidEventState.UNKNOWN
+            },
         )
-    }
-
-    private fun decodeNibble(nibble: Int, charging: Boolean): BatterySlot {
-        val level = if (nibble in 0..10) nibble * 10 else null
-        return BatterySlot(rawByte = nibble, levelPercent = level, charging = charging)
     }
 }

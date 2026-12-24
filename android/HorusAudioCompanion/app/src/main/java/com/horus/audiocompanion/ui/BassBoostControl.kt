@@ -22,12 +22,14 @@ internal fun BassBoostControl(
     onStrengthChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
     session0Locked: Boolean = false,
+    session0GlobalActive: Boolean = true,
 ) {
     val safeStrength = strength.coerceIn(0, 1000)
     val enabled = safeStrength > 0
-    val gainDb = safeStrength / 1000f * 24f
+    val gainDb = safeStrength / 1000f * 15.8f
     val status = when {
         session0Locked -> stringResource(R.string.studio_dsp_status_session0_locked)
+        enabled && session0GlobalActive -> stringResource(R.string.studio_dsp_status_global_and_pcm_active)
         enabled -> stringResource(R.string.studio_dsp_status_internal_active)
         else -> stringResource(R.string.studio_dsp_status_bypassed)
     }

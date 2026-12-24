@@ -406,12 +406,15 @@ class BleScannerManager(
                 receiverRegistered = true
             }
             currentScanMode = scanMode
-            val filter = ScanFilter.Builder()
+            val fastPairFilter = ScanFilter.Builder()
                 .setServiceData(fastPairParcelUuid, byteArrayOf(), byteArrayOf())
+                .build()
+            val appleContinuityFilter = ScanFilter.Builder()
+                .setManufacturerData(AppleContinuityDecoder.APPLE_MANUFACTURER_ID, byteArrayOf())
                 .build()
             val settings = ScanSettings.Builder().setScanMode(scanMode).build()
             _scanError.value = null
-            scanner.startScan(listOf(filter), settings, callback)
+            scanner.startScan(listOf(fastPairFilter, appleContinuityFilter), settings, callback)
             recentScanStartsMs.addLast(now)
             _isScanning.value = true
 

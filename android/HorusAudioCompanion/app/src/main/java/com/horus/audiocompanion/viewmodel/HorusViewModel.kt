@@ -1,15 +1,31 @@
 package com.horus.audiocompanion.viewmodel
 
 import android.content.Context
+import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.horus.audiocompanion.ai.AiEnhancementUiState
+import com.horus.audiocompanion.ai.HorusAiAudioEnhancementController
+import com.horus.audiocompanion.ai.HorusAiRuntimeHub
+import com.horus.audiocompanion.ai.HorusAiTelemetryState
+import com.horus.audiocompanion.ai.HorusAudioEnhancementMode
+import com.horus.audiocompanion.audio.HorusSessionBrain
+import com.horus.audiocompanion.audio.MaxBoostController
 import com.horus.audiocompanion.audio.anc.DualMicCaptureSessionSnapshot
 import com.horus.audiocompanion.audio.anc.DualMicrophoneAcquisition
 import com.horus.audiocompanion.audio.anc.HorusLatencyLabMeasurer
 import com.horus.audiocompanion.audio.anc.LatencyLabRecord
+import com.horus.audiocompanion.audio.dsp.HorusGenesisMasteringConfig
+import com.horus.audiocompanion.audio.dsp.HorusRouteProfileManager
+import com.horus.audiocompanion.audio.dsp.HorusSplAndExposureGuard
+import com.horus.audiocompanion.audio.dsp.SplEstimate
+import com.horus.audiocompanion.audio.inspector.AudioPathInspectionReport
+import com.horus.audiocompanion.audio.inspector.HorusAudioPathInspector
+import com.horus.audiocompanion.audio.inspector.OutputDeviceClass
+import com.horus.audiocompanion.ui.components.HorusSplGuardUiState
 import com.horus.audiocompanion.audio.guards.GuardId
 import com.horus.audiocompanion.audio.guards.GuardStatus
 import com.horus.audiocompanion.audio.guards.HorusGuardsRegistry
@@ -18,10 +34,19 @@ import com.horus.audiocompanion.bluetooth.BatteryFreshnessStatus
 import com.horus.audiocompanion.bluetooth.BleDeviceTelemetry
 import com.horus.audiocompanion.bluetooth.BleScannerManager
 import com.horus.audiocompanion.bluetooth.BluetoothAutoDetectMonitor
+import com.horus.audiocompanion.bluetooth.BluetoothCodecHubState
 import com.horus.audiocompanion.bluetooth.BluetoothCodecInspector
+import com.horus.audiocompanion.bluetooth.BluetoothCodecStabilityMode
 import com.horus.audiocompanion.bluetooth.EarbudsCatalogEntry
+import com.horus.audiocompanion.bluetooth.HorusBluetoothCodec
+import com.horus.audiocompanion.bluetooth.HorusBluetoothCodecHub
 import com.horus.audiocompanion.bluetooth.PerDeviceAudioProfile
+import com.horus.audiocompanion.bluetooth.StandardNonRootCodecSwitchBridge
 import com.horus.audiocompanion.bluetooth.TelemetrySource
+import com.horus.audiocompanion.bluetooth.UniversalCompanionBridge
+import com.horus.audiocompanion.bluetooth.UniversalCompanionUiState
+import com.horus.audiocompanion.bluetooth.UniversalCustomPhotoStore
+import com.horus.audiocompanion.bluetooth.UniversalModelCatalogLoader
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
 import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
@@ -77,7 +102,190 @@ class HorusViewModel @Inject constructor(
     private val authoritativeRepo: AuthoritativeDeviceRepository,
     val guardsRegistry: HorusGuardsRegistry,
     val touchGuardController: HorusTouchGuardController,
+    val aiRuntimeHub: HorusAiRuntimeHub,
+    val aiEnhancementController: HorusAiAudioEnhancementController,
+    private val sessionBrain: HorusSessionBrain,
+    private val maxBoostController: MaxBoostController,
 ) : ViewModel() {
+    val aiRuntimeTelemetry: StateFlow<HorusAiTelemetryState> = aiRuntimeHub.telemetry
+    val aiEnhancementState: StateFlow<AiEnhancementUiState> = aiEnhancementController.state
+
+    private val _requestedOutputClass = MutableStateFlow(OutputDeviceClass.PERSONAL)
+    private val _externalPaConfirmed = MutableStateFlow(false)
+    private val _unleashedBassOverdrive = MutableStateFlow(false)
+    val unleashedBassOverdrive: StateFlow<Boolean> = _unleashedBassOverdrive
+    private val routeProfileManager = HorusRouteProfileManager()
+    private val codecSwitchBridge = StandardNonRootCodecSwitchBridge()
+    private val _genesisMasteringConfig = MutableStateFlow(HorusGenesisMasteringConfig())
+    val genesisMasteringConfig: StateFlow<HorusGenesisMasteringConfig> = _genesisMasteringConfig
+    private val _preferredBluetoothCodec = MutableStateFlow(HorusBluetoothCodec.UNKNOWN)
+    private val _codecStabilityMode = MutableStateFlow(BluetoothCodecStabilityMode.BALANCED_STABLE)
+    private var lastObservedSplRoute: String? = null
+
+    val audioPathReport: StateFlow<AudioPathInspectionReport> = combine(
+        maxBoostController.state,
+        sessionBrain.state,
+    ) { boostUi, _ ->
+        sessionBrain.inspectAudioPath(uiReportsBoostActive = boostUi.volumeBoostEnabled)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        sessionBrain.inspectAudioPath(uiReportsBoostActive = false),
+    )
+
+    val pinnedExternalPaDevices: StateFlow<Set<String>> = prefs.pinnedExternalPaDevices.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptySet(),
+    )
+
+    val splGuardState: StateFlow<HorusSplGuardUiState> = combine(
+        maxBoostController.state,
+        sessionBrain.state,
+        _requestedOutputClass,
+        _externalPaConfirmed,
+        pinnedExternalPaDevices,
+    ) { boostUi, brainUi, reqClass, paConfirmed, pinnedSet ->
+        val routeLabel = brainUi.activeRouteKey.outputRoute
+        val deviceName = authoritativeRepo.snapshot.value.deviceName
+            .takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
+            ?: _activeCodec.value.activeAudioRouteName?.takeIf { it.isNotBlank() }
+            ?: routeLabel
+        val pinKey = "${deviceName.trim()}|${routeLabel.trim()}"
+        val isPinnedSubwoofer = pinKey in pinnedSet || deviceName.trim() in pinnedSet
+        val routeChanged = lastObservedSplRoute != null && lastObservedSplRoute != routeLabel
+        lastObservedSplRoute = routeLabel
+
+        // If the connected device is pinned as External Speaker / PA (e.g., DESKTOP-HNQ4HU5 / Chinese subwoofer),
+        // auto-restore EXTERNAL_SPEAKER_PA + SUBWOOFER_PA_DJ on reconnect instead of reverting to Personal Audio!
+        val effectivePaConfirmed = isPinnedSubwoofer || (paConfirmed && !routeChanged)
+        val effectiveReqClass = when {
+            isPinnedSubwoofer -> OutputDeviceClass.EXTERNAL_SPEAKER_PA
+            routeChanged -> OutputDeviceClass.PERSONAL
+            else -> reqClass
+        }
+        if (isPinnedSubwoofer && _genesisMasteringConfig.value.routeProfile != com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.SUBWOOFER_PA_DJ) {
+            val subCfg = _genesisMasteringConfig.value.copy(
+                routeProfile = com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.SUBWOOFER_PA_DJ,
+                unleashedOverride = true,
+            )
+            _genesisMasteringConfig.value = subCfg
+            sessionBrain.updateGenesisMasteringConfig(subCfg)
+        } else if (routeChanged && !isPinnedSubwoofer && (reqClass == OutputDeviceClass.EXTERNAL_SPEAKER_PA || paConfirmed)) {
+            _requestedOutputClass.value = OutputDeviceClass.PERSONAL
+            _externalPaConfirmed.value = false
+        }
+        val routeType = HorusAudioPathInspector.classifyRouteType(routeLabel)
+        val ceiling = HorusSplAndExposureGuard.resolveOutputCeiling(
+            requestedClass = effectiveReqClass,
+            requestedCeilingDb = if (effectiveReqClass == OutputDeviceClass.EXTERNAL_SPEAKER_PA) 120.0f else 100.0f,
+            routeType = routeType,
+            explicitExternalPaConfirmed = effectivePaConfirmed,
+            extremeOptIn = com.horus.audiocompanion.audio.boost.ExtremeBoostOptIn(boostUi.extremeBoostUnlocked),
+            routeChanged = routeChanged && !isPinnedSubwoofer,
+            pinnedExternalPaDevice = effectivePaConfirmed && effectiveReqClass == OutputDeviceClass.EXTERNAL_SPEAKER_PA,
+        )
+        val splEstimate: SplEstimate = SplEstimate.Unknown("No acoustic calibration data for $deviceName")
+        val isUnleashed = ceiling.effectiveClass == OutputDeviceClass.EXTERNAL_SPEAKER_PA ||
+            brainUi.genesisMasteringConfig.unleashedOverride ||
+            brainUi.boostPowerTier == com.horus.audiocompanion.audio.boost.HorusBoostPowerTier.UNLEASHED_OVERDRIVE
+        val warning = HorusSplAndExposureGuard.evaluateWarning(
+            splEstimate = splEstimate,
+            effectiveClass = ceiling.effectiveClass,
+            boostIndex = boostUi.boostIndex,
+            mediaVolumePercent = boostUi.systemSoundPercent,
+            unleashedOverride = isUnleashed,
+        )
+        HorusSplGuardUiState(
+            activeRouteLabel = routeLabel,
+            activeDeviceName = deviceName,
+            activeDevicePinKey = pinKey,
+            isDevicePinnedAsExternalPa = isPinnedSubwoofer,
+            effectiveOutputClass = ceiling.effectiveClass,
+            externalPaConfirmed = effectivePaConfirmed && ceiling.effectiveClass == OutputDeviceClass.EXTERNAL_SPEAKER_PA,
+            splEstimate = splEstimate,
+            ceilingDecision = ceiling,
+            warning = warning,
+            doseState = null,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HorusSplGuardUiState())
+
+    fun setAiRuntimeEnabled(enabled: Boolean) {
+        aiRuntimeHub.setUserRuntimeEnabled(enabled)
+        aiEnhancementController.refreshFromRuntimeHub()
+    }
+
+    fun selectEnhancementMode(mode: HorusAudioEnhancementMode) {
+        val spl = splGuardState.value
+        aiEnhancementController.selectMode(
+            mode = mode,
+            routeLabel = spl.activeRouteLabel,
+            outputClass = spl.effectiveOutputClass,
+        )
+    }
+
+    fun selectBoostPowerTier(tier: com.horus.audiocompanion.audio.boost.HorusBoostPowerTier) {
+        sessionBrain.setBoostPowerTier(tier, _unleashedBassOverdrive.value)
+        if (tier == com.horus.audiocompanion.audio.boost.HorusBoostPowerTier.UNLEASHED_OVERDRIVE ||
+            tier == com.horus.audiocompanion.audio.boost.HorusBoostPowerTier.EXTREME_DIRECT
+        ) {
+            maxBoostController.setExtremeBoostUnlocked(true)
+        }
+    }
+
+    fun setUnleashedBassOverdrive(enabled: Boolean) {
+        _unleashedBassOverdrive.value = enabled
+        sessionBrain.setBoostPowerTier(sessionBrain.state.value.boostPowerTier, enabled)
+    }
+
+    fun updateGenesisMasteringConfig(config: HorusGenesisMasteringConfig) {
+        val routeLabel = sessionBrain.state.value.activeRouteKey.outputRoute
+        routeProfileManager.setUserOverride(routeLabel, config.routeProfile)
+        val codecHub = bluetoothCodecHubState.value
+        val synced = config.copy(sbcHiResRescueEnabled = codecHub.sbcHiResRescueActive)
+        _genesisMasteringConfig.value = synced
+        sessionBrain.updateGenesisMasteringConfig(
+            config = synced,
+            activeCodecLabel = codecHub.activeCodec.displayLabel,
+        )
+    }
+
+    fun selectPreferredBluetoothCodec(codec: HorusBluetoothCodec) {
+        _preferredBluetoothCodec.value = codec
+        val hub = bluetoothCodecHubState.value
+        codecSwitchBridge.requestCodecSwitch(codec, _codecStabilityMode.value, hub)
+    }
+
+    fun selectBluetoothCodecStabilityMode(mode: BluetoothCodecStabilityMode) {
+        _codecStabilityMode.value = mode
+    }
+
+    fun selectOutputDeviceClass(outputClass: OutputDeviceClass, explicitExternalPaConfirmed: Boolean) {
+        if (outputClass == OutputDeviceClass.EXTERNAL_SPEAKER_PA && explicitExternalPaConfirmed) {
+            _requestedOutputClass.value = OutputDeviceClass.EXTERNAL_SPEAKER_PA
+            _externalPaConfirmed.value = true
+            val subCfg = _genesisMasteringConfig.value.copy(
+                routeProfile = com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.SUBWOOFER_PA_DJ,
+                unleashedOverride = true,
+            )
+            _genesisMasteringConfig.value = subCfg
+            sessionBrain.updateGenesisMasteringConfig(subCfg)
+        } else {
+            _requestedOutputClass.value = OutputDeviceClass.PERSONAL
+            _externalPaConfirmed.value = false
+        }
+    }
+
+    fun togglePinCurrentDeviceAsExternalPa(pin: Boolean) {
+        val current = splGuardState.value
+        val key = current.activeDevicePinKey.ifBlank { current.activeDeviceName }
+        viewModelScope.launch {
+            prefs.setDevicePinnedAsExternalPa(key, pin)
+        }
+        if (pin) {
+            selectOutputDeviceClass(OutputDeviceClass.EXTERNAL_SPEAKER_PA, true)
+        }
+    }
     private val codecInspector = BluetoothCodecInspector(appContext)
     private val autoDetectMonitor = BluetoothAutoDetectMonitor(
         context = appContext,
@@ -87,6 +295,11 @@ class HorusViewModel @Inject constructor(
     )
     private val latencyLabMeasurer = HorusLatencyLabMeasurer(appContext)
     private val dualMicAcquisition = DualMicrophoneAcquisition(appContext)
+    private val universalCustomPhotoStore = UniversalCustomPhotoStore(appContext)
+    private val universalBridge by lazy {
+        UniversalCompanionBridge(UniversalModelCatalogLoader.loadFromAssets(appContext))
+    }
+    private val _customPhotoVersion = MutableStateFlow(0L)
 
     private val _dualMicSnapshot = MutableStateFlow<DualMicCaptureSessionSnapshot?>(null)
     val dualMicSnapshot: StateFlow<DualMicCaptureSessionSnapshot?> = _dualMicSnapshot
@@ -112,6 +325,31 @@ class HorusViewModel @Inject constructor(
         ),
     )
     val activeCodec: StateFlow<ActiveBluetoothCodecSnapshot> = _activeCodec
+    val bluetoothCodecHubState: StateFlow<BluetoothCodecHubState> = combine(
+        _activeCodec,
+        _preferredBluetoothCodec,
+        _codecStabilityMode,
+    ) { snap, pref, stab ->
+        val btConnected = HorusBluetoothCodecHub.isBluetoothAudioRouteActive(appContext) ||
+            !snap.activeCodecName.isNullOrBlank()
+        val hub = HorusBluetoothCodecHub.evaluateSnapshot(
+            snapshot = snap,
+            bluetoothConnected = btConnected,
+            preferredCodec = pref,
+            stabilityMode = stab,
+        )
+        val curCfg = _genesisMasteringConfig.value
+        if (curCfg.sbcHiResRescueEnabled != hub.sbcHiResRescueActive) {
+            val updated = curCfg.copy(sbcHiResRescueEnabled = hub.sbcHiResRescueActive)
+            _genesisMasteringConfig.value = updated
+            sessionBrain.updateGenesisMasteringConfig(updated, hub.activeCodec.displayLabel)
+        }
+        hub
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = BluetoothCodecHubState(),
+    )
     val perDeviceProfiles: StateFlow<Map<String, PerDeviceAudioProfile>> = prefs.perDeviceProfiles.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -119,6 +357,42 @@ class HorusViewModel @Inject constructor(
     )
 
     val authoritativeSnapshot: StateFlow<AuthoritativeBatterySnapshot> = authoritativeRepo.snapshot
+    val universalCompanionState: StateFlow<UniversalCompanionUiState> = combine(
+        authoritativeRepo.snapshot,
+        _customPhotoVersion,
+    ) { snap, _ ->
+        val provisional = universalBridge.evaluate(snap = snap, nowEpochMs = System.currentTimeMillis())
+        val savedPhoto = universalCustomPhotoStore.getPhotoPath(provisional.deviceKey)
+        if (savedPhoto != null) {
+            universalBridge.evaluate(
+                snap = snap,
+                nowEpochMs = System.currentTimeMillis(),
+                userPhotoPath = savedPhoto,
+            )
+        } else {
+            provisional
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = UniversalCompanionUiState(),
+    )
+
+    fun setCustomDevicePhoto(uri: Uri) {
+        val key = universalCompanionState.value.deviceKey
+        viewModelScope.launch(Dispatchers.IO) {
+            universalCustomPhotoStore.savePhotoFromUri(key, uri)
+            _customPhotoVersion.value = System.currentTimeMillis()
+        }
+    }
+
+    fun clearCustomDevicePhoto() {
+        val key = universalCompanionState.value.deviceKey
+        viewModelScope.launch(Dispatchers.IO) {
+            universalCustomPhotoStore.clearPhoto(key)
+            _customPhotoVersion.value = System.currentTimeMillis()
+        }
+    }
     val guardStatuses: StateFlow<List<GuardStatus>> = guardsRegistry.allStatuses.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),

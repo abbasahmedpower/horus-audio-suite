@@ -314,6 +314,13 @@ class TruePeakLimiter(
     private var holdCounter = 0
     private var releaseGain = 1.0f
 
+    // Reusable primitive telemetry slots written with zero heap allocations on the audio thread (R-03)
+    @Volatile var lastSamplePeakDbfs: Float = -120.0f; private set
+    @Volatile var lastPostLimiterTruePeakDbtp: Float = -120.0f; private set
+    @Volatile var lastMaxGainReductionDb: Float = 0.0f; private set
+    @Volatile var lastClippingCount: Int = 0; private set
+    @Volatile var lastNanSanitizedCount: Int = 0; private set
+
     private val internalCeilingLinear: Float =
         10.0f.pow((targetCeilingDbTp - internalMarginDb.coerceAtLeast(0.0f)) / 20.0f)
 
@@ -386,18 +393,19 @@ class TruePeakLimiter(
     }
 
     /**
-     * Processes stereo interleaved audio in-place with zero heap allocations.
-     * Guarantees continuous state across arbitrary/odd block sizes.
+     * Strictly zero-allocation hot-path limiter pass: writes telemetry into reusable primitive
+     * volatile fields and guarantees zero heap allocations per audio callback.
      */
-    fun processStereoInterleavedRange(
+    fun processStereoInterleavedInPlace(
         buffer: FloatArray,
         length: Int = buffer.size,
-    ): TruePeakLimiterMetrics {
+    ) {
         val limit = length.coerceAtMost(buffer.size)
         var maxSample = 0.0f
         var maxPostTp = 0.0f
         var maxGrDb = 0.0f
         var clips = 0
+        var nanCount = 0
 
         val look = lookaheadFrames
         val atk = attackFrames
@@ -407,8 +415,24 @@ class TruePeakLimiter(
 
         var i = 0
         while (i + 1 < limit) {
-            val inL = if (buffer[i].isFinite()) buffer[i] else 0.0f
-            val inR = if (buffer[i + 1].isFinite()) buffer[i + 1] else 0.0f
+            val rawL = buffer[i]
+            val rawR = buffer[i + 1]
+            val inL = if (!rawL.isFinite()) {
+                nanCount++
+                0.0f
+            } else if (abs(rawL) < 1.0e-20f) {
+                0.0f
+            } else {
+                rawL
+            }
+            val inR = if (!rawR.isFinite()) {
+                nanCount++
+                0.0f
+            } else if (abs(rawR) < 1.0e-20f) {
+                0.0f
+            } else {
+                rawR
+            }
 
             // 1. Pre-limiter true-peak detection (oversampled FIR)
             val preTp = preDetector.processStereoSample(inL, inR)
@@ -497,12 +521,58 @@ class TruePeakLimiter(
             i += 2
         }
 
+        lastSamplePeakDbfs = TruePeakDetector.linearToDb(maxSample)
+        lastPostLimiterTruePeakDbtp = TruePeakDetector.linearToDb(maxPostTp)
+        lastMaxGainReductionDb = maxGrDb
+        lastClippingCount = clips
+        lastNanSanitizedCount = nanCount
+    }
+
+    /**
+     * Processes stereo interleaved audio in-place and returns a snapshot for tests/diagnostics.
+     * Real-time audio threads should call [processStereoInterleavedInPlace] directly.
+     */
+    fun processStereoInterleavedRange(
+        buffer: FloatArray,
+        length: Int = buffer.size,
+    ): TruePeakLimiterMetrics {
+        processStereoInterleavedInPlace(buffer, length)
         return TruePeakLimiterMetrics(
-            samplePeakDbfs = TruePeakDetector.linearToDb(maxSample),
-            postLimiterTruePeakDbtp = TruePeakDetector.linearToDb(maxPostTp),
-            maxGainReductionDb = maxGrDb,
-            clippingCount = clips,
+            samplePeakDbfs = lastSamplePeakDbfs,
+            postLimiterTruePeakDbtp = lastPostLimiterTruePeakDbtp,
+            maxGainReductionDb = lastMaxGainReductionDb,
+            clippingCount = lastClippingCount,
             lookaheadLatencyMs = addedLatencyMs,
         )
+    }
+}
+
+/**
+ * HORUS UNLEASHED — Zero-Allocation Soft-Clipper / Saturation Maximizer for owned PCM playback.
+ * Applies smooth `tanh(x)` soft-knee saturation after high-density drive so quiet audio reaches
+ * maximum near-0 dBFS RMS density cleanly without int16 wraparound crackling or NaN/Inf.
+ */
+object HorusSoftClipMaximizer {
+    fun processStereoInterleavedInPlace(
+        buffer: FloatArray,
+        length: Int = buffer.size,
+        driveDb: Float = 12.0f,
+    ): Int {
+        val limit = length.coerceIn(0, buffer.size)
+        val safeDriveDb = if (driveDb.isFinite()) driveDb.coerceIn(0.0f, 36.0f) else 0.0f
+        val gainLin = 10.0.pow(safeDriveDb.toDouble() / 20.0)
+        var sanitized = 0
+        for (i in 0 until limit) {
+            val raw = buffer[i]
+            if (!raw.isFinite()) {
+                sanitized++
+                buffer[i] = 0.0f
+            } else {
+                val driven = raw.toDouble() * gainLin
+                val shaped = kotlin.math.tanh(driven).toFloat()
+                buffer[i] = shaped.coerceIn(-0.9999f, 0.9999f)
+            }
+        }
+        return sanitized
     }
 }

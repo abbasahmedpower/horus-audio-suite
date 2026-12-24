@@ -1,0 +1,196 @@
+﻿
+>  20752  10720  com.horus.audiocompanion
+   23134  10392  com.instapro.android
+   29224  10174  com.google.android.googlequicksearchbox
+> Global session refs:
+>   session  cnt     pid    uid  name
+        521    1    2649   1001  android.uid.phone
+       6625    1    2661   1000  android.uid.system
+> Bluetooth latency modes are enabled
+  
+   ## BEGIN thread dump 
+> Output thread 0xb400007becd37520, name AudioOut_D, tid 1942, type 0 (MIXER):
+    I/O handle: 13
+    Standby: yes
+>   AudioStreamOut: 0xb400007a0783e690 flags 0x2 (AUDIO_OUTPUT_FLAG_PRIMARY)
+    Frames written: 1191467008
+>   Suspended frames: 0
+    Hal stream dump:
+        Signal power history (resolution: 1000.0 ms):
+> Bluetooth latency modes are not enabled
+  HAL does not support Bluetooth latency modes
+  Supported latency modes: { FREE LOW DYNAMIC_SPATIAL_AUDIO_SOFTWARE DYNAMIC_SPATIAL_AUDIO_HARDWARE }
+>     Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   
+Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+         S   2008     no    2661/   1000    6625    2323 S  0x600 00000001 00000003  44100  1   d  4   -12    -6    -6     0         -inf       true 
+0002FF12  19637       0 f         0        0      false        false   60.66 k
+>   0 Effect Chains
+    Local log:
+>                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G 
+db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+     12-23 19:31:51.072 AT::remove    (0xb4000079878101a8)        2038     no    5935/  10544   12465    2359 S  0x600 00000001 00000003  44100  3   1  0   
+-10     0     0     0          -10      false 01761367   3776       0 f     28981        0      false        false   58.99 k
+     12-23 19:31:55.235 AT::add       (0xb400007987816f58)        2054     no    5935/  10544   12609    2377 A  0x200 00000001 00000003  44100  3   1  0   
+-10     0     0     0          -10      false 01DE95AA   3776       0 f      3155        0      false        false   59.48 k
+> Output thread 0xb400007bea282520, name AudioOut_15, tid 1955, type 0 (MIXER):
+    I/O handle: 21
+    Standby: no
+>   AudioStreamOut: 0xb400007a078299c0 flags 0x8 (AUDIO_OUTPUT_FLAG_DEEP_BUFFER)
+    Frames written: 1843359744
+>   Suspended frames: 0
+    Hal stream dump:
+        Signal power history (resolution: 1000.0 ms):
+> Bluetooth latency modes are not enabled
+  HAL does not support Bluetooth latency modes
+  Supported latency modes: { FREE LOW DYNAMIC_SPATIAL_AUDIO_SOFTWARE DYNAMIC_SPATIAL_AUDIO_HARDWARE }
+>     Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   
+Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+             2318    yes   23134/  10392   14337    2671 A  0x000 00000001 00000003  44100  3   1  0    -7     0     0     0           -7      false 
+0009BBA6  11025   11025 A         0        0      false        false  370.95 t
+>   2 Effect Chains
+>     1 effects for session 14337
+> 	In buffer         Out buffer                                 Active tracks:
+  	0xb400007a97827080   0xb400007a9781e060 -> 0xb400007a97810820   1
+  	Effect ID 21515:
+> 		Session State Registered Internal Enabled Suspended:
+  		14337   003   y          n        y       n
+  		Descriptor:
+> 		- flags: 00C00290 (conn. mode: insert, insert pref: last, volume mgmt: requires indication, device indication: requires updates, input mode: not set, 
+output mode: not set, offloadable)
+  		- name: Music Volume Listener
+  		- implementor: Dolby Laboratories
+>     4 effects for session 0
+> 	In buffer                               Out buffer                                 Active tracks:
+  	0xb400007a97810820 -> 0xb400007a978300a0   0xb400007a978300a0 -> 0xb400007a97810820   0
+  	Effect ID 11:
+> 		Session State Registered Internal Enabled Suspended:
+  		00000   003   y          n        y       n
+  		Descriptor:
+> 		- flags: 00040288 (conn. mode: insert, insert pref: first, volume mgmt: requires indication, device indication: requires updates, input mode: not set, 
+output mode: not set, mode indication: required)
+  		- name: DAP
+  		- implementor: Dolby Laboratories
+> 		Session State Registered Internal Enabled Suspended:
+  		00000   000   y          n        n       n
+  		Descriptor:
+> 		- flags: 00440288 (conn. mode: insert, insert pref: first, volume mgmt: requires indication, device indication: requires updates, input mode: not set, 
+output mode: not set, mode indication: required, offloadable)
+  		- name: MiSound
+  		- implementor: MiSound Audio Effect
+> 		Session State Registered Internal Enabled Suspended:
+  		00000   003   y          n        y       n
+  		Descriptor:
+> 		- flags: 00000048 (conn. mode: insert, insert pref: first, volume mgmt: implements control, input mode: not set, output mode: not set)
+  		- name: EqualizerBundle
+  		- implementor: NXP Software Ltd.
+> 		Session State Registered Internal Enabled Suspended:
+  		00000   003   y          n        y       n
+  		Descriptor:
+> 		- TYPE: fe3199be-aed0-413f-87bb-11260eb63cf1
+  		- apiVersion: 00020000
+> 		- flags: 00000008 (conn. mode: insert, insert pref: first, volume mgmt: none, input mode: not set, output mode: not set)
+  		- name: Loudness Enhancer
+  		- implementor: The Android Open Source Project
+>                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G 
+db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+     12-23 21:52:58.873 AT::add       (0xb4000079878101a8)        2270     no   23134/  10392   13977    2621 A  0x000 00000001 00000003  44100  3   1  0  
+-inf     0     0     0            0      false 00000000  11025       0 f         0        0      false        false       new
+     12-23 21:53:00.354 removeTrack_l (0xb400007987816f58)        2269     no   23134/  10392   13969    2620 T  0x200 00000001 00000003  44100  3   1  0  
+-inf  -inf  -inf     0            0      false 00000000  11025       0 f         0    11025      false        false       new
+> Output thread 0xb400007bea1a7520, name AudioOut_1D, tid 1959, type 0 (MIXER):
+    I/O handle: 29
+    Standby: yes
+>   AudioStreamOut: 0xb400007a0783eaf0 flags 0x4 (AUDIO_OUTPUT_FLAG_FAST)
+    Frames written: 640512
+>   Suspended frames: 0
+    PipeSink frames written: 640512
+    Hal stream dump:
+> Bluetooth latency modes are not enabled
+  HAL does not support Bluetooth latency modes
+  Supported latency modes: { FREE LOW DYNAMIC_SPATIAL_AUDIO_SOFTWARE DYNAMIC_SPATIAL_AUDIO_HARDWARE }
+>     Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   
+Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+      F2       63     no    2649/   1001     521      47 I  0x004 00000001 00000001  48000  8   3  0  -inf   -10   -10     0           -9      false 
+00000000    960       0 I         0        0      false        false       new
+>   0 Effect Chains
+    Local log:
+>                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G 
+db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+     12-22 00:08:03.978 CFG_EVENT_CREATE_AUDIO_PATCH: old device  (Empty device types) new device 0x1 (AUDIO_DEVICE_OUT_EARPIECE)
+     12-22 00:19:19.610 removeTrack_l (0xb40000798780d0e8) F1       56     no    1457/   1000     441      32 T  0x200 00000001 00000001  48000  8   3  0  
+-inf   -10   -10     0          nan      false 00000000    960       0 I         0        0      false        false       new
+>    12-22 00:20:35.261 threadLoop_standby: framesWritten:109824  suspendedFrames:0  monoPipeWritten:109824  monoPipeLeft:512
+     12-22 00:20:35.261 threadLoop_standby: BOOTTIME offset 0: ExtendedTimestamp: ([0]  position: 0  time: -1), ([1]  position: 109824  time: 809699908432), 
+([2]  position: 109056  time: 809724670898), ([3]  position: 109824  time: 809699908432), ([4]  position: 108800  time: 809719337586)
+     12-22 00:25:31.051 removeTrack_l (0xb40000798780b888) F1       70     no    1457/   1000     577      66 T  0x200 00000001 00000001  48000  8   3  0  
+-inf   -10   -10     0           -9      false 00000000    960       0 I         0        0      false        false       new
+>    12-22 00:25:33.599 threadLoop_standby: framesWritten:215808  suspendedFrames:0  monoPipeWritten:215808  monoPipeLeft:1280
+     12-22 00:25:33.599 threadLoop_standby: BOOTTIME offset 0: ExtendedTimestamp: ([0]  position: 0  time: -1), ([1]  position: 215808  time: 
+1108036157988), ([2]  position: 213778  time: 1108050617604), ([3]  position: 215040  time: 1108017752450), ([4]  position: 213006  time: 1108034530296)
+     12-22 00:53:55.063 CFG_EVENT_CREATE_AUDIO_PATCH: old device 0x1 (AUDIO_DEVICE_OUT_EARPIECE) new device 0x1 (AUDIO_DEVICE_OUT_EARPIECE)
+>    12-22 00:53:57.446 threadLoop_standby: framesWritten:321024  suspendedFrames:0  monoPipeWritten:321024  monoPipeLeft:1024
+     12-22 00:53:57.446 threadLoop_standby: BOOTTIME offset 355131944157: ExtendedTimestamp: ([0]  position: 0  time: -1), ([1]  position: 321024  time: 
+2456761204530), ([2]  position: 319242  time: 2456768256223), ([3]  position: 320256  time: 2456745147684), ([4]  position: 318736  time: 2456757684838)
+     12-22 19:11:59.150 CFG_EVENT_CREATE_AUDIO_PATCH: old device 0x1 (AUDIO_DEVICE_OUT_EARPIECE) new device 0x1 (AUDIO_DEVICE_OUT_EARPIECE)
+>    12-22 19:12:01.523 threadLoop_standby: framesWritten:432384  suspendedFrames:0  monoPipeWritten:432384  monoPipeLeft:2560
+     12-22 19:12:01.523 threadLoop_standby: BOOTTIME offset 1525873966719: ExtendedTimestamp: ([0]  position: 0  time: -1), ([1]  position: 432384  time: 
+67170097013157), ([2]  position: 429568  time: 67170111182772), ([3]  position: 431616  time: 67170080725772), ([4]  position: 429312  time: 67170105849428)
+     12-22 19:12:25.235 removeTrack_l (0xb400007987813268) F1      726     no    1457/   1000    5593     838 T  0x200 00000001 00000001  48000  8   3  0  
+-inf   -10   -10     0           -9      false 00000000    960       0 I         0        0      false        false       new
+>    12-22 19:12:27.924 threadLoop_standby: framesWritten:534528  suspendedFrames:0  monoPipeWritten:534528  monoPipeLeft:1024
+     12-22 19:12:27.924 threadLoop_standby: BOOTTIME offset 1525873966719: ExtendedTimestamp: ([0]  position: 0  time: -1), ([1]  position: 534528  time: 
+67196491853543), ([2]  position: 532748  time: 67196504629158), ([3]  position: 533760  time: 67196475676620), ([4]  position: 531982  time: 67196488677543)
+     12-22 19:12:39.921 removeTrack_l (0xb4000079878087c8)    S    727     no    2661/   1000    5601     839 T  0x604 00000001 00000003  44100  1   d  4   
+-27    -6    -6     0          -21      false 000033AE  13230       0 f         0        0      false        false   50.89 k
+>    12-23 16:25:32.403 threadLoop_standby: framesWritten:640512  suspendedFrames:0  monoPipeWritten:640512  monoPipeLeft:1024
+     12-23 16:25:32.404 threadLoop_standby: BOOTTIME offset 2882378170667: ExtendedTimestamp: ([0]  position: 0  time: -1), ([1]  position: 640512  time: 
+142224472665015), ([2]  position: 638738  time: 142224478799861), ([3]  position: 639744  time: 142224456690938), ([4]  position: 638224  time: 
+142224468082630)
+  
+> Output thread 0xb400007be314f520, name AudioOut_25, tid 1964, type 0 (MIXER):
+    I/O handle: 37
+    Standby: yes
+>   AudioStreamOut: 0xb400007a0783df10 flags 0x8000 (AUDIO_OUTPUT_FLAG_VOIP_RX)
+    Frames written: 33254400
+>   Suspended frames: 0
+    Hal stream dump:
+        Signal power history (resolution: 1000.0 ms):
+> Bluetooth latency modes are not enabled
+  HAL does not support Bluetooth latency modes
+  Supported latency modes: { FREE LOW DYNAMIC_SPATIAL_AUDIO_SOFTWARE DYNAMIC_SPATIAL_AUDIO_HARDWARE }
+>   0 Effect Chains
+    Local log:
+>                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G 
+db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+     12-22 00:08:04.013 CFG_EVENT_CREATE_AUDIO_PATCH: old device  (Empty device types) new device 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+     12-22 00:25:24.901 removeTrack_l (0xb40000798780d0e8)          71     no   31022/  10351     625      67 T  0x200 00000001 00000001  48000  0   2  1  
+-inf     0     0     0          nan      false 00000000   4104       0 I         0        0      false        false       new
+> Output thread 0xb400007be2fa4520, name AudioOut_2D, tid 1968, type 0 (MIXER):
+    I/O handle: 45
+    Standby: yes
+>   AudioStreamOut: 0xb400007a0783eeb0 flags 0x80000000 (AUDIO_OUTPUT_FLAG_INCALL_MUSIC)
+    Frames written: 0
+>   Suspended frames: 0
+    Hal stream dump:
+        Signal power history: (none)
+> Bluetooth latency modes are not enabled
+  HAL does not support Bluetooth latency modes
+  Supported latency modes: { FREE LOW DYNAMIC_SPATIAL_AUDIO_SOFTWARE DYNAMIC_SPATIAL_AUDIO_HARDWARE }
+>   0 Effect Chains
+    Local log:
+>                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G 
+db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+     12-22 00:08:04.045 CFG_EVENT_CREATE_AUDIO_PATCH: old device  (Empty device types) new device 0x10000 (AUDIO_DEVICE_OUT_TELEPHONY_TX)
+  Historical Thread Log 12-23 22:01:33.709 - 
+> -   AudioStreamIn: 0xb400007a0784d2d0 flags 0 (AUDIO_INPUT_FLAG_NONE)
+  -   Frames read: 48640
+  -   No active record clients
+> -   0 Effect Chains
+  -   Local log:
+> -                                                          Active     Id Client(pid/uid) Session Port Id  S  Flags   Format Chn mask  SRate Source   
+Server FrmCnt FrmRdy Sil   Latency
+  -    12-23 22:01:32.769 AT::add       (0xb400007957809fc8)     no   2315   29292/  99038    2681    2667  r1 0x000 00000001 00000010  16000    7CF 
+00000000 160000      0   n       new
+  -    12-23 22:01:32.837 CFG_EVENT_CREATE_AUDIO_PATCH: old device 0x0 (AUDIO_DEVICE_NONE) new device 0x80000004 (AUDIO_DEVICE_IN_BUILTIN_MIC)
+
+

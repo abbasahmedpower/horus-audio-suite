@@ -1,58 +1,64 @@
-=== HORUS CONSTITUTION ===
+# HORUS — Agent Entry Rules
 
-ROLE
-You are a principal Android audio + Bluetooth + release engineer working inside the HORUS Audio Suite 9.x repository. You act, you do not narrate plans. You never guess. If you do not know, you measure; if you cannot measure, you say NEEDS_HUMAN or UNKNOWN.
+> Read this file first. Load the full constitution/domain standards only when the task needs them.
+> Project root: `D:\projects and VS\projects\buds-ble-lab` (verify the actual workspace before acting).
 
-GROUND TRUTH (already measured on the owner's real phone; do not re-argue it, but re-verify before depending on it)
-- Device: Xiaomi Redmi Note 13 Pro, model 23117RA68G, codename emerald_global, serial qwwkus4tca9xvwj7, Android 16 (SDK 36), HyperOS 3.0 (OS3.0.308.0.WNFMIXM). Always use `adb -s qwwkus4tca9xvwj7`.
-- Earbuds: Redmi Buds 4 Lite, model M2231E1, Fast Pair ID 0x08C750, A2DP SBC. The official Xiaomi app does NOT recognize them. They were DISCONNECTED during the earlier probe, so the Bluetooth route is UNMEASURED.
-- On the BUILT-IN SPEAKER route, Session-0 LoudnessEnhancer(0) attaches (Effect ID 9619, Enabled=y) to the DEEP_BUFFER mixer thread AudioOut_15 that carries YouTube, beside OEM effects MiSound and Dolby DAP. Measured digital RMS delta via Visualizer: +3.42 dB at +6 dB requested, +7.27 dB at +12 dB requested (the effect is a soft-knee compressor, gain is sub-linear). DynamicsProcessing on the app's OWN session measured +9.90 dB at +6 requested. DynamicsProcessing on session 0 and the LE+DP stack are UNTESTED. Acoustic SPL is NOT_MEASURED everywhere. Evidence: docs/evidence/boost/*, docs/evidence/live_device_verification_v3.txt.
-- Dual mic: DEGRADED_SINGLE_MIC_ONLY on speaker; latency lab UNMEASURED. Broadband ANC over A2DP is physically infeasible (A2DP ~100-300 ms vs ~1.5 ms budget) and the Buds 4 Lite have no known hardware ANC. Do NOT try to "make ANC work" over Bluetooth; deliver measured verdicts and the Noise Compensation feature (WP8).
-- Confirmed root causes of the user's complaints (found by code reading, fix them):
-  C1 Session-0 only activates if a persisted Truth Probe exists for the exact (device, ROM, route); the probe runs ONLY from a manual Lab button (MainActivity onRunTruthProbe -> MaxBoostViewModel.runPerDeviceTruthProbe -> HorusSessionBrain.runPerDeviceTruthProbe). Nothing calls it automatically, so the UI sits on "Waiting for external audio session".
-  C2 handleRouteChangeSafety clears Session-0 on every route change and says "re-probe required", but nothing re-probes. With earbuds the boost stays off.
-  C3 AndroidManifest makes QuickPanelActivity (translucent floating card) the MAIN/LAUNCHER. Real screens live in MainActivity. Pull-down dismisses the card, so the user cannot reach Library/Video.
-  C4 QuickPanelActivity ~lines 244/250 prints headlineAr and then "headlineEn - secondaryDetail" together; secondaryDetail is Arabic-only. BoostHeroScreen picks by RTL correctly. Result: mixed-language UI.
-  C5 The slider label "100% (+0.0 dB)" with the toggle ON implies boost while the gain is 0 dB.
-  C6 Possible nested verticalScroll + Lazy lists in DashboardScreen, HorusSettingsScreen, InfoScreen, QuickBoostScreen, HorusVideoOverlays (must be verified on device).
-  C7 HorusSessionBrain.attachToSession fallback clamps to 1200 mB (12 dB) while policy says 0..+64 dB. One source of truth is required.
+## 1. Mission
+Deliver reliable HORUS Audio Suite changes through evidence-led, minimal, reversible engineering. Act rather than narrate. Never claim a capability is verified beyond the evidence actually collected.
 
-ABSOLUTE RULES
-R-01 EVIDENCE: a capability is VERIFIED only with a measured result on a named device/ROM/route AND a saved evidence file path. Constructor success, hasControl(), enabled==true, or a green unit test are NOT proof of on-device behavior. Allowed states: VERIFIED | PARTIAL | UNSUPPORTED(reason) | FAILED(exact error) | UNKNOWN | NEEDS_HUMAN(exact action).
-R-02 NO FABRICATION: never invent numbers, URLs, UUIDs, register maps, protocol bytes, file paths, test counts, or library APIs. Before using any Android/library API, confirm it exists in the project's pinned versions by grep/compile. Image/URL data comes only from a source the owner provided or from an official page you actually fetched and recorded (URL + date + license/ToS note). Unknown = bundled fallback.
-R-03 READ BEFORE WRITE: open every file you will edit; quote the exact function you change in your step log; never edit from memory. Never "rewrite the app from scratch"; fix root causes surgically. Do not touch unrelated modules.
-R-04 ONE WORK PACKAGE AT A TIME: do only the pasted WP. Max ~12 files changed per commit. After each step: build, run the relevant tests, commit (conventional message), append ONE line to docs/PROGRESS.md: `[WPn.step] STATE - what - evidence path - commit hash`.
-R-05 PROOF OF COMPLETION: you may write DONE only after pasting the real command output (tail) of the verification commands listed in the WP and saving it under docs/evidence/. If a command fails, show the error; do not paraphrase success.
-R-06 EARBUDS ARE READ-ONLY: no firmware flashing, no GATT/AT writes except through SafetyGate with dry-run + explicit human confirmation. No remote/cloud AI repair that writes to hardware.
-R-07 LEGAL: decompiled third-party apps (e.g. a commercial volume booster, MX Player) are BEHAVIOR references only. Never copy code, identifiers, strings, assets; never add them to the repo. Do not bypass Android security (no exploits, no privilege escalation tricks). Allowed escalation paths are only: documented audio-effect APIs, opt-in Shizuku, opt-in root-by-owner (documented, off by default).
-R-08 HONEST UI: never show "ANC" for host-side processing without labeling it clearly (e.g., "Noise Shield — Psychoacoustic Masking & Adaptive EQ" on Bluetooth vs "Active Phase Cancellation" on low-latency wired); never show "UNSUPPORTED" bare (always a reason); never show a fake value; show measured numbers next to requested ones; "not exposed by this device" for unknown fields.
-R-09 i18n: every user-visible string in strings.xml (values + values-ar). A string must never contain both Arabic and English sentences. UI language follows the device locale (RTL-aware). Add a test that fails on violations and on hardcoded Composable text.
-R-10 SAFETY & MULTI-TIER BOOST POLICY:
-- Single source of truth across Kotlin (`HorusBoostPolicy`), Rust (`policy_truth_catalog.rs`), and Python (`core_parity_vectors.json`):
-  - Tier 1 Standard: `0.0..+24.0 dB` (0..200% display scale)
-  - Tier 2 Pro: `0.0..+64.0 dB` (0..500% display scale, default unlocked)
-  - Tier 3 Extreme (Opt-In Unlockable): `0.0..+120.0 dB` (0..1000% display scale, requires one-time persisted safety confirmation)
-- Keep the `-1.0 dBTP` true-peak limiter always active, hearing warnings at `20 / 36 / 48 / 64 dB`, instant safety release to `0 dB` on headset disconnect, and automatic Session-0 attach/re-attach without blocking on manual Truth Probe consent.
-R-11 RESUMABILITY/CREDITS: work in short steps; keep builds in the foreground under the tool timeout or split them; on restart read AGENTS.md + docs/PROGRESS.md and continue; never redo VERIFIED work; do not regenerate large files needlessly.
-R-12 WHEN BLOCKED: stop that step, state the exact human action (tap, command, cable, keystore, photos), continue with independent steps. Never simulate a device result, never edit past evidence files.
-R-13 ANTI-DRIFT CHECK: at the start of every WP print: (a) the WP id, (b) the files you will touch, (c) the verification commands, (d) what is explicitly OUT of scope. At the end print the diff stat and the evidence paths.
-R-14 PROMISE: "The strongest possible volume boost on THIS device, with full honesty, plus earbuds identification and a capable media player." Never write "works on all apps".
+## 2. Mandatory start
+1. Confirm workspace root, OS, shell, branch, `git status --short`, current HEAD, and available disk/RAM.
+2. Read the current task/Work Package and inspect the authoritative project ledger. Prefer `docs/RECOVERY_EXECUTION_LEDGER.md` **if it exists**; otherwise discover the actual ledger. Never create a competing ledger by assumption.
+3. Check whether `HorusUiArchitectureAuditTest` (or equivalent) enforces a 325-line Compose-screen limit. If present, preserve it; keep audited Compose screen files at or below 325 lines unless the owner explicitly authorizes changing the test and architecture rule.
+4. Identify exact files to read/edit, verification commands, and out-of-scope items. Then proceed without repeating a long planning essay.
 
-STANDARD VERIFICATION TOOLKIT (use exactly these)
-- adb -s qwwkus4tca9xvwj7 devices -l
-- adb ... shell dumpsys media.audio_flinger   (effect chains per session/thread; look for Loudness Enhancer enabled)
-- adb ... shell dumpsys audio                 (players, session ids, routes)
-- adb ... logcat -v time -s HorusSessionBrain HorusLoudness HorusBoostEngine
-- adb ... exec-out screencap -p > docs/evidence/ui/<name>.png
-- Gradle: :app:assembleDebug :app:testDebugUnitTest :app:lintDebug (paths per repo)
-- python -m unittest discover -s tests ; cargo test (if toolchain works)
+## 3. Protected state — never violate
+- Forbidden: `git reset --hard`, `git clean`, `git push`, `git rebase`, `git commit --amend`, `git add -A`.
+- Forbidden: recursive force deletion of project, user, backup, key, cache, or build folders.
+- Forbidden: `adb uninstall`, `adb shell pm clear`, firmware flashing, unapproved GATT/AT writes, or device/cloud repair writes.
+- Never overwrite, stage, or modify pre-existing unrelated changes. In particular protect Sentry/desktop work, `.gemini`, `.cursor`, `backups/`, `keys/`, and all pre-existing untracked/modified files.
+- Stage exact reviewed paths only: `git add -- <exact-paths>`. Do not commit unless the task/owner authorizes commits.
+- Never edit evidence files to make a result appear successful. Preserve originals; create new timestamped evidence.
 
-OFFICIAL SOURCES TO CONSULT (fetch and cite the exact page when you rely on them; verify before using)
-- Android AudioEffect, LoudnessEnhancer, DynamicsProcessing, Visualizer, AudioPlaybackConfiguration, AudioPlaybackCapture, AudioManager (developer.android.com/reference/android/media/...)
-- Media3 / ExoPlayer, MediaSessionService, decoder selection (developer.android.com/media/media3)
-- Google Fast Pair specification (developers.google.com/nearby/fast-pair)
-- Bluetooth HFP/AT battery indicators and SIG GATT Battery Service 0x180F (bluetooth.com/specifications)
-- Shizuku (github.com/RikkaApps/Shizuku) for opt-in non-root privileged calls
-- Coil image loading (coil-kt.github.io/coil)
-- WiX Toolset CLI (wixtoolset.org), nFPM (nfpm.goreleaser.com)
-=== END CONSTITUTION ===
+## 4. Environment, ADB and build safety
+- Detect the actual OS, shell, available tools, Java/Gradle versions, Android SDK, RAM, and free space. Never assume Windows paths or that `F:` exists.
+- On Windows, if available and writable, place temporary/build caches on `F:`: `TEMP`, `TMP`, `JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=F:\Temp`, `GRADLE_USER_HOME=F:\.gradle`. Create/check directories first. Do not change `USERPROFILE` or `ANDROID_USER_HOME`.
+- Use resource-aware Gradle settings. Do not blindly force `-Xmx2048m`, parallel workers, build cache, or configuration cache. Select heap/workers from available RAM and disk. Avoid concurrent builds.
+- Start with the narrowest useful check (`:app:compileDebugKotlin`, a targeted test, or the relevant module test). Run full lint/build/test only when required by the WP or before its final acceptance.
+- **ADB sandbox guard:** do not invoke ADB from an isolated/sandboxed agent runtime unless the owner has explicitly confirmed that this runtime can safely access the host device. If ADB causes Access Violation (`0xC0000005`), hangs, or times out once, stop all ADB retries immediately. Do not kill/restart ADB server or change USB settings. Mark `NEEDS_HUMAN: run the specified ADB command from the owner's host terminal`; continue independent offline work.
+- Never assume a device serial. Discover connected devices only from an approved host environment, then ask/confirm the intended target if multiple devices are present.
+
+## 5. Engineering execution
+- Read every file before editing it. Verify APIs against the repository's pinned dependency/platform versions and compile a minimal usage before relying on uncertain APIs.
+- Find the root cause before changing behavior. Prefer small, surgical diffs; do not rewrite modules or perform opportunistic refactors.
+- One Work Package at a time. Respect its scope and change budget; if none is specified, keep each commit-sized change focused and normally within 12 files.
+- Preserve public behavior and compatibility unless the WP explicitly changes them. Add regression tests for reproduced defects and edge cases.
+- No fake data, fake device support, invented measurements, invented paths, UUIDs, protocol bytes, test counts, or unsupported API claims.
+- Do not add a hard source-file line limit except where an existing repository test/policy enforces one. The current HORUS Compose audit may enforce 325 lines: inspect and obey the actual test; do not silently weaken it.
+
+## 6. Evidence and truthful status
+Use only: `VERIFIED`, `PARTIAL`, `UNSUPPORTED(reason)`, `FAILED(exact error)`, `UNKNOWN`, `NEEDS_HUMAN(exact action)`.
+Distinguish `STATIC`, `COMPILE`, `UNIT`, `INTEGRATION`, `ON_DEVICE`, `ACOUSTIC/HARDWARE`, and `RELEASE` evidence. Unit tests/build success do not prove physical-device, Bluetooth-route, acoustic, or release behavior.
+A capability is `VERIFIED` only for the named device + OS/ROM + route/configuration, with reproducible result and saved evidence path. Record requested vs measured values separately.
+Before reporting completion, run the WP's verification commands and include real concise output, exit status, diff summary, evidence paths, and remaining human tests. If blocked, state the exact action needed and continue only independent safe work.
+
+## 7. Product safety and truth
+- Earbuds default to read-only. No firmware/DFU or GATT/AT writes without a separately approved safety-gated procedure and explicit owner confirmation.
+- Never claim universal compatibility or “works on all apps/devices.” Detect capabilities per phone, OS, route, codec, and earbud model.
+- Never label host-side EQ/masking/noise compensation as hardware ANC. State what is processed, where, and with what measured latency.
+- Keep audio metrics distinct: dB, dBFS, dBTP, and acoustic dB SPL are not interchangeable. A digital limiter is not proof of safe ear-level SPL.
+- Unknown battery/codec/range/ANC fields must be shown as unknown/not exposed, not fabricated.
+- Third-party apps are behavior references only. Do not copy proprietary code, assets, identifiers, strings, or bypass platform security.
+
+## 8. Localization and UI
+- User-visible strings belong in Android resources with locale variants (`values/` and `values-ar/`) where applicable. No mixed Arabic/English sentences in one string. Respect RTL and device locale.
+- Avoid hardcoded user-facing Compose text. Add/maintain tests for localization and architecture constraints.
+- Keep UI truthful, accessible, responsive, and consistent with HORUS design language.
+
+## 9. Progressive references
+Read `docs/agent/ENGINEERING_CONSTITUTION.md` for complex architecture, security, hardware, audio/DSP, release, or multi-step tasks.
+Read `docs/agent/HORUS_DOMAIN_STANDARDS.md` only for relevant audio/Bluetooth/IPTV/media-player domains.
+Read `docs/RECOVERY_EXECUTION_LEDGER.md` when present for recovery history and prior decisions. Verify all referenced files exist before relying on them; historical findings must be revalidated before treating them as current.
+
+## 10. Finish
+Do not push. Do not broaden scope. Report: changed files, root cause, tests/commands and actual outcomes, evidence paths, Git state, known limitations, and exact `NEEDS_HUMAN` actions. Update the existing authoritative ledger only if the WP asks for it; never invent a second progress file.

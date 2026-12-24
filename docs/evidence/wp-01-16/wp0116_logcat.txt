@@ -1,0 +1,150 @@
+﻿12-20 01:20:16.361 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.381 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.382 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.385 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=0
+12-20 01:20:16.402 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.403 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.423 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.424 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.445 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.446 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.466 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.467 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.487 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.488 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.508 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=1
+12-20 01:20:16.509 I/MI-SF   ( 1616): surfaceflinger setreAffinity reTid=1704
+12-20 01:20:16.509 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.510 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.531 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.531 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.552 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.552 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.573 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.574 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.594 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.595 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.616 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.617 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.637 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.638 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.658 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.659 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.680 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.681 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.701 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.702 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.722 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.724 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.744 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.745 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.765 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.766 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.787 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.788 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.808 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.809 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.829 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.830 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.850 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.852 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.872 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.873 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.893 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.895 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.915 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.916 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.936 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.937 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.957 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.959 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.978 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:16.980 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.000 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.001 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.021 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.023 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.043 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.044 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.064 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.065 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.085 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.086 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.107 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.108 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.128 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.129 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.149 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.150 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.170 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.172 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.192 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.193 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.213 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.214 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.234 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.236 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.256 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.257 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.277 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.278 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.298 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.300 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.320 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.321 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.341 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.342 D/EffectChain( 1601): findVolumeControl_l EqualizerBundle 2
+12-20 01:20:17.786 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=0
+12-20 01:20:17.860 I/MediaCodec( 2596): [mId: 1] [audio-debug-dec] Stats 5005ms:Client:com.lenovo.anyshare.gps,Component:c2.android.aac.decoder,Qin:0,DQin:0/5,Render:0,Drop:0,DQout:0/0
+12-20 01:20:17.860 I/MediaCodec( 2596): [mId: 2] [audio-debug-dec] Stats 5005ms:Client:com.lenovo.anyshare.gps,Component:c2.android.aac.decoder,Qin:0,DQin:0/5,Render:0,Drop:0,DQout:0/0
+12-20 01:20:17.917 I/BufferQueueProducer( 1616): [FramebufferSurface](this:0xb4000071a5c03e20,id:-1,api:1,p:1616,c:1616) queueBuffer: fps=1.17 dur=1703.20 max=1412.30 min=290.89
+12-20 01:20:17.921 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=1
+12-20 01:20:17.922 I/MI-SF   ( 1616): surfaceflinger setreAffinity reTid=1704
+12-20 01:20:19.693 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=0
+12-20 01:20:19.822 I/BufferQueueProducer( 1616): [FramebufferSurface](this:0xb4000071a5c03e20,id:-1,api:1,p:1616,c:1616) queueBuffer: fps=0.52 dur=1905.14 max=1905.14 min=1905.14
+12-20 01:20:19.826 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=1
+12-20 01:20:19.827 I/MI-SF   ( 1616): surfaceflinger setreAffinity reTid=1704
+12-20 01:20:19.977 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=0
+12-20 01:20:20.111 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=1
+12-20 01:20:20.111 I/MI-SF   ( 1616): surfaceflinger setreAffinity reTid=1704
+12-20 01:20:20.183 I/bluetooth( 3057): [btif_event_report.cc(49)] report: [btif_EventReport]:{"evenid":"917013001", "TimeStamp":1797722420183046, "ErrorCode":1}
+12-20 01:20:20.183 D/BluetoothEventReport( 3057): Report:{"evenid":"917013001", "TimeStamp":1797722420183046, "ErrorCode":1}
+12-20 01:20:20.188 D/MiSightJni( 3057): MiSight: Java_com_miui_misight_MiSight_nativeSendEvent enter called. '{"TimeStamp":1797722420183046,"ErrorCode":1,"CoexBwcRadio":"[255, 255, 255]"}'
+12-20 01:20:20.189 D/MiEvent ( 3057): flatten EventId 917013001 -t 1797722420 -paraList {"CoexBwcRadio":"[255, 255, 255]","ErrorCode":1,"TimeStamp":1797722420183046}
+12-20 01:20:20.189 D/MiEvent ( 3057): report:EventId 917013001 -t 1797722420 -paraList {"CoexBwcRadio":"[255, 255, 255]","ErrorCode":1,"TimeStamp":1797722420183046} success
+12-20 01:20:20.190 D/DataReport( 3057): DataReport.HandlerRequest{"TimeStamp":1797722420183046,"ErrorCode":1,"CoexBwcRadio":"[255, 255, 255]"}
+12-20 01:20:20.800 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=0
+12-20 01:20:20.929 I/BufferQueueProducer( 1616): [FramebufferSurface](this:0xb4000071a5c03e20,id:-1,api:1,p:1616,c:1616) queueBuffer: fps=1.81 dur=1107.12 max=821.30 min=285.83
+12-20 01:20:20.933 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=1
+12-20 01:20:20.934 I/MI-SF   ( 1616): surfaceflinger setreAffinity reTid=1704
+12-20 01:20:21.428 E/YT.qoe  (13184): Pinging https://s.youtube.com/api/stats/qoe?cl=1045586832&ei=odsma7ebFayFvdIP5tjfgAE&el=detailpage&event=streamingstats&feature=g-high-rec&latcl=2&live=dvr&ns=yt&plid=AAZjAazLeRtb50AX&cpn=FmkTW8mTb8D6OoPT&cplatform=mobile&cbr=app.revanced.android.youtube&cff=SMALL_FORM_FACTOR&c=android&cmodel=23117RA68G&cos=Android&soc=Mediatek%3AMT6789&csdk=36&cbrver=20.40.45&cver=20.40.45&cosver=16&cbrand=Xiaomi&qclc=ChBGbWtUVzhtVGI4RDZPb1BUGgA&conn=13717.370:3&cplayer=ANDROID_EXOPLAYER_V2&bat=13717.372:0.920:1&bh=13717.370:33.02&cmt=13717.370:616.185&seq=434&docid=(scrubbed) 
+12-20 01:20:21.743 I/MediaCodec( 2596): [mId: 0] [audio-debug-dec] Stats 5988ms:Client:com.lenovo.anyshare.gps,Component:c2.android.aac.decoder,Qin:0,DQin:0/6,Render:0,Drop:0,DQout:0/0
+12-20 01:20:22.577 E/msgr.msys(24036): E[N mns:DGWClient]logError(287)=>Failed to resolve using system DNS resolver, getaddrinfo(): No address associated with hostname
+12-20 01:20:22.581 E/msgr.msys(24036): E[N mns:DGWClient]logError(287)=>Failed to resolve using system DNS resolver, getaddrinfo(): No address associated with hostname
+12-20 01:20:22.582 E/msgr.msys(24036): E[N mns:DGWClient]logError(287)=>Failed to resolve using system DNS resolver, getaddrinfo(): No address associated with hostname
+12-20 01:20:22.582 E/msgr.msys(24036): E[N mns:DGWClient]logError(287)=>Failed to resolve using system DNS resolver, getaddrinfo(): No address associated with hostname
+12-20 01:20:22.867 I/MediaCodec( 2596): [mId: 2] [audio-debug-dec] Stats 5007ms:Client:com.lenovo.anyshare.gps,Component:c2.android.aac.decoder,Qin:0,DQin:0/5,Render:0,Drop:0,DQout:0/0
+12-20 01:20:22.868 I/MediaCodec( 2596): [mId: 1] [audio-debug-dec] Stats 5008ms:Client:com.lenovo.anyshare.gps,Component:c2.android.aac.decoder,Qin:0,DQin:0/5,Render:0,Drop:0,DQout:0/0
+12-20 01:20:23.977 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=0
+12-20 01:20:24.105 I/BufferQueueProducer( 1616): [FramebufferSurface](this:0xb4000071a5c03e20,id:-1,api:1,p:1616,c:1616) queueBuffer: fps=0.31 dur=3175.70 max=3175.70 min=3175.70
+12-20 01:20:24.110 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=1
+12-20 01:20:24.110 I/MI-SF   ( 1616): surfaceflinger setreAffinity reTid=1704
+12-20 01:20:24.765 I/MTK_APPList( 1546): [notifyAPPstate] multi_resumed_app_info[2] com.horus.audiocompanion/com.horus.audiocompanion.MainActivity, pid:29263, activityId:176114800, fps:-1, isMultiWindow:1
+12-20 01:20:24.767 E/ProcessManager( 1788): error write exception log
+12-20 01:20:24.942 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=0
+12-20 01:20:25.077 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=1
+12-20 01:20:25.077 I/MI-SF   ( 1616): surfaceflinger setreAffinity reTid=1704
+12-20 01:20:26.728 I/PowerUtils( 4906): getSurfaceTemprature temp: 26
+12-20 01:20:26.730 I/ChargeWarningManager( 4906): isCharging = true, needShowBatteryError = true, batteryErrorState = false
+12-20 01:20:26.750 I/MediaCodec( 2596): [mId: 0] [audio-debug-dec] Stats 5006ms:Client:com.lenovo.anyshare.gps,Component:c2.android.aac.decoder,Qin:0,DQin:0/5,Render:0,Drop:0,DQout:0/0
+12-20 01:20:27.872 I/MediaCodec( 2596): [mId: 2] [audio-debug-dec] Stats 5004ms:Client:com.lenovo.anyshare.gps,Component:c2.android.aac.decoder,Qin:0,DQin:0/5,Render:0,Drop:0,DQout:0/0
+12-20 01:20:27.876 I/MediaCodec( 2596): [mId: 1] [audio-debug-dec] Stats 5008ms:Client:com.lenovo.anyshare.gps,Component:c2.android.aac.decoder,Qin:0,DQin:0/5,Render:0,Drop:0,DQout:0/0
+12-20 01:20:27.992 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=0
+12-20 01:20:28.123 I/BufferQueueProducer( 1616): [FramebufferSurface](this:0xb4000071a5c03e20,id:-1,api:1,p:1616,c:1616) queueBuffer: fps=0.50 dur=4017.64 max=3049.60 min=968.04
+12-20 01:20:28.127 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=1
+12-20 01:20:28.128 I/MI-SF   ( 1616): surfaceflinger setreAffinity reTid=1704
+12-20 01:20:31.762 I/MediaCodec( 2596): [mId: 0] [audio-debug-dec] Stats 5012ms:Client:com.lenovo.anyshare.gps,Component:c2.android.aac.decoder,Qin:0,DQin:0/5,Render:0,Drop:0,DQout:0/0
+12-20 01:20:32.019 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=0
+12-20 01:20:32.151 I/BufferQueueProducer( 1616): [FramebufferSurface](this:0xb4000071a5c03e20,id:-1,api:1,p:1616,c:1616) queueBuffer: fps=0.25 dur=4027.79 max=4027.79 min=4027.79
+12-20 01:20:32.155 I/MI-SF   ( 1616): surfaceflinger setAffinity mode=1
+12-20 01:20:32.155 I/MI-SF   ( 1616): surfaceflinger setreAffinity reTid=1704

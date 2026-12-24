@@ -77,17 +77,51 @@ internal object HorusVideoExoPlayerFactory {
         horusAudioProcessor: HorusMedia3AudioProcessor,
         customUserAgent: String,
         decoderPref: VideoDecoderPreference = VideoDecoderPreference.HW,
+        hdmiPassthrough: Boolean = false,
+        videoPolicyOverride: VideoDecoderPolicy? = null,
+        audioPolicyOverride: AudioDecoderPolicy? = null,
     ): ExoPlayer {
+        val requestedMode = PlaybackModePolicy.fromLegacy(decoderPref)
+        val (derivedVideoPolicy, derivedAudioPolicy) = Media3DecoupledDecoderPolicy.deriveTrackPolicies(
+            requestedMode = requestedMode,
+            hasBundledAudioExtension = false,
+            hdmiPassthrough = hdmiPassthrough,
+        )
+        val activeVideoPolicy = videoPolicyOverride ?: derivedVideoPolicy
+        val activeAudioPolicy = audioPolicyOverride ?: derivedAudioPolicy
         val codecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
             val all = runCatching {
                 MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
             }.getOrDefault(emptyList())
-            HorusDecoderSwitch.orderByVerifiedPreference(
-                all = all,
-                pref = decoderPref,
-                isSoftware = { it.softwareOnly },
-                isHardware = { it.hardwareAccelerated && !it.softwareOnly },
-            )
+            if (HorusMedia3FeatureFlags.enableDecoupledMedia3Policies) {
+                val apiLevel = android.os.Build.VERSION.SDK_INT
+                val byName = all.associateBy { it.name }
+                val candidates = all.map { info ->
+                    DecoderCandidate(
+                        name = info.name,
+                        mimeType = mimeType,
+                        hardwareAccelerated = info.hardwareAccelerated,
+                        softwareOnly = info.softwareOnly,
+                        isExtension = false,
+                        apiLevel = apiLevel,
+                    )
+                }
+                val selected = Media3DecoupledDecoderPolicy.selectCandidatesForMime(
+                    mimeType = mimeType,
+                    all = candidates,
+                    videoPolicy = activeVideoPolicy,
+                    audioPolicy = activeAudioPolicy,
+                    requestedMode = requestedMode,
+                )
+                selected.orderedCandidates.mapNotNull { byName[it.name] }.ifEmpty { all }
+            } else {
+                HorusDecoderSwitch.orderByVerifiedPreference(
+                    all = all,
+                    pref = decoderPref,
+                    isSoftware = { it.softwareOnly },
+                    isHardware = { it.hardwareAccelerated && !it.softwareOnly },
+                )
+            }
         }
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
@@ -142,8 +176,19 @@ internal object HorusVideoExoPlayerFactory {
         onCancelNoFrameWatchdog: () -> Unit = {},
         onFirstFrameRendered: () -> Unit = {},
         onMediaItemTransition: (Uri?) -> Unit = {},
+        audioSessionRebindCoordinator: HorusAudioSessionRebindCoordinator? = null,
+        playerGeneration: () -> Long = { 0L },
     ): Player.Listener = object : Player.Listener {
         private var hasRenderedFrame = false
+
+        private fun dispatchAudioSessionId(audioSessionId: Int) {
+            val coordinator = audioSessionRebindCoordinator
+            if (coordinator != null) {
+                coordinator.onAudioSessionIdChanged(playerGeneration(), audioSessionId)
+            } else if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId > 0) {
+                onAudioSessionBound(audioSessionId)
+            }
+        }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             onMediaItemTransition(mediaItem?.localConfiguration?.uri)
@@ -161,7 +206,7 @@ internal object HorusVideoExoPlayerFactory {
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
-            if (audioSessionId > 0) onAudioSessionBound(audioSessionId)
+            dispatchAudioSessionId(audioSessionId)
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -173,7 +218,7 @@ internal object HorusVideoExoPlayerFactory {
             onBufferingChanged(playbackState == Player.STATE_BUFFERING)
             if (playbackState == Player.STATE_READY) {
                 onDurationReady(exoPlayer.duration.coerceAtLeast(0L))
-                if (exoPlayer.audioSessionId > 0) onAudioSessionBound(exoPlayer.audioSessionId)
+                dispatchAudioSessionId(exoPlayer.audioSessionId)
                 if (exoPlayer.isPlaying && !hasRenderedFrame) onStartNoFrameWatchdog()
             }
         }
@@ -186,7 +231,13 @@ internal object HorusVideoExoPlayerFactory {
 
         override fun onPlayerError(error: PlaybackException) {
             onPlayingChanged(false)
-            if (HorusDecoderSwitch.isDecoderFailure(error.errorCode) && runCatching { onDecoderFailure(error) }.getOrDefault(false)) return
+            val isSinkError = PlaybackErrorClassifier.classify(error.errorCode, C.TRACK_TYPE_UNKNOWN) ==
+                DecoderFailureCategory.AUDIO_SINK_FAILURE
+            if ((HorusDecoderSwitch.isDecoderFailure(error.errorCode) || isSinkError) &&
+                runCatching { onDecoderFailure(error) }.getOrDefault(false)
+            ) {
+                return
+            }
             if (isIptvActive()) {
                 when (val action = failoverCoordinator.onStreamError(error.errorCodeName)) {
                     is FailoverAction.RetryCurrent -> {

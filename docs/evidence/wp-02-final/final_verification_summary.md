@@ -1,0 +1,22 @@
+# WP-02.01B / WP-02.01C / WP-02.01D Final Verification Summary
+
+- **Branch:** `main`
+- **HEAD:** `e787a73a937056e061f6d08afbad9fa2eb3af0b8` (no commit, no stage, no push)
+- **Gate A (WP-02.01B Compile):** PASS (`:app:compileDebugKotlin`, exit 0) — `docs/evidence/wp-02-01b/gate_a_compile.txt`
+- **Gate B (WP-02.01B Focused Tests + UI Audit):** PASS (exit 0) — `docs/evidence/wp-02-01b/gate_b_tests.txt`
+- **Gate C (WP-02.01C Single Receiver + Prod Wiring):** PASS (5 suites, exit 0) — `docs/evidence/wp-02-01c/gate_c_tests.txt`
+- **WP-02.01D Focused Tests + UI Audit:** PASS (exit 0) — `docs/evidence/wp-02-01d/gate_d_focused_tests.txt`
+- **Gate D Full Sequential Verification (`:app:lintDebug` skipped per resource override):**
+  - `:earbuds-core:test`: **4/4 PASS** (`0` failures) — `docs/evidence/wp-02-final/earbuds_core_test.txt`
+  - `:app:testDebugUnitTest`: **321/321 PASS** across **76 suites** (`0` failures) — `docs/evidence/wp-02-final/app_test_debug_unit.txt`
+  - `:app:assembleDebug`: **PASS** (`94,097,334` bytes, SHA-256 `FBA86A83FB4F8D39D572EC20661664FF5C16098DA615C2632BA0EF9976599E07`) — `docs/evidence/wp-02-final/app_assemble_debug.txt`
+- **Compose Line Counts (all audited Settings/Diagnostics files <= 325 lines):**
+  - `HorusOemAudioDiagnosticsSection.kt`: 206
+  - `HorusEnhancedSessionTrackingSection.kt`: 175
+  - `HorusSettingsScreen.kt`: 320
+  - `HorusSettingsSections.kt`: 303
+  - `LabSettingsHubScreen.kt`: 171
+- **Xiaomi Device Smoke Test (`qwwkus4tca9xvwj7`, `Xiaomi 23117RA68G`, Android 16 / SDK 36 / `BP2A.250605.031.A3`):**
+  - Non-destructive `pm install -r -t /data/local/tmp/horus_latest.apk`: `Success` (temp APK removed)
+  - Launched `com.horus.audiocompanion/.MainActivity`: `RUNNING_PID=11391`, `NO_CRASHES_OBSERVED` — `docs/evidence/wp-02-final/xiaomi_smoke_test.txt`
+- **Physical Vivo / OnePlus Verification:** `NEEDS_HUMAN` (no Vivo or OnePlus device connected).

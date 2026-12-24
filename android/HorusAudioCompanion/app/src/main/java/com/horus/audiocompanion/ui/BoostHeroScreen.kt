@@ -63,14 +63,28 @@ import com.horus.audiocompanion.audio.MusicPlayerUiState
 import com.horus.audiocompanion.audio.SessionBrainUiState
 import com.horus.audiocompanion.audio.SoundProfile
 import com.horus.audiocompanion.audio.boost.AudioEffectStatus
+import com.horus.audiocompanion.audio.boost.HorusBoostPowerTier
 import com.horus.audiocompanion.audio.boost.HorusBoostStatusMapper
 import com.horus.audiocompanion.audio.boost.PerAppBoostOutcome
 import com.horus.audiocompanion.audio.boost.PerAppExternalBoostUiModel
+import com.horus.audiocompanion.ai.AiEnhancementUiState
+import com.horus.audiocompanion.ai.HorusAudioEnhancementMode
 import com.horus.audiocompanion.audio.dsp.AutoEqUiState
+import com.horus.audiocompanion.audio.dsp.HorusGenesisMasteringConfig
+import com.horus.audiocompanion.audio.inspector.AudioPathInspectionReport
+import com.horus.audiocompanion.audio.inspector.OutputDeviceClass
+import com.horus.audiocompanion.bluetooth.BluetoothCodecHubState
+import com.horus.audiocompanion.bluetooth.BluetoothCodecStabilityMode
+import com.horus.audiocompanion.bluetooth.HorusBluetoothCodec
+import com.horus.audiocompanion.ui.components.HorusAiEnhancementCard
+import com.horus.audiocompanion.ui.components.HorusAudioPathAndSplCard
 import com.horus.audiocompanion.ui.components.HorusGainHeadroomGauge
+import com.horus.audiocompanion.ui.components.HorusGenesisMasteringCard
 import com.horus.audiocompanion.ui.components.HorusScreenStateCard
 import com.horus.audiocompanion.ui.components.HorusScreenStateKind
+import com.horus.audiocompanion.ui.components.HorusSplGuardUiState
 import com.horus.audiocompanion.ui.components.HorusSwitch
+import com.horus.audiocompanion.ui.components.HorusUnleashedOverdriveCard
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 
 /**
@@ -104,6 +118,21 @@ fun BoostHeroScreen(
     onUnlockExtremeBoost: (Boolean) -> Unit = {},
     autoEqState: AutoEqUiState? = null,
     onImportAutoEqText: ((rawText: String, fileName: String) -> Boolean)? = null,
+    audioPathReport: AudioPathInspectionReport? = null,
+    splGuardState: HorusSplGuardUiState? = null,
+    onSelectOutputClass: (OutputDeviceClass, Boolean) -> Unit = { _, _ -> },
+    onTogglePinExternalPa: (Boolean) -> Unit = {},
+    aiEnhancementState: AiEnhancementUiState? = null,
+    onSelectEnhancementMode: (HorusAudioEnhancementMode) -> Unit = {},
+    unleashedBassOverdrive: Boolean = false,
+    onSelectBoostPowerTier: (HorusBoostPowerTier) -> Unit = {},
+    onToggleUnleashedBassOverdrive: (Boolean) -> Unit = {},
+    genesisMasteringConfig: HorusGenesisMasteringConfig = HorusGenesisMasteringConfig(),
+    bluetoothCodecHubState: BluetoothCodecHubState = BluetoothCodecHubState(),
+    onUpdateGenesisMasteringConfig: (HorusGenesisMasteringConfig) -> Unit = {},
+    onSelectPreferredBluetoothCodec: (HorusBluetoothCodec) -> Unit = {},
+    onSelectCodecStabilityMode: (BluetoothCodecStabilityMode) -> Unit = {},
+    onRefreshBluetoothCodec: () -> Unit = {},
 ) {
     var showExtremeConfirmDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -136,11 +165,23 @@ fun BoostHeroScreen(
         com.horus.audiocompanion.audio.boost.BoostPrimaryPath.SESSION_EFFECT -> stringResource(R.string.boost_target_external_session)
         else -> stringResource(R.string.boost_target_none)
     }
+    val isGenesisDpActive = genesisMasteringConfig.engineMode == com.horus.audiocompanion.audio.dsp.HorusMasteringEngineMode.GENESIS_DP
     val configuredGainDb = when {
         !boostState.volumeBoostEnabled -> 0.0f
         boostState.dspState == MaxBoostDspState.HORUS_DSP_ACTIVE -> boostState.appliedGainDb
+        isGenesisDpActive && sessionBrainState.genesisTotalCumulativeDb != null -> sessionBrainState.genesisTotalCumulativeDb
+        sessionBrainState.lastReadBackGainMb != null -> sessionBrainState.lastReadBackGainMb / 100.0f
         sessionBrainState.engineActiveStatus == AudioEffectStatus.ENABLED -> sessionBrainState.engineConfiguredGainDb
         else -> displayStatus.effectiveDb
+    }
+    val effectiveFailureDetail = sessionBrainState.engineFailureReason ?: if (sessionBrainState.vendorGainClamped) {
+        stringResource(
+            R.string.boost_meta_req_cfg_fmt,
+            if (boostState.volumeBoostEnabled) boostState.requestedGainDb else 0.0f,
+            (sessionBrainState.lastReadBackGainMb ?: 0) / 100.0f,
+        )
+    } else {
+        null
     }
     val lastVerifiedLabel = remember(sessionBrainState.lastSuccessfulInitAtMs) {
         sessionBrainState.lastSuccessfulInitAtMs?.let { ts ->
@@ -196,7 +237,7 @@ fun BoostHeroScreen(
                         targetLabel = targetLabel,
                         routeLabel = sessionBrainState.activeRouteKey.outputRoute,
                         lastVerifiedTime = lastVerifiedLabel,
-                        failureDetail = sessionBrainState.engineFailureReason,
+                        failureDetail = effectiveFailureDetail,
                         showRecalibrateAction = sessionBrainState.calibrationFailureReason != TruthProbeFailureReason.NONE && !sessionBrainState.isCalibrating,
                         recalibrateButtonLabel = stringResource(if (needsMicPermission) R.string.diag_grant_mic else R.string.calibration_recalibrate_btn),
                         onRecalibrate = if (needsMicPermission) onRequestMicPermission else onAcceptCalibrationConsent,
@@ -217,6 +258,28 @@ fun BoostHeroScreen(
                         boostState = boostState,
                         onSystemVolumePercentChange = onSystemVolumePercentChange,
                     )
+                }
+                item {
+                    HorusGenesisMasteringCard(
+                        config = genesisMasteringConfig,
+                        sessionBrainState = sessionBrainState,
+                        codecHubState = bluetoothCodecHubState,
+                        onUpdateConfig = onUpdateGenesisMasteringConfig,
+                        onSelectPreferredCodec = onSelectPreferredBluetoothCodec,
+                        onSelectStabilityMode = onSelectCodecStabilityMode,
+                        onRefreshCodec = onRefreshBluetoothCodec,
+                    )
+                }
+                if (audioPathReport != null && splGuardState != null) {
+                    item {
+                        HorusAudioPathAndSplCard(
+                            pathReport = audioPathReport,
+                            splState = splGuardState,
+                            onSelectOutputClass = onSelectOutputClass,
+                            stageBreakdown = sessionBrainState.genesisStageBreakdown,
+                            onTogglePinExternalPa = onTogglePinExternalPa,
+                        )
+                    }
                 }
             }
             LazyColumn(
@@ -338,6 +401,36 @@ fun BoostHeroScreen(
             )
         }
         item {
+            HorusGenesisMasteringCard(
+                config = genesisMasteringConfig,
+                sessionBrainState = sessionBrainState,
+                codecHubState = bluetoothCodecHubState,
+                onUpdateConfig = onUpdateGenesisMasteringConfig,
+                onSelectPreferredCodec = onSelectPreferredBluetoothCodec,
+                onSelectStabilityMode = onSelectCodecStabilityMode,
+                onRefreshCodec = onRefreshBluetoothCodec,
+            )
+        }
+        if (audioPathReport != null && splGuardState != null) {
+            item {
+                HorusAudioPathAndSplCard(
+                    pathReport = audioPathReport,
+                    splState = splGuardState,
+                    onSelectOutputClass = onSelectOutputClass,
+                    stageBreakdown = sessionBrainState.genesisStageBreakdown,
+                    onTogglePinExternalPa = onTogglePinExternalPa,
+                )
+            }
+        }
+        if (aiEnhancementState != null) {
+            item {
+                HorusAiEnhancementCard(
+                    enhancementState = aiEnhancementState,
+                    onSelectMode = onSelectEnhancementMode,
+                )
+            }
+        }
+        item {
             ExternalAppsSectionHeader(count = sessionBrainState.perAppResults.size)
         }
         if (sessionBrainState.perAppResults.isEmpty()) {
@@ -452,27 +545,51 @@ private fun BoostPrimaryControlCard(
             }
 
             HorusGainHeadroomGauge(
-                requestedGainDb = boostState.requestedGainDb,
-                appliedGainDb = boostState.appliedGainDb,
+                requestedGainDb = if (configuredGainDb > 0.05f) configuredGainDb else boostState.requestedGainDb.coerceAtMost(86.0f),
+                appliedGainDb = if (configuredGainDb > 0.05f) configuredGainDb else boostState.appliedGainDb,
                 limiterReductionDb = playerState.limiterGainReductionDb,
-                maxGainDb = boostState.policyTier.maxGainDb,
+                maxGainDb = 86.0f,
                 limiterCeilingDbtp = boostState.limiterCeilingDb,
                 audioSessionId = playerState.activeAudioSessionId,
                 measuredDeltaDb = measuredDeltaDb,
             )
 
-            val displayPct = HorusBoostPolicy.displayPercentForGainDb(
-                if (boostState.volumeBoostEnabled) boostState.requestedGainDb else 0.0f,
+            val extremeOptIn = com.horus.audiocompanion.audio.boost.ExtremeBoostOptIn(
+                enabled = boostState.extremeBoostUnlocked || boostState.policyTier == BoostPolicyTier.LAB,
             )
+            val sliderMaxIndex = com.horus.audiocompanion.audio.boost.HorusExtremeBoostCurve
+                .maxAllowedIndex(extremeOptIn).toFloat()
+            val boostIndex = com.horus.audiocompanion.audio.boost.HorusExtremeBoostCurve.clampIndex(
+                rawIndex = boostState.boostIndex,
+                optIn = extremeOptIn,
+            ).value
+            val requestedDspDb = if (boostState.volumeBoostEnabled) {
+                com.horus.audiocompanion.audio.boost.HorusExtremeBoostCurve
+                    .indexToRequestedGainDb(boostIndex, extremeOptIn).db
+            } else {
+                0.0f
+            }
+            val boostZone = com.horus.audiocompanion.audio.boost.HorusExtremeBoostCurve.zoneForIndex(boostIndex)
+            val zoneLabel = when (boostZone) {
+                com.horus.audiocompanion.audio.boost.BoostZone.NEUTRAL -> stringResource(R.string.r12_boost_zone_neutral)
+                com.horus.audiocompanion.audio.boost.BoostZone.CLEAN -> stringResource(R.string.r12_boost_zone_clean)
+                com.horus.audiocompanion.audio.boost.BoostZone.PRO_TURBO -> stringResource(R.string.r12_boost_zone_pro_turbo)
+                com.horus.audiocompanion.audio.boost.BoostZone.EXTREME -> stringResource(R.string.r12_boost_zone_extreme)
+            }
             Text(
-                text = "$primaryBoostReadout  •  $displayPct%",
+                text = stringResource(R.string.r12_boost_index_readout_fmt, boostIndex, zoneLabel, requestedDspDb),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (boostState.requestedGainDb > 64.0f) {
+                color = if (boostZone == com.horus.audiocompanion.audio.boost.BoostZone.EXTREME) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.primary
                 },
+            )
+            Text(
+                text = stringResource(R.string.r12_boost_scale_disclaimer),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Row(
@@ -499,8 +616,9 @@ private fun BoostPrimaryControlCard(
             }
 
             HorusSlimHorizontalSlider(
-                value = boostState.volumeBoostPercent.toFloat(),
+                value = boostIndex.toFloat(),
                 onValueChange = { onBoostPercentChange(it.toInt()) },
+                valueRange = 0f..sliderMaxIndex,
                 activeColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -701,6 +819,21 @@ private fun BoostEqAccordion(
     onToggleSystemMute: (Boolean) -> Unit,
     autoEqState: AutoEqUiState? = null,
     onImportAutoEqText: ((rawText: String, fileName: String) -> Boolean)? = null,
+    audioPathReport: AudioPathInspectionReport? = null,
+    splGuardState: HorusSplGuardUiState? = null,
+    onSelectOutputClass: (OutputDeviceClass, Boolean) -> Unit = { _, _ -> },
+    onTogglePinExternalPa: (Boolean) -> Unit = {},
+    aiEnhancementState: AiEnhancementUiState? = null,
+    onSelectEnhancementMode: (HorusAudioEnhancementMode) -> Unit = {},
+    unleashedBassOverdrive: Boolean = false,
+    onSelectBoostPowerTier: (HorusBoostPowerTier) -> Unit = {},
+    onToggleUnleashedBassOverdrive: (Boolean) -> Unit = {},
+    genesisMasteringConfig: HorusGenesisMasteringConfig = HorusGenesisMasteringConfig(),
+    bluetoothCodecHubState: BluetoothCodecHubState = BluetoothCodecHubState(),
+    onUpdateGenesisMasteringConfig: (HorusGenesisMasteringConfig) -> Unit = {},
+    onSelectPreferredBluetoothCodec: (HorusBluetoothCodec) -> Unit = {},
+    onSelectCodecStabilityMode: (BluetoothCodecStabilityMode) -> Unit = {},
+    onRefreshBluetoothCodec: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm)) {
         OutlinedButton(
@@ -746,12 +879,14 @@ private fun HorusSlimHorizontalSlider(
     onValueChange: (Float) -> Unit,
     activeColor: Color,
     modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..100f,
     enabled: Boolean = true,
 ) {
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1f)
     Slider(
-        value = value.coerceIn(0f, 100f),
+        value = value.coerceIn(valueRange.start, valueRange.endInclusive),
         onValueChange = onValueChange,
-        valueRange = 0f..100f,
+        valueRange = valueRange,
         enabled = enabled,
         modifier = modifier,
         thumb = {
@@ -763,7 +898,7 @@ private fun HorusSlimHorizontalSlider(
             )
         },
         track = { sliderState ->
-            val fraction = ((sliderState.value - 0f) / 100f).coerceIn(0f, 1f)
+            val fraction = ((sliderState.value - valueRange.start) / span).coerceIn(0f, 1f)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

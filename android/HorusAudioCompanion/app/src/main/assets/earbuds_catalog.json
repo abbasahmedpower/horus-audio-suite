@@ -1,6 +1,7 @@
 {
   "schema_version": 2,
   "catalog_version": "2026.12.11",
+  "deprecated_notice": "LEGACY COMPATIBILITY MIRROR ONLY (R11-WP01) — canonical runtime source of truth is assets/device_catalog/universal_models_v1.json.",
   "entries": [
     {
       "model_id": "M2231E1",
@@ -62,7 +63,7 @@
       "firmware_source_url": "https://www.bose.com/support",
       "source_url": "https://developers.google.com/nearby/fast-pair/specifications/configuration",
       "last_verified_date": "2026-12-10",
-      "notes": "Publicly documented 24-bit Fast Pair Model ID 0xCD8256 reference entry; Bose Bluetooth SIG Company ID 0x009E."
+      "notes": "RESEARCH_ONLY / PROBABLE unverified catalog reference (no local physical capture for 0xCD8256); Bose Bluetooth SIG Company ID 0x009E."
     },
     {
       "model_id": "0x00000A",

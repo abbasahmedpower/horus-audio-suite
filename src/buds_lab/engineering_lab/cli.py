@@ -11,6 +11,7 @@ from .audio_lab import estimate_loopback_latency_xcorr
 from .fw_triage import stream_triage_firmware
 from .hal_ble import inspect_gatt_inventory
 from .rag_diagnostic import FaultSymptom, diagnose_with_rag
+from ..sentry_init import init_sentry
 
 
 def run_cli(argv: Sequence[str] | None = None) -> dict:
@@ -82,6 +83,7 @@ def run_cli(argv: Sequence[str] | None = None) -> dict:
 
 
 def main() -> None:
+    init_sentry()
     print(json.dumps(run_cli(), indent=2, ensure_ascii=False))
 
 

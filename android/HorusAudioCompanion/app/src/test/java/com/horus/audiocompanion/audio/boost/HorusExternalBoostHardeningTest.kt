@@ -597,14 +597,16 @@ class HorusExternalBoostHardeningTest {
             hasEq = true,
             hasBass = true,
         )
+        // R12-Fix1: Single clean gain staging — 100% of boost routes into DynamicsProcessing
+        // with LoudnessEnhancer/Equalizer/BassBoost disabled (zero post-limiter double-stacking).
         assertTrue(stage.dpEnabled)
-        assertTrue(stage.leEnabled)
-        assertTrue(stage.eqEnabled)
-        assertTrue(stage.bassEnabled)
+        assertFalse(stage.leEnabled)
+        assertFalse(stage.eqEnabled)
+        assertFalse(stage.bassEnabled)
         assertEquals(650.toShort(), stage.bassStrength)
-        // 40% of 20 dB (= 8 dB) + 2 dB preamp = 10 dB on DP input + 1200 mB on LE
-        assertEquals(10.0f, stage.dpInputGainDb, 1e-4f)
-        assertEquals(1200, stage.loudnessEnhancerMb)
+        // 100% of 20 dB + 2 dB preamp = 22 dB on DP input, 0 mB on LE
+        assertEquals(22.0f, stage.dpInputGainDb, 1e-4f)
+        assertEquals(0, stage.loudnessEnhancerMb)
 
         val mutedStage = HorusMultiStageDspMapper.computeStageGains(
             params = boostParams.copy(muted = true),

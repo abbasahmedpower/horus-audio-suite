@@ -1,0 +1,34 @@
+﻿=== R12-Fix4 LIVE USB SMOKE TEST ===
+Timestamp: 2026-12-23 21:21:06
+Device: qwwkus4tca9xvwj7
+APK_SHA256=3992EE9B2A9153458C83DA25CA94A15792AB16459A0A165F05BACF004847CCD5
+DEX_EXIT=0 | R12_DEX_EXIT=0
+  R12_FIX4_CLASSDEF: Lcom/horus/audiocompanion/ai/HorusAiRuntimeHub; => classes20.dex
+  R12_FIX4_CLASSDEF: Lcom/horus/audiocompanion/ai/HorusProTransparencyAndNoiseProcessor; => classes20.dex
+  R12_FIX4_CLASSDEF: Lcom/horus/audiocompanion/ai/HorusSpeakToChatController; => classes20.dex
+  R12_FIX4_CLASSDEF: Lcom/horus/audiocompanion/audio/boost/HorusExtremeBoostCurve; => classes5.dex
+--- 1. Install (-r -t, preserving user data) ---
+INSTALL_EXIT=0
+  Performing Streamed Install
+  Success
+--- 2. Clear crash logcat buffer & launch MainActivity ---
+  Starting: Intent { cmp=com.horus.audiocompanion/.MainActivity }
+  Status: ok
+  LaunchState: COLD
+  Activity: com.horus.audiocompanion/.MainActivity
+  TotalTime: 5397
+  WaitTime: 5413
+  Complete
+--- 3. Process liveness (pidof) ---
+PID=29011
+--- 4. Crash logcat (-b crash) ---
+  <empty - ZERO crashes>
+--- 5. dumpsys media.audio_flinger (Effect Chains Summary) ---
+   29011  10720  com.horus.audiocompanion
+    1 Effect Chains
+  		- name: EqualizerBundle
+  		- name: Loudness Enhancer
+    0 Effect Chains
+    0 Effect Chains
+    0 Effect Chains
+    0 Effect Chains

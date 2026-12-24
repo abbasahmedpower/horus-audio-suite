@@ -1,0 +1,10 @@
+﻿=== COLD LAUNCH ===
+Starting: Intent { cmp=com.horus.audiocompanion/.MainActivity }
+Status: ok
+LaunchState: UNKNOWN (0)
+Activity: com.horus.audiocompanion/.MainActivity
+WaitTime: 3083
+Complete
+=== PID ===
+1586
+=== CRASH LOGCAT ===

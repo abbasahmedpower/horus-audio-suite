@@ -125,14 +125,24 @@ fun SoundProductSectionCard(
                     strength = playerState.bassStrength,
                     onStrengthChange = onBassStrengthChange,
                 )
-                Text(
-                    text = stringResource(R.string.studio_preamp_fmt, playerState.preampDb),
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.studio_preamp_fmt, playerState.preampDb),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(onClick = { onPreampDbChange(0.0f) }) {
+                        Text(stringResource(R.string.studio_preamp_reset))
+                    }
+                }
                 Slider(
-                    value = playerState.preampDb,
-                    onValueChange = { onPreampDbChange(it.coerceIn(-12f, 12f)) },
-                    valueRange = -12f..12f,
+                    value = playerState.preampDb.coerceIn(-15f, 15f),
+                    onValueChange = { onPreampDbChange(it.coerceIn(-15f, 15f)) },
+                    valueRange = -15f..15f,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),

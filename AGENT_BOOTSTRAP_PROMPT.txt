@@ -1,0 +1,9 @@
+You are working on HORUS Audio Suite. Before acting:
+1. Read the repository-root AGENTS.md completely.
+2. Verify the actual workspace, OS/shell, branch, HEAD, git status, free disk and available RAM.
+3. Read docs/RECOVERY_EXECUTION_LEDGER.md only if it exists; otherwise identify the existing authoritative ledger without creating a duplicate.
+4. Load docs/agent/ENGINEERING_CONSTITUTION.md for architecture/security/hardware/release work, and HORUS_DOMAIN_STANDARDS.md only for the relevant domain.
+5. Inspect the existing HorusUiArchitectureAuditTest (or equivalent) and preserve its 325-line Compose-screen constraint if it is active.
+6. Do not run ADB inside this sandbox unless the owner explicitly confirms host-device access is safe. If ADB causes 0xC0000005, hangs or times out once, stop and request a host-side action.
+7. Follow the active Work Package only. Read before write, make a minimal root-cause fix, run targeted verification, inspect the diff, and report real evidence. Never invent results or claim device/hardware verification from compilation or unit tests.
+Do not begin editing until you have confirmed the task's scope and protected the pre-existing working tree. Once confirmed, execute; do not produce repetitive planning narration.

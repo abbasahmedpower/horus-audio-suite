@@ -1,5 +1,6 @@
 package com.horus.audiocompanion.ui
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,10 +48,12 @@ import com.horus.audiocompanion.bluetooth.HorusConnectionState
 import com.horus.audiocompanion.bluetooth.IdentityConfidence
 import com.horus.audiocompanion.bluetooth.LidEventState
 import com.horus.audiocompanion.bluetooth.TelemetrySource
+import com.horus.audiocompanion.bluetooth.UniversalCompanionUiState
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
 import com.horus.audiocompanion.ui.components.BatterySlotCard
 import com.horus.audiocompanion.ui.components.EarbudsFourViewGallery
 import com.horus.audiocompanion.ui.components.EarbudsModelPickerDialog
+import com.horus.audiocompanion.ui.components.UniversalDeviceHeroStrip
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -69,6 +72,9 @@ fun EarbudsBatteryHeroSection(
     modifier: Modifier = Modifier,
     activeCodec: ActiveBluetoothCodecSnapshot? = null,
     onSelectManualModel: (EarbudsCatalogEntry?) -> Unit = {},
+    universalState: UniversalCompanionUiState? = null,
+    onPickCustomPhoto: (Uri) -> Unit = {},
+    onClearCustomPhoto: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val catalogEntries = remember(context) {
@@ -254,6 +260,15 @@ fun EarbudsBatteryHeroSection(
                 snap.lastRefreshStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
                 snap.lastError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
+        }
+
+        universalState?.let { uState ->
+            UniversalDeviceHeroStrip(
+                state = uState,
+                fallbackDrawableRes = resolvedImage.bundledDrawableRes,
+                onPickCustomPhoto = onPickCustomPhoto,
+                onClearCustomPhoto = onClearCustomPhoto,
+            )
         }
 
         EarbudsFourViewGallery(

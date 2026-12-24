@@ -1,0 +1,276 @@
+﻿--------- beginning of crash
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: FATAL EXCEPTION: McsHandler
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: Process: com.gold.android.gms:persistent, PID: 27497
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: java.lang.IllegalArgumentException: Cursor for query content://com.gold.android.gms.microg.settings/gcm [gcm_full_log, gcm_last_persistent_id, gcm_confirm_new_apps, gcm_enable_mcs_service, gcm_network_mobile, gcm_network_wifi, gcm_network_roaming, gcm_network_other, gcm_learnt_mobile, gcm_learnt_wifi, gcm_learnt_other] was null
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at org.microg.gms.settings.SettingsContract.getSettings$lambda$1(SettingsContract.kt:125)
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at org.microg.gms.settings.SettingsContract.$r8$lambda$mDpy7r4XLbrYxvctCdu7fHaENok(SettingsContract.kt:0)
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at org.microg.gms.settings.SettingsContract$$ExternalSyntheticLambda0.invoke(D8$$SyntheticClass:0)
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at org.microg.gms.settings.SettingsContract.withoutCallingIdentity(SettingsContract.kt:115)
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at org.microg.gms.settings.SettingsContract.getSettings(SettingsContract.kt:122)
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at org.microg.gms.gcm.GcmPrefs$Companion.get(GcmPrefs.kt:46)
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at org.microg.gms.gcm.GcmPrefs.get(GcmPrefs.kt:2)
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at org.microg.gms.gcm.McsService.logd(McsService.java:168)
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at org.microg.gms.gcm.McsService.handleMessage(McsService.java:692)
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:110)
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:274)
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:369)
+12-22 02:51:46.366 27497 27521 E AndroidRuntime: 	at org.microg.gms.gcm.McsService$HandlerThread.run(McsService.java:163)
+12-22 11:49:10.563  1728 10203 I meow_lib: mtk-brm-commit-id:704fa18c9e0110c0a6d9efbe4ef01600d311012c
+12-22 11:49:10.563  1728 10203 I meow_lib: mtk-brm-change-id:I8f1714af0c8f09e69f657b1cd28e5836cb35e02f
+12-22 11:49:10.563  1728 10203 I meow_lib: mtk-brm-merge-id:none
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: FATAL EXCEPTION: McsHandler
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: Process: app.revanced.android.gms:persistent, PID: 19500
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: java.lang.IllegalArgumentException: Cursor for query content://app.revanced.android.gms.microg.settings/gcm [gcm_full_log, gcm_last_persistent_id, gcm_confirm_new_apps, gcm_enable_mcs_service, gcm_network_mobile, gcm_network_wifi, gcm_network_roaming, gcm_network_other, gcm_learnt_mobile, gcm_learnt_wifi, gcm_learnt_other] was null
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at org.microg.gms.settings.SettingsContract.getSettings$lambda$0(SettingsContract.kt:414)
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at org.microg.gms.settings.SettingsContract.$r8$lambda$LmPDAE9TnOZs5tWjgXnW-lV57eg(SettingsContract.kt:0)
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at org.microg.gms.settings.SettingsContract$$ExternalSyntheticLambda0.invoke(D8$$SyntheticClass:0)
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at org.microg.gms.settings.SettingsContract.withoutCallingIdentity(SettingsContract.kt:404)
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at org.microg.gms.settings.SettingsContract.getSettings(SettingsContract.kt:411)
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at org.microg.gms.gcm.GcmPrefs$Companion.get(GcmPrefs.kt:46)
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at org.microg.gms.gcm.GcmPrefs.get(GcmPrefs.kt:2)
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at org.microg.gms.gcm.McsService.logd(McsService.java:179)
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at org.microg.gms.gcm.McsService.handleMessage(McsService.java:794)
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:110)
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:274)
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:369)
+12-22 14:42:22.328 19500 19528 E AndroidRuntime: 	at org.microg.gms.gcm.McsService$HandlerThread.run(McsService.java:174)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: FATAL EXCEPTION: main
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: Process: com.horus.audiocompanion, PID: 4628
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: java.lang.RuntimeException: Unable to instantiate application com.horus.audiocompanion.HorusApplication package com.horus.audiocompanion: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk"],nativeLibraryDirectories=[/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/lib/arm64, /data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1588)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1504)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at android.app.ActivityThread.handleBindApplication(ActivityThread.java:8699)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mhandleBindApplication(ActivityThread.java:0)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2826)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:114)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:274)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:369)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:10090)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:616)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:1137)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: Caused by: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk"],nativeLibraryDirectories=[/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/lib/arm64, /data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at dalvik.system.BaseDexClassLoader.findClass(BaseDexClassLoader.java:279)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:644)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:580)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at android.app.AppComponentFactory.instantiateApplication(AppComponentFactory.java:76)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at androidx.core.app.CoreComponentFactory.instantiateApplication(CoreComponentFactory.java:51)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at android.app.Instrumentation.newApplication(Instrumentation.java:1355)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1581)
+12-23 17:56:00.260  4628  4628 E AndroidRuntime: 	... 11 more
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: FATAL EXCEPTION: main
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: Process: com.horus.audiocompanion, PID: 4738
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: java.lang.RuntimeException: Unable to instantiate application com.horus.audiocompanion.HorusApplication package com.horus.audiocompanion: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk"],nativeLibraryDirectories=[/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/lib/arm64, /data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1588)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1504)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at android.app.ActivityThread.handleBindApplication(ActivityThread.java:8699)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mhandleBindApplication(ActivityThread.java:0)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2826)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:114)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:274)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:369)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:10090)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:616)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:1137)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: Caused by: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk"],nativeLibraryDirectories=[/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/lib/arm64, /data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at dalvik.system.BaseDexClassLoader.findClass(BaseDexClassLoader.java:279)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:644)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:580)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at android.app.AppComponentFactory.instantiateApplication(AppComponentFactory.java:76)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at androidx.core.app.CoreComponentFactory.instantiateApplication(CoreComponentFactory.java:51)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at android.app.Instrumentation.newApplication(Instrumentation.java:1355)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1581)
+12-23 17:56:04.758  4738  4738 E AndroidRuntime: 	... 11 more
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: FATAL EXCEPTION: main
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: Process: com.horus.audiocompanion, PID: 4929
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: java.lang.RuntimeException: Unable to instantiate application com.horus.audiocompanion.HorusApplication package com.horus.audiocompanion: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk"],nativeLibraryDirectories=[/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/lib/arm64, /data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1588)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1504)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at android.app.ActivityThread.handleBindApplication(ActivityThread.java:8699)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mhandleBindApplication(ActivityThread.java:0)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2826)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:114)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:274)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:369)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:10090)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:616)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:1137)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: Caused by: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk"],nativeLibraryDirectories=[/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/lib/arm64, /data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at dalvik.system.BaseDexClassLoader.findClass(BaseDexClassLoader.java:279)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:644)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:580)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at android.app.AppComponentFactory.instantiateApplication(AppComponentFactory.java:76)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at androidx.core.app.CoreComponentFactory.instantiateApplication(CoreComponentFactory.java:51)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at android.app.Instrumentation.newApplication(Instrumentation.java:1355)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1581)
+12-23 17:56:09.973  4929  4929 E AndroidRuntime: 	... 11 more
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: FATAL EXCEPTION: main
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: Process: com.horus.audiocompanion, PID: 6307
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: java.lang.RuntimeException: Unable to instantiate application com.horus.audiocompanion.HorusApplication package com.horus.audiocompanion: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk"],nativeLibraryDirectories=[/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/lib/arm64, /data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1588)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1504)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at android.app.ActivityThread.handleBindApplication(ActivityThread.java:8699)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mhandleBindApplication(ActivityThread.java:0)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2826)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:114)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:274)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:369)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:10090)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:616)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:1137)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: Caused by: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk"],nativeLibraryDirectories=[/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/lib/arm64, /data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at dalvik.system.BaseDexClassLoader.findClass(BaseDexClassLoader.java:279)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:644)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:580)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at android.app.AppComponentFactory.instantiateApplication(AppComponentFactory.java:76)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at androidx.core.app.CoreComponentFactory.instantiateApplication(CoreComponentFactory.java:51)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at android.app.Instrumentation.newApplication(Instrumentation.java:1355)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1581)
+12-23 17:56:48.807  6307  6307 E AndroidRuntime: 	... 11 more
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: FATAL EXCEPTION: main
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: Process: com.horus.audiocompanion, PID: 7282
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: java.lang.RuntimeException: Unable to instantiate application com.horus.audiocompanion.HorusApplication package com.horus.audiocompanion: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk"],nativeLibraryDirectories=[/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/lib/arm64, /data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1588)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1504)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at android.app.ActivityThread.handleBindApplication(ActivityThread.java:8699)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mhandleBindApplication(ActivityThread.java:0)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2826)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:114)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:274)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:369)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:10090)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:616)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:1137)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: Caused by: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk"],nativeLibraryDirectories=[/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/lib/arm64, /data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at dalvik.system.BaseDexClassLoader.findClass(BaseDexClassLoader.java:279)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:644)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:580)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at android.app.AppComponentFactory.instantiateApplication(AppComponentFactory.java:76)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at androidx.core.app.CoreComponentFactory.instantiateApplication(CoreComponentFactory.java:51)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at android.app.Instrumentation.newApplication(Instrumentation.java:1355)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1581)
+12-23 17:56:53.153  7282  7282 E AndroidRuntime: 	... 11 more
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: FATAL EXCEPTION: main
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: Process: com.horus.audiocompanion, PID: 7532
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: java.lang.RuntimeException: Unable to instantiate application com.horus.audiocompanion.HorusApplication package com.horus.audiocompanion: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk"],nativeLibraryDirectories=[/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/lib/arm64, /data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1588)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1504)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at android.app.ActivityThread.handleBindApplication(ActivityThread.java:8699)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mhandleBindApplication(ActivityThread.java:0)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2826)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:114)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:274)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:369)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:10090)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:616)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:1137)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: Caused by: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk"],nativeLibraryDirectories=[/data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/lib/arm64, /data/app/~~Ww3HCCUp2UT7yYGQGBExyQ==/com.horus.audiocompanion-azPSZ325Y9OpC5jYg8FZZg==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at dalvik.system.BaseDexClassLoader.findClass(BaseDexClassLoader.java:279)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:644)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:580)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at android.app.AppComponentFactory.instantiateApplication(AppComponentFactory.java:76)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at androidx.core.app.CoreComponentFactory.instantiateApplication(CoreComponentFactory.java:51)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at android.app.Instrumentation.newApplication(Instrumentation.java:1355)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1581)
+12-23 17:56:56.677  7532  7532 E AndroidRuntime: 	... 11 more
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: FATAL EXCEPTION: main
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: Process: com.horus.audiocompanion, PID: 14313
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: java.lang.RuntimeException: Unable to instantiate application com.horus.audiocompanion.HorusApplication package com.horus.audiocompanion: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk"],nativeLibraryDirectories=[/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/lib/arm64, /data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1588)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1504)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at android.app.ActivityThread.handleBindApplication(ActivityThread.java:8699)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mhandleBindApplication(ActivityThread.java:0)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2826)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:114)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:274)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:369)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:10090)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:616)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:1137)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: Caused by: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk"],nativeLibraryDirectories=[/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/lib/arm64, /data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at dalvik.system.BaseDexClassLoader.findClass(BaseDexClassLoader.java:279)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:644)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:580)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at android.app.AppComponentFactory.instantiateApplication(AppComponentFactory.java:76)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at androidx.core.app.CoreComponentFactory.instantiateApplication(CoreComponentFactory.java:51)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at android.app.Instrumentation.newApplication(Instrumentation.java:1355)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1581)
+12-23 18:01:17.169 14313 14313 E AndroidRuntime: 	... 11 more
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: FATAL EXCEPTION: main
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: Process: com.horus.audiocompanion, PID: 14415
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: java.lang.RuntimeException: Unable to instantiate application com.horus.audiocompanion.HorusApplication package com.horus.audiocompanion: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk"],nativeLibraryDirectories=[/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/lib/arm64, /data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1588)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1504)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at android.app.ActivityThread.handleBindApplication(ActivityThread.java:8699)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mhandleBindApplication(ActivityThread.java:0)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2826)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:114)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:274)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:369)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:10090)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:616)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:1137)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: Caused by: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk"],nativeLibraryDirectories=[/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/lib/arm64, /data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at dalvik.system.BaseDexClassLoader.findClass(BaseDexClassLoader.java:279)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:644)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:580)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at android.app.AppComponentFactory.instantiateApplication(AppComponentFactory.java:76)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at androidx.core.app.CoreComponentFactory.instantiateApplication(CoreComponentFactory.java:51)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at android.app.Instrumentation.newApplication(Instrumentation.java:1355)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1581)
+12-23 18:01:20.947 14415 14415 E AndroidRuntime: 	... 11 more
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: FATAL EXCEPTION: main
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: Process: com.horus.audiocompanion, PID: 14985
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: java.lang.RuntimeException: Unable to instantiate application com.horus.audiocompanion.HorusApplication package com.horus.audiocompanion: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk"],nativeLibraryDirectories=[/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/lib/arm64, /data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1588)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1504)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at android.app.ActivityThread.handleBindApplication(ActivityThread.java:8699)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mhandleBindApplication(ActivityThread.java:0)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2826)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:114)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:274)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:369)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:10090)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:616)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:1137)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: Caused by: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk"],nativeLibraryDirectories=[/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/lib/arm64, /data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at dalvik.system.BaseDexClassLoader.findClass(BaseDexClassLoader.java:279)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:644)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:580)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at android.app.AppComponentFactory.instantiateApplication(AppComponentFactory.java:76)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at androidx.core.app.CoreComponentFactory.instantiateApplication(CoreComponentFactory.java:51)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at android.app.Instrumentation.newApplication(Instrumentation.java:1355)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1581)
+12-23 18:01:31.382 14985 14985 E AndroidRuntime: 	... 11 more
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: FATAL EXCEPTION: main
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: Process: com.horus.audiocompanion, PID: 15995
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: java.lang.RuntimeException: Unable to instantiate application com.horus.audiocompanion.HorusApplication package com.horus.audiocompanion: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk"],nativeLibraryDirectories=[/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/lib/arm64, /data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1588)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1504)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at android.app.ActivityThread.handleBindApplication(ActivityThread.java:8699)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mhandleBindApplication(ActivityThread.java:0)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2826)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:114)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:274)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:369)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:10090)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:616)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:1137)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: Caused by: java.lang.ClassNotFoundException: Didn't find class "com.horus.audiocompanion.HorusApplication" on path: DexPathList[[zip file "/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk"],nativeLibraryDirectories=[/data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/lib/arm64, /data/app/~~RWqCJ96-Nj9uF41j8eYRRw==/com.horus.audiocompanion-dQPrp4RODIsvLM26hobr9Q==/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at dalvik.system.BaseDexClassLoader.findClass(BaseDexClassLoader.java:279)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:644)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:580)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at android.app.AppComponentFactory.instantiateApplication(AppComponentFactory.java:76)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at androidx.core.app.CoreComponentFactory.instantiateApplication(CoreComponentFactory.java:51)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at android.app.Instrumentation.newApplication(Instrumentation.java:1355)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	at android.app.LoadedApk.makeApplicationInner(LoadedApk.java:1581)
+12-23 18:01:41.311 15995 15995 E AndroidRuntime: 	... 11 more

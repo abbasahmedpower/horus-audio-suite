@@ -92,11 +92,23 @@ object DeviceCapabilityPackParser {
         }
     }
 
-    fun loadFromAssets(context: Context, assetName: String = "device_capabilities_registry.json"): List<DevicePackCapabilities> =
-        runCatching {
+    /**
+     * R11-WP01 Single-Source Consolidation:
+     * Default runtime loads project directly from the canonical catalog
+     * (`device_catalog/universal_models_v1.json`) via [CanonicalCatalogBridge],
+     * eliminating drift while keeping direct [parse] intact for legacy tests.
+     */
+    fun loadFromAssets(context: Context, assetName: String = "device_capabilities_registry.json"): List<DevicePackCapabilities> {
+        if (assetName == "device_capabilities_registry.json") {
+            val canonical = com.horus.audiocompanion.bluetooth.CanonicalCatalogBridge.loadCanonicalFromAssets(context)
+            return com.horus.audiocompanion.bluetooth.CanonicalCatalogBridge.toLegacyCapabilityPacks(canonical)
+        }
+        // Legacy mirrors are intentionally isolated to explicit migration/tests.
+        return runCatching {
             val raw = context.assets.open(assetName).bufferedReader(Charsets.UTF_8).use { it.readText() }
             parse(raw)
         }.getOrDefault(emptyList())
+    }
 
     fun capabilitiesForModel(packs: List<DevicePackCapabilities>, modelId: String?): List<DeviceCapabilityRecord> {
         if (!modelId.isNullOrBlank()) {

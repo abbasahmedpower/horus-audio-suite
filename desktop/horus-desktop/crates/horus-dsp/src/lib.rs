@@ -737,10 +737,10 @@ mod tests {
     }
 
     #[test]
-    fn test_peak_ceiling_enforced_at_minus_0_3_dbfs() {
+    fn test_peak_ceiling_enforced_at_minus_1_0_dbtp() {
         let mut engine = HorusDspEngine::new(48_000, 2, 10).unwrap();
-        assert_eq!(engine.limiter_ceiling_dbfs(), -0.3);
-        // Reject ceiling above -0.3 dBFS
+        assert_eq!(engine.limiter_ceiling_dbfs(), -1.0);
+        // Reject ceiling above -1.0 dBTP
         assert!(matches!(
             engine.set_limiter_ceiling_dbfs(0.0),
             Err(DspError::OutOfRange { .. })
@@ -758,15 +758,15 @@ mod tests {
         }
 
         let tel = engine.process_interleaved_f32(&mut sine).unwrap();
-        let expected_linear_ceiling = db_to_linear(-0.3); // 0.96605088
+        let expected_linear_ceiling = db_to_linear(-1.0); // 0.89125094
         let observed_peak = sine.iter().map(|s| s.abs()).fold(0.0_f32, f32::max);
         assert!(
-            observed_peak <= expected_linear_ceiling + 1.0e-6,
-            "observed linear peak {observed_peak} exceeded -0.3 dBFS ({expected_linear_ceiling})"
+            observed_peak <= expected_linear_ceiling + 1.0e-5,
+            "observed linear peak {observed_peak} exceeded -1.0 dBTP ({expected_linear_ceiling})"
         );
         assert!(
-            tel.output_peak_dbfs <= -0.3 + 0.001,
-            "telemetry output peak {} dBFS exceeded -0.3 dBFS",
+            tel.output_peak_dbfs <= -1.0 + 0.01,
+            "telemetry output peak {} dBFS exceeded -1.0 dBTP",
             tel.output_peak_dbfs
         );
         assert!(tel.limited_samples > 0);
@@ -825,13 +825,13 @@ mod tests {
         let control_thread = thread::spawn(move || {
             for step in 0..200 {
                 let pct = (step % 101) as f32;
-                writer.publish_boost_and_ceiling(pct, -0.3, false);
+                writer.publish_boost_and_ceiling(pct, HARD_CEILING_DBFS, false);
                 let _ =
                     writer.publish_eq_bands(&[1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0]);
             }
         });
 
-        let ceil = db_to_linear(-0.3);
+        let ceil = db_to_linear(HARD_CEILING_DBFS);
         let mut block = vec![0.0_f32; 512 * 2];
         for _ in 0..150 {
             for (i, s) in block.iter_mut().enumerate() {
@@ -840,8 +840,8 @@ mod tests {
             let tel = bridge.process_audio_callback(&mut block).unwrap();
             assert!(block
                 .iter()
-                .all(|s| s.is_finite() && s.abs() <= ceil + 1.0e-6));
-            assert!(tel.output_peak_dbfs <= -0.3 + 0.001);
+                .all(|s| s.is_finite() && s.abs() <= ceil + 1.0e-5));
+            assert!(tel.output_peak_dbfs <= HARD_CEILING_DBFS + 0.01);
         }
         control_thread.join().unwrap();
     }

@@ -4,6 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.dagger.hilt.android")
     id("com.google.devtools.ksp")
+    id("io.sentry.android.gradle") version "6.29.0"
 }
 
 val rootVersionFile = rootProject.file("../../VERSION")
@@ -29,6 +30,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // HORUS OMNI Phase 4: Debug-only ARM64 ABI hygiene (Release retains full multi-ABI support)
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -86,13 +93,20 @@ dependencies {
 
     // AndroidX Media3 ExoPlayer + Session + UI (shared Music & Video engine)
     implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")
 
     // Coil async image loading for 4-view persisted/fetched earbud photos
     implementation("io.coil-kt:coil-compose:2.7.0")
 
+    // HORUS OMNI Phase 3: Real On-Device AI Runtimes (pinned official releases)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
+
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.19.2")
     androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.5.2")
     androidTestImplementation("androidx.test:core:1.5.0")

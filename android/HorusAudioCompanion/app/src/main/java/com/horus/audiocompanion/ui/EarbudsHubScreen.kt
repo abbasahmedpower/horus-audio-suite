@@ -1,6 +1,7 @@
 package com.horus.audiocompanion.ui
 
 import androidx.compose.foundation.clickable
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ import com.horus.audiocompanion.bluetooth.ActiveBluetoothCodecSnapshot
 import com.horus.audiocompanion.bluetooth.EarbudsCatalogEntry
 import com.horus.audiocompanion.bluetooth.PerDeviceAudioProfile
 import com.horus.audiocompanion.bluetooth.TelemetrySource
+import com.horus.audiocompanion.bluetooth.UniversalCompanionUiState
 import com.horus.audiocompanion.data.AuthoritativeBatterySnapshot
 import com.horus.audiocompanion.multipoint.LanPeerInfo
 import com.horus.audiocompanion.multipoint.MultipointUiState
@@ -107,6 +109,9 @@ fun EarbudsHubScreen(
     onRefreshCodec: () -> Unit = {},
     onSaveDeviceProfile: (PerDeviceAudioProfile) -> Unit = {},
     onSelectManualModel: (EarbudsCatalogEntry?) -> Unit = {},
+    universalState: UniversalCompanionUiState? = null,
+    onPickCustomPhoto: (Uri) -> Unit = {},
+    onClearCustomPhoto: () -> Unit = {},
     onTransparencyGainChange: (Float) -> Unit = {},
     onTransparencyWindFilterChange: (Boolean) -> Unit = {},
     onTransparencyMuteChange: (Boolean) -> Unit = {},
@@ -166,6 +171,9 @@ fun EarbudsHubScreen(
                 onEmergencyWhistleMute = onEmergencyWhistleMute,
                 onOpenDetail = { activeDetail = it },
                 onSelectManualModel = onSelectManualModel,
+                universalState = universalState,
+                onPickCustomPhoto = onPickCustomPhoto,
+                onClearCustomPhoto = onClearCustomPhoto,
                 modifier = Modifier.weight(1f),
             )
             Column(modifier = Modifier.weight(1f).fillMaxSize()) {
@@ -289,6 +297,9 @@ fun EarbudsHubScreen(
         onEmergencyWhistleMute = onEmergencyWhistleMute,
         onOpenDetail = { activeDetail = it },
         onSelectManualModel = onSelectManualModel,
+        universalState = universalState,
+        onPickCustomPhoto = onPickCustomPhoto,
+        onClearCustomPhoto = onClearCustomPhoto,
         modifier = Modifier.fillMaxSize(),
     )
 }
@@ -315,6 +326,9 @@ private fun EarbudsOverviewList(
     onEmergencyWhistleMute: () -> Unit = {},
     onOpenDetail: (EarbudsDetailSection) -> Unit,
     onSelectManualModel: (EarbudsCatalogEntry?) -> Unit = {},
+    universalState: UniversalCompanionUiState? = null,
+    onPickCustomPhoto: (Uri) -> Unit = {},
+    onClearCustomPhoto: () -> Unit = {},
     modifier: Modifier = Modifier,
     onTransparencyGainChange: (Float) -> Unit = {},
     onTransparencyWindFilterChange: (Boolean) -> Unit = {},
@@ -355,6 +369,9 @@ private fun EarbudsOverviewList(
                 onRefresh = onRefresh,
                 activeCodec = activeCodec,
                 onSelectManualModel = onSelectManualModel,
+                universalState = universalState,
+                onPickCustomPhoto = onPickCustomPhoto,
+                onClearCustomPhoto = onClearCustomPhoto,
             )
         }
         item {

@@ -27,6 +27,7 @@ class AppleContinuityAndCodecTest {
         assertEquals(60, res.right?.levelPercent)
         assertFalse(res.right?.charging == true)
         assertNull(res.caseSlot?.levelPercent)
+        assertNull(res.caseSlot?.charging)
         assertEquals(LidEventState.OPEN_VERIFIED, res.lidEvent)
     }
 

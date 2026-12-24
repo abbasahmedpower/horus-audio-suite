@@ -2,6 +2,12 @@ package com.horus.audiocompanion.audio.boost
 
 import kotlin.math.abs
 
+enum class HorusBoostPowerTier {
+    CLEAN_STUDIO,
+    EXTREME_DIRECT,
+    UNLEASHED_OVERDRIVE,
+}
+
 data class HorusExternalDspParams(
     val boostEnabled: Boolean = false,
     val targetGainDb: Float = 0.0f,
@@ -60,6 +66,10 @@ interface HorusEffectHandle {
         return setEnabled(!params.muted && params.boostEnabled && mb > 0)
     }
     fun hasControl(): Boolean
+    fun readBackTargetGainMillibels(): Int? = null
+    fun isVendorClamped(): Boolean = false
+    fun activeEffectCount(): Int = 1
+    fun appliedEqAllBandGainMb(): Int = 0
     fun release(): AudioEffectStatus
 }
 
@@ -120,6 +130,14 @@ data class BoostEngineUiState(
     val requestedIntensity: RequestedBoostIntensity = RequestedBoostIntensity(0),
     val targetGainDb: TargetGainDb = TargetGainDb(0.0f),
     val targetGainMb: TargetGainMillibels = TargetGainMillibels(0),
+    val boostIndex: Int = 0,
+    val powerTier: HorusBoostPowerTier = HorusBoostPowerTier.CLEAN_STUDIO,
+    val readBackGainMb: Int? = null,
+    val eqAllBandGainMb: Int = 0,
+    val activeEffectCount: Int = 0,
+    val halMaxGainMbProbed: Int? = null,
+    val vendorClamped: Boolean = false,
+    val hasControl: Boolean = false,
     val activeBackend: AudioEffectBackend = AudioEffectBackend.NONE,
     val activeStatus: AudioEffectStatus = AudioEffectStatus.DISABLED,
     val capability: AudioEffectCapability = AudioEffectCapability.HORUS_OWNED_SESSION_SUPPORTED,

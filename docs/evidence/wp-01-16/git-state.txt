@@ -1,0 +1,54 @@
+## main...origin/main [ahead 34]
+ M AGENTS.md
+ M android/HorusAudioCompanion/app/build.gradle.kts
+ M android/HorusAudioCompanion/app/src/main/AndroidManifest.xml
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/HorusApplication.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/data/HorusPreferencesRepository.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/media/video/HorusVideoDecoderSwitch.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/media/video/HorusVideoExoPlayerHolder.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/media/video/HorusVideoPlayerHost.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/media/video/HorusVideoScreen.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/ui/SoundStudioScreen.kt
+ M android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/viewmodel/PlayerViewModel.kt
+ M android/HorusAudioCompanion/app/src/main/res/values-ar/strings.xml
+ M android/HorusAudioCompanion/app/src/main/res/values/strings.xml
+ M android/HorusAudioCompanion/app/src/test/java/com/horus/audiocompanion/HorusPerformanceBenchmarkTest.kt
+ M android/HorusAudioCompanion/app/src/test/java/com/horus/audiocompanion/audio/HorusEqAndBassResponseTest.kt
+ M android/HorusAudioCompanion/app/src/test/java/com/horus/audiocompanion/media/video/HorusDecoderSwitchTest.kt
+ M requirements.txt
+ M src/buds_lab/desktop_gui.py
+ M src/buds_lab/engineering_lab/cli.py
+?? .cursor/
+?? .cursorignore
+?? .roorules
+?? AGENT_BOOTSTRAP_PROMPT.txt
+?? GEMINI.md
+?? Python/
+?? android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/media/video/HorusVideoDecoderTelemetry.kt
+?? android/HorusAudioCompanion/app/src/main/java/com/horus/audiocompanion/ui/BassBoostControl.kt
+?? appdata/
+?? docs/agent/
+?? docs/evidence/booster_and_feature_regression_audit.md
+?? docs/evidence/wp-01-16/
+?? src/buds_lab/sentry_init.py
+---DIFF STAT---
+ AGENTS.md                                          | 122 +++++++++++----------
+ android/HorusAudioCompanion/app/build.gradle.kts   |   3 +
+ .../app/src/main/AndroidManifest.xml               |   3 +
+ .../com/horus/audiocompanion/HorusApplication.kt   |  18 +++
+ .../data/HorusPreferencesRepository.kt             |   7 ++
+ .../media/video/HorusVideoDecoderSwitch.kt         |  49 ++++++++-
+ .../media/video/HorusVideoExoPlayerHolder.kt       |  15 ++-
+ .../media/video/HorusVideoPlayerHost.kt            |  44 +++++---
+ .../audiocompanion/media/video/HorusVideoScreen.kt |   6 +-
+ .../horus/audiocompanion/ui/SoundStudioScreen.kt   |  11 +-
+ .../audiocompanion/viewmodel/PlayerViewModel.kt    |  10 +-
+ .../app/src/main/res/values-ar/strings.xml         |   6 +
+ .../app/src/main/res/values/strings.xml            |   6 +
+ .../HorusPerformanceBenchmarkTest.kt               |   4 +-
+ .../audio/HorusEqAndBassResponseTest.kt            |  20 ++++
+ .../media/video/HorusDecoderSwitchTest.kt          |  36 +++++-
+ requirements.txt                                   |   1 +
+ src/buds_lab/desktop_gui.py                        |   2 +
+ src/buds_lab/engineering_lab/cli.py                |   2 +
+ 19 files changed, 269 insertions(+), 96 deletions(-)

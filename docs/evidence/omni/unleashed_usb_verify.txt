@@ -1,0 +1,62 @@
+﻿=== COLD LAUNCH ===
+Starting: Intent { cmp=com.horus.audiocompanion/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.horus.audiocompanion/.MainActivity
+TotalTime: 4223
+WaitTime: 4285
+Complete
+=== PID ===
+30692
+=== CRASH LOGCAT ===
+=== HORUSBOOST LOGCAT ===
+=== AUDIO_FLINGER ===
+
+> Output thread 0xb400007becd37520, name AudioOut_D, tid 1942, type 0 (MIXER):
+    I/O handle: 13
+    Standby: yes
+> 	Effect ID 11:
+> 		Session State Registered Internal Enabled Suspended:
+  		00000   000   y          n        n       n
+  		Descriptor:
+> 			  Pid Priority Ctrl Locked client server
+  			28568        0  yes    yes      0      0
+  			 6881        0  yes    yes      0      0
+> 	Effect ID 11 HAL dump:
+> 	Effect ID 19:
+> 		Session State Registered Internal Enabled Suspended:
+  		00000   003   y          n        y       n
+  		Descriptor:
+> 			  Pid Priority Ctrl Locked client server
+  			28568        0  yes    yes      0      0
+  			12575        0  yes    yes      0      0
+> 	Effect ID 19 HAL dump:
+> 	Effect ID 31131:
+> 		Session State Registered Internal Enabled Suspended:
+  		00000   003   y          n        y       n
+  		Descriptor:
+> 		- name: Loudness Enhancer
+  		- implementor: The Android Open Source Project
+  		1 Clients:
+> 			  Pid Priority Ctrl Locked client server
+  			30692        0  yes    yes      0      0
+  		Status Engine:
+> 	Effect ID 31131 HAL dump:
+    Local log:
+                                                           Type     Id Active Client(pid/uid) Session Port Id S  Flags 
+  Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns 
+ Flushed BitPerfect InternalMute   Latency
+> Output thread 0xb400007bea282520, name AudioOut_15, tid 1955, type 0 (MIXER):
+    I/O handle: 21
+    Standby: yes
+> Output thread 0xb400007bea1a7520, name AudioOut_1D, tid 1959, type 0 (MIXER):
+    I/O handle: 29
+    Standby: yes
+> Output thread 0xb400007be314f520, name AudioOut_25, tid 1964, type 0 (MIXER):
+    I/O handle: 37
+    Standby: yes
+> Output thread 0xb400007be2fa4520, name AudioOut_2D, tid 1968, type 0 (MIXER):
+    I/O handle: 45
+    Standby: yes
+
+

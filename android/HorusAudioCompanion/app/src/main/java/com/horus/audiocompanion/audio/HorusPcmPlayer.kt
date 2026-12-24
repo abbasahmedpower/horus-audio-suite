@@ -8,12 +8,14 @@ import com.horus.audiocompanion.audio.dsp.TruePeakLimiter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -115,10 +117,17 @@ class SoftwarePcmProcessor(
     @Volatile
     private var outputTrim = 1.0f
 
-    private var wetMix = 1.0f
-    private var wetScratch = FloatArray(4096)
+    companion object {
+        const val FIXED_CHUNK_FRAMES = 1024
+        const val FIXED_CHUNK_STEREO_SAMPLES = FIXED_CHUNK_FRAMES * 2
+        private const val DENORMAL_FLOOR = 1.0e-20f
+    }
 
-    // Reusable primitive metering fields updated with zero allocations on the audio thread (A3)
+    private var wetMix = 1.0f
+    // Fixed pre-allocated chunk scratch buffer (val: NEVER reallocated during audio callbacks — ISS-03)
+    private val wetScratch = FloatArray(FIXED_CHUNK_STEREO_SAMPLES)
+
+    // Reusable primitive & atomic metering fields updated with zero allocations on the audio thread (ISS-03)
     @Volatile var lastInputPeakDbfs: Float = -120f; private set
     @Volatile var lastOutputPeakDbfs: Float = -120f; private set
     @Volatile var lastOutputTruePeakDbfs: Float = -120f; private set
@@ -128,9 +137,22 @@ class SoftwarePcmProcessor(
     @Volatile var lastMeasuredDeltaDb: Float = 0f; private set
     @Volatile var lastGainReductionDb: Float = 0f; private set
     @Volatile var lastClippingDetected: Boolean = false; private set
+    @Volatile var lastClipCount: Int = 0; private set
+    @Volatile var lastNanSanitizedCount: Int = 0; private set
+    @Volatile var lastCallbackDurationNs: Long = 0L; private set
     @Volatile var lastTruePeakLimiterActive: Boolean = true; private set
     @Volatile var lastDspBlockProcessingMs: Double = 0.0; private set
     @Volatile var lastBypassed: Boolean = false; private set
+
+    private val totalClipCountAtomic = AtomicLong(0L)
+    private val totalNanSanitizedCountAtomic = AtomicLong(0L)
+    private val totalBlocksProcessedAtomic = AtomicLong(0L)
+
+    val totalClipCount: Long get() = totalClipCountAtomic.get()
+    val totalNanSanitizedCount: Long get() = totalNanSanitizedCountAtomic.get()
+    val totalBlocksProcessed: Long get() = totalBlocksProcessedAtomic.get()
+
+    internal val scratchCapacitySamples: Int get() = wetScratch.size
 
     init {
         updateFilters(HorusDspPreset.OPEN_FIT_BALANCED.bandsDb, -2.5f, 0.0f)
@@ -271,7 +293,9 @@ class SoftwarePcmProcessor(
     )
 
     /**
-     * Strictly zero-allocation hot-path PCM block processor (writes telemetry to reusable fields).
+     * Strictly zero-allocation, lock-free hot-path PCM block processor (ISS-03).
+     * Processes arbitrarily large or odd block sizes in fixed [FIXED_CHUNK_STEREO_SAMPLES] chunks
+     * without ever reallocating [wetScratch] or instantiating telemetry objects.
      */
     fun processStereoInterleavedInPlace(
         buffer: FloatArray,
@@ -285,13 +309,14 @@ class SoftwarePcmProcessor(
         var outPeak = 0f
         var outTruePeak = 0f
         var maxGrDb = 0f
-        var clipped = false
+        var clipCount = 0
+        var nanSanitized = 0
         var inSumSq = 0.0
         var outSumSq = 0.0
         var sampleCount = 0
         val targetMix = if (bypass) 0.0f else 1.0f
         val mixStep = 1.0f / 64.0f
-        val limit = length.coerceAtMost(buffer.size)
+        val limit = length.coerceAtMost(buffer.size) and 0x7FFFFFFE // Even stereo sample count
         val snap = filterSnapshot
         val trim = outputTrim
         val b0 = snap.b0
@@ -304,13 +329,32 @@ class SoftwarePcmProcessor(
         if (bypass && wetMix == 0.0f) {
             var i = 0
             while (i + 1 < limit) {
-                val rawL = if (buffer[i].isFinite()) buffer[i] else 0f
-                val rawR = if (buffer[i + 1].isFinite()) buffer[i + 1] else 0f
+                val srcL = buffer[i]
+                val srcR = buffer[i + 1]
+                val rawL = if (!srcL.isFinite()) {
+                    nanSanitized++
+                    0f
+                } else if (abs(srcL) < DENORMAL_FLOOR) {
+                    0f
+                } else {
+                    srcL
+                }
+                val rawR = if (!srcR.isFinite()) {
+                    nanSanitized++
+                    0f
+                } else if (abs(srcR) < DENORMAL_FLOOR) {
+                    0f
+                } else {
+                    srcR
+                }
                 inPeak = max(inPeak, max(abs(rawL), abs(rawR)))
                 inSumSq += rawL.toDouble() * rawL.toDouble() + rawR.toDouble() * rawR.toDouble()
                 sampleCount += 2
-                val bL = (rawL * trim).coerceIn(-1.0f, 1.0f)
-                val bR = (rawR * trim).coerceIn(-1.0f, 1.0f)
+                val scaledL = rawL * trim
+                val scaledR = rawR * trim
+                if (abs(scaledL) > 1.0f || abs(scaledR) > 1.0f) clipCount++
+                val bL = scaledL.coerceIn(-1.0f, 1.0f)
+                val bR = scaledR.coerceIn(-1.0f, 1.0f)
                 buffer[i] = bL
                 buffer[i + 1] = bR
                 outPeak = max(outPeak, max(abs(bL), abs(bR)))
@@ -320,103 +364,132 @@ class SoftwarePcmProcessor(
                 i += 2
             }
         } else {
-            // Ensure preallocated scratch buffer holds this block (allocates ONLY if block size grows)
-            if (wetScratch.size < limit) {
-                wetScratch = FloatArray(limit)
-            }
-            // Stage 1: Gain + 10-band Biquad EQ into preallocated wetScratch
-            var i = 0
-            while (i + 1 < limit) {
-                val rawL = if (buffer[i].isFinite()) buffer[i] else 0f
-                val rawR = if (buffer[i + 1].isFinite()) buffer[i + 1] else 0f
-                inPeak = max(inPeak, max(abs(rawL), abs(rawR)))
-                inSumSq += rawL.toDouble() * rawL.toDouble() + rawR.toDouble() * rawR.toDouble()
-                sampleCount += 2
+            var offset = 0
+            while (offset + 1 < limit) {
+                val chunkLen = min(FIXED_CHUNK_STEREO_SAMPLES, limit - offset)
+                // Stage 1: Sanitize + Gain + 10-band Biquad EQ into fixed preallocated wetScratch
+                var j = 0
+                while (j + 1 < chunkLen) {
+                    val bufIdx = offset + j
+                    val srcL = buffer[bufIdx]
+                    val srcR = buffer[bufIdx + 1]
+                    val rawL = if (!srcL.isFinite()) {
+                        nanSanitized++
+                        0f
+                    } else if (abs(srcL) < DENORMAL_FLOOR) {
+                        0f
+                    } else {
+                        srcL
+                    }
+                    val rawR = if (!srcR.isFinite()) {
+                        nanSanitized++
+                        0f
+                    } else if (abs(srcR) < DENORMAL_FLOOR) {
+                        0f
+                    } else {
+                        srcR
+                    }
+                    inPeak = max(inPeak, max(abs(rawL), abs(rawR)))
+                    inSumSq += rawL.toDouble() * rawL.toDouble() + rawR.toDouble() * rawR.toDouble()
+                    sampleCount += 2
 
-                var l = (rawL * gainLinear).toDouble()
-                var r = (rawR * gainLinear).toDouble()
-                if (!eqBypass) {
-                    for (b in 0 until 10) {
-                        val yL = b0[b] * l + z1L[b]
-                        z1L[b] = b1[b] * l - a1[b] * yL + z2L[b]
-                        z2L[b] = b2[b] * l - a2[b] * yL
+                    var l = (rawL * gainLinear).toDouble()
+                    var r = (rawR * gainLinear).toDouble()
+                    if (!eqBypass) {
+                        for (b in 0 until 10) {
+                            val yL = b0[b] * l + z1L[b]
+                            z1L[b] = b1[b] * l - a1[b] * yL + z2L[b]
+                            z2L[b] = b2[b] * l - a2[b] * yL
+                            l = yL
+
+                            val yR = b0[b] * r + z1R[b]
+                            z1R[b] = b1[b] * r - a1[b] * yR + z2R[b]
+                            z2R[b] = b2[b] * r - a2[b] * yR
+                            r = yR
+                        }
+                    }
+                    if (snap.hpActive) {
+                        val yL = snap.hpB0 * l + hpZ1L
+                        hpZ1L = snap.hpB1 * l - snap.hpA1 * yL + hpZ2L
+                        hpZ2L = snap.hpB2 * l - snap.hpA2 * yL
                         l = yL
-
-                        val yR = b0[b] * r + z1R[b]
-                        z1R[b] = b1[b] * r - a1[b] * yR + z2R[b]
-                        z2R[b] = b2[b] * r - a2[b] * yR
+                        val yR = snap.hpB0 * r + hpZ1R
+                        hpZ1R = snap.hpB1 * r - snap.hpA1 * yR + hpZ2R
+                        hpZ2R = snap.hpB2 * r - snap.hpA2 * yR
                         r = yR
+
+                        val sL = snap.bassB0 * l + bassZ1L
+                        bassZ1L = snap.bassB1 * l - snap.bassA1 * sL + bassZ2L
+                        bassZ2L = snap.bassB2 * l - snap.bassA2 * sL
+                        l = sL
+                        val sR = snap.bassB0 * r + bassZ1R
+                        bassZ1R = snap.bassB1 * r - snap.bassA1 * sR + bassZ2R
+                        bassZ2R = snap.bassB2 * r - snap.bassA2 * sR
+                        r = sR
+
+                        if (snap.bass2Active) {
+                            val tL = snap.bass2B0 * l + bass2Z1L
+                            bass2Z1L = snap.bass2B1 * l - snap.bass2A1 * tL + bass2Z2L
+                            bass2Z2L = snap.bass2B2 * l - snap.bass2A2 * tL
+                            l = tL
+                            val tR = snap.bass2B0 * r + bass2Z1R
+                            bass2Z1R = snap.bass2B1 * r - snap.bass2A1 * tR + bass2Z2R
+                            bass2Z2R = snap.bass2B2 * r - snap.bass2A2 * tR
+                            r = tR
+                        }
                     }
+                    val fl = l.toFloat()
+                    val fr = r.toFloat()
+                    wetScratch[j] = if (fl.isFinite() && abs(fl) >= DENORMAL_FLOOR) fl else 0f
+                    wetScratch[j + 1] = if (fr.isFinite() && abs(fr) >= DENORMAL_FLOOR) fr else 0f
+                    j += 2
                 }
-                if (snap.hpActive) {
-                    val yL = snap.hpB0 * l + hpZ1L
-                    hpZ1L = snap.hpB1 * l - snap.hpA1 * yL + hpZ2L
-                    hpZ2L = snap.hpB2 * l - snap.hpA2 * yL
-                    l = yL
-                    val yR = snap.hpB0 * r + hpZ1R
-                    hpZ1R = snap.hpB1 * r - snap.hpA1 * yR + hpZ2R
-                    hpZ2R = snap.hpB2 * r - snap.hpA2 * yR
-                    r = yR
 
-                    val sL = snap.bassB0 * l + bassZ1L
-                    bassZ1L = snap.bassB1 * l - snap.bassA1 * sL + bassZ2L
-                    bassZ2L = snap.bassB2 * l - snap.bassA2 * sL
-                    l = sL
-                    val sR = snap.bassB0 * r + bassZ1R
-                    bassZ1R = snap.bassB1 * r - snap.bassA1 * sR + bassZ2R
-                    bassZ2R = snap.bassB2 * r - snap.bassA2 * sR
-                    r = sR
-
-                    if (snap.bass2Active) {
-                        val tL = snap.bass2B0 * l + bass2Z1L
-                        bass2Z1L = snap.bass2B1 * l - snap.bass2A1 * tL + bass2Z2L
-                        bass2Z2L = snap.bass2B2 * l - snap.bass2A2 * tL
-                        l = tL
-                        val tR = snap.bass2B0 * r + bass2Z1R
-                        bass2Z1R = snap.bass2B1 * r - snap.bass2A1 * tR + bass2Z2R
-                        bass2Z2R = snap.bass2B2 * r - snap.bass2A2 * tR
-                        r = tR
+                // Stage 2: Dedicated ITU-R BS.1770-5 Annex 2 Lookahead True-Peak Limiter (zero allocations)
+                if (safetyLimiterEnabled) {
+                    truePeakLimiter.processStereoInterleavedInPlace(wetScratch, chunkLen)
+                    if (truePeakLimiter.lastMaxGainReductionDb > maxGrDb) {
+                        maxGrDb = truePeakLimiter.lastMaxGainReductionDb
                     }
+                    clipCount += truePeakLimiter.lastClippingCount
                 }
-                wetScratch[i] = l.toFloat()
-                wetScratch[i + 1] = r.toFloat()
-                i += 2
-            }
 
-            // Stage 2: Dedicated ITU-R BS.1770-5 Annex 2 Lookahead True-Peak Limiter (zero allocations)
-            if (safetyLimiterEnabled) {
-                val limMetrics = truePeakLimiter.processStereoInterleavedRange(wetScratch, limit)
-                maxGrDb = limMetrics.maxGainReductionDb
-                if (limMetrics.clippingCount > 0) clipped = true
-            }
+                // Stage 3: Smooth dry/wet crossfade, output trim, and post-stage metering
+                j = 0
+                while (j + 1 < chunkLen) {
+                    val bufIdx = offset + j
+                    val rawL = buffer[bufIdx].let { if (it.isFinite() && abs(it) >= DENORMAL_FLOOR) it else 0f }
+                    val rawR = buffer[bufIdx + 1].let { if (it.isFinite() && abs(it) >= DENORMAL_FLOOR) it else 0f }
+                    if (wetMix < targetMix) {
+                        wetMix = (wetMix + mixStep).coerceAtMost(targetMix)
+                    } else if (wetMix > targetMix) {
+                        wetMix = (wetMix - mixStep).coerceAtLeast(targetMix)
+                    }
+                    val outL = (rawL * (1.0f - wetMix) + wetScratch[j] * wetMix) * trim
+                    val outR = (rawR * (1.0f - wetMix) + wetScratch[j + 1] * wetMix) * trim
+                    if (!outL.isFinite() || !outR.isFinite()) {
+                        nanSanitized++
+                    }
+                    val safeL = if (outL.isFinite()) outL else 0f
+                    val safeR = if (outR.isFinite()) outR else 0f
+                    if (abs(safeL) > 1.0f || abs(safeR) > 1.0f) clipCount++
 
-            // Stage 3: Smooth dry/wet crossfade, output trim, and post-stage metering
-            i = 0
-            while (i + 1 < limit) {
-                val rawL = if (buffer[i].isFinite()) buffer[i] else 0f
-                val rawR = if (buffer[i + 1].isFinite()) buffer[i + 1] else 0f
-                if (wetMix < targetMix) {
-                    wetMix = (wetMix + mixStep).coerceAtMost(targetMix)
-                } else if (wetMix > targetMix) {
-                    wetMix = (wetMix - mixStep).coerceAtLeast(targetMix)
+                    val finalL = safeL.coerceIn(-1.0f, 1.0f)
+                    val finalR = safeR.coerceIn(-1.0f, 1.0f)
+                    buffer[bufIdx] = finalL
+                    buffer[bufIdx + 1] = finalR
+                    outPeak = max(outPeak, max(abs(finalL), abs(finalR)))
+                    val tp = bypassTruePeakMeter.processStereoSample(finalL, finalR)
+                    if (tp > outTruePeak) outTruePeak = tp
+                    outSumSq += finalL.toDouble() * finalL.toDouble() + finalR.toDouble() * finalR.toDouble()
+                    j += 2
                 }
-                val outL = (rawL * (1.0f - wetMix) + wetScratch[i] * wetMix) * trim
-                val outR = (rawR * (1.0f - wetMix) + wetScratch[i + 1] * wetMix) * trim
-                if (abs(outL) > 1.0f || abs(outR) > 1.0f) clipped = true
-
-                val finalL = outL.coerceIn(-1.0f, 1.0f)
-                val finalR = outR.coerceIn(-1.0f, 1.0f)
-                buffer[i] = finalL
-                buffer[i + 1] = finalR
-                outPeak = max(outPeak, max(abs(finalL), abs(finalR)))
-                val tp = bypassTruePeakMeter.processStereoSample(finalL, finalR)
-                if (tp > outTruePeak) outTruePeak = tp
-                outSumSq += finalL.toDouble() * finalL.toDouble() + finalR.toDouble() * finalR.toDouble()
-                i += 2
+                offset += chunkLen
             }
         }
 
-        val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+        val elapsedNs = (System.nanoTime() - t0).coerceAtLeast(0L)
+        val elapsedMs = elapsedNs / 1_000_000.0
         val inRms = if (sampleCount > 0) sqrt(inSumSq / sampleCount).toFloat() else 0f
         val outRms = if (sampleCount > 0) sqrt(outSumSq / sampleCount).toFloat() else 0f
         val inRmsDb = if (inRms > 1e-6f) 20f * log10(inRms) else -120f
@@ -431,10 +504,16 @@ class SoftwarePcmProcessor(
         lastOutputRmsDbfs = outRmsDb
         lastMeasuredDeltaDb = if (inRms > 1e-6f && outRms > 1e-6f) outRmsDb - inRmsDb else 0f
         lastGainReductionDb = maxGrDb
-        lastClippingDetected = clipped
+        lastClippingDetected = clipCount > 0
+        lastClipCount = clipCount
+        lastNanSanitizedCount = nanSanitized
+        lastCallbackDurationNs = elapsedNs
         lastTruePeakLimiterActive = safetyLimiterEnabled && !bypass
         lastDspBlockProcessingMs = elapsedMs
         lastBypassed = bypass
+        if (clipCount > 0) totalClipCountAtomic.addAndGet(clipCount.toLong())
+        if (nanSanitized > 0) totalNanSanitizedCountAtomic.addAndGet(nanSanitized.toLong())
+        totalBlocksProcessedAtomic.incrementAndGet()
     }
 }
 

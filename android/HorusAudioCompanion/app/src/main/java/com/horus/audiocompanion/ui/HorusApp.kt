@@ -147,14 +147,26 @@ fun HorusApp(
     onStopVirtualAncService: () -> Unit = {},
     onSelectPolicyTier: (com.horus.audiocompanion.audio.boost.BoostPolicyTier) -> Unit = {},
     onUnlockExtremeBoost: (Boolean) -> Unit = {},
+    onLimiterExperimentChanged: (Boolean) -> Unit = {},
+    onBuildOemDiagnosticsReport: () -> String = { "" },
+    onToggleEnhancedTracking: (Boolean) -> Unit = {},
+    onReconcileEnhancedSessions: () -> Unit = {},
 ) {
     val dashState by horusVm.uiState.collectAsStateWithLifecycle()
     val authSnap by horusVm.authoritativeSnapshot.collectAsStateWithLifecycle()
+    val universalState by horusVm.universalCompanionState.collectAsStateWithLifecycle()
     val activeCodec by horusVm.activeCodec.collectAsStateWithLifecycle()
     val savedDeviceProfiles by horusVm.perDeviceProfiles.collectAsStateWithLifecycle()
     val latencyLabRecords by horusVm.latencyLabRecords.collectAsStateWithLifecycle()
     val dualMicSnapshot by horusVm.dualMicSnapshot.collectAsStateWithLifecycle()
     val ancLabBusy by horusVm.ancLabBusy.collectAsStateWithLifecycle()
+    val aiRuntimeTelemetry by horusVm.aiRuntimeTelemetry.collectAsStateWithLifecycle()
+    val aiEnhancementState by horusVm.aiEnhancementState.collectAsStateWithLifecycle()
+    val unleashedBassOverdrive by horusVm.unleashedBassOverdrive.collectAsStateWithLifecycle()
+    val genesisMasteringConfig by horusVm.genesisMasteringConfig.collectAsStateWithLifecycle()
+    val bluetoothCodecHubState by horusVm.bluetoothCodecHubState.collectAsStateWithLifecycle()
+    val audioPathReport by horusVm.audioPathReport.collectAsStateWithLifecycle()
+    val splGuardState by horusVm.splGuardState.collectAsStateWithLifecycle()
     val mpState by multipointVm.state.collectAsStateWithLifecycle()
     val playerState by playerVm.playerState.collectAsStateWithLifecycle()
     val libraryState by playerVm.libraryState.collectAsStateWithLifecycle()
@@ -422,9 +434,27 @@ fun HorusApp(
                                     if (ok) onEnsureBoosterServiceRunning()
                                     ok
                                 },
+                                audioPathReport = audioPathReport,
+                                splGuardState = splGuardState,
+                                onSelectOutputClass = horusVm::selectOutputDeviceClass,
+                                onTogglePinExternalPa = horusVm::togglePinCurrentDeviceAsExternalPa,
+                                aiEnhancementState = aiEnhancementState,
+                                onSelectEnhancementMode = horusVm::selectEnhancementMode,
+                                unleashedBassOverdrive = unleashedBassOverdrive,
+                                onSelectBoostPowerTier = horusVm::selectBoostPowerTier,
+                                onToggleUnleashedBassOverdrive = horusVm::setUnleashedBassOverdrive,
+                                genesisMasteringConfig = genesisMasteringConfig,
+                                bluetoothCodecHubState = bluetoothCodecHubState,
+                                onUpdateGenesisMasteringConfig = horusVm::updateGenesisMasteringConfig,
+                                onSelectPreferredBluetoothCodec = horusVm::selectPreferredBluetoothCodec,
+                                onSelectCodecStabilityMode = horusVm::selectBluetoothCodecStabilityMode,
+                                onRefreshBluetoothCodec = horusVm::refreshActiveCodec,
                             )
                             HorusNavTab.EARBUDS -> EarbudsHubScreen(
                                 snap = authSnap,
+                                universalState = universalState,
+                                onPickCustomPhoto = horusVm::setCustomDevicePhoto,
+                                onClearCustomPhoto = horusVm::clearCustomDevicePhoto,
                                 dashState = dashState,
                                 signalHistoryState = signalHistoryState,
                                 mpState = mpState,
@@ -577,6 +607,12 @@ fun HorusApp(
                                 ancLabBusy = ancLabBusy,
                                 onRunLatencyLab = horusVm::runLatencyLabMeasurement,
                                 onRunDualMicProbe = horusVm::runDualMicProbe,
+                                onLimiterExperimentChanged = onLimiterExperimentChanged,
+                                onBuildOemDiagnosticsReport = onBuildOemDiagnosticsReport,
+                                onToggleEnhancedTracking = onToggleEnhancedTracking,
+                                onReconcileEnhancedSessions = onReconcileEnhancedSessions,
+                                aiRuntimeTelemetry = aiRuntimeTelemetry,
+                                onToggleAiRuntime = horusVm::setAiRuntimeEnabled,
                             )
                         }
                     }

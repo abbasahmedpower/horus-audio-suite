@@ -1,0 +1,39 @@
+﻿=== R11-WAVE4 + R12 FINAL LIVE USB SMOKE TEST ===
+Timestamp: 2026-12-23 21:54:18
+Device: qwwkus4tca9xvwj7
+APK_PATH=D:\projects and VS\projects\buds-ble-lab\dist\HORUS-v10.2.1-R11-WAVE4-R12-FINAL-debug.apk
+APK_SIZE=91501697
+APK_SHA256=3BD18B5CE986034F5739A4D140B9E2FC5C87ED0DE8383CC6058B248F718D9ACF
+DEX_EXIT=0 | FINAL_DEX_EXIT=0
+  FINAL_CLASSDEF: Lcom/horus/audiocompanion/ai/HorusAiRuntimeHub; => classes20.dex
+  FINAL_CLASSDEF: Lcom/horus/audiocompanion/ai/HorusProTransparencyAndNoiseProcessor; => classes20.dex
+  FINAL_CLASSDEF: Lcom/horus/audiocompanion/ai/HorusSpeakToChatController; => classes20.dex
+  FINAL_CLASSDEF: Lcom/horus/audiocompanion/audio/boost/HorusExtremeBoostCurve; => classes5.dex
+  FINAL_CLASSDEF: Lcom/horus/earbudscore/FirmwarePreservationRegistry; => classes2.dex
+  FINAL_CLASSDEF: Lcom/horus/earbudscore/FirmwareReconstructionEvaluator; => classes2.dex
+  FINAL_CLASSDEF: Lcom/horus/earbudscore/StreamingFirmwareAnalyzer; => classes2.dex
+--- 1. Install (-r -t, preserving user data) ---
+INSTALL_EXIT=0
+  Performing Streamed Install
+  Success
+--- 2. Clear crash logcat buffer & cold-launch MainActivity ---
+  Starting: Intent { cmp=com.horus.audiocompanion/.MainActivity }
+  Status: ok
+  LaunchState: COLD
+  Activity: com.horus.audiocompanion/.MainActivity
+  TotalTime: 4636
+  WaitTime: 4660
+  Complete
+--- 3. Process liveness (pidof) ---
+PID=16915
+--- 4. Crash logcat (-b crash) ---
+  <empty - ZERO crashes>
+--- 5. dumpsys media.audio_flinger (Effect Chains Summary) ---
+   16915  10720  com.horus.audiocompanion
+    1 Effect Chains
+  		- name: EqualizerBundle
+  		- name: Loudness Enhancer
+    0 Effect Chains
+    0 Effect Chains
+    0 Effect Chains
+    0 Effect Chains

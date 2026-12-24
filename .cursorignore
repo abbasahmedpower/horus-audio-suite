@@ -1,0 +1,16 @@
+dist/
+backups/
+build/
+**/build/
+**/.gradle/
+**/.kotlin/
+.idea/
+.vs/
+**/__pycache__/
+**/*.zip
+**/*.apk
+**/*.aab
+**/*.so
+**/*.msi
+**/*.deb
+**/*.rpm

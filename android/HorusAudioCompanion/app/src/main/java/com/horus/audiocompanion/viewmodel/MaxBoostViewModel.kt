@@ -21,16 +21,28 @@ class MaxBoostViewModel @Inject constructor(
     val state: StateFlow<MaxBoostUiState> = controller.state
     val sessionBrainState: StateFlow<SessionBrainUiState> = sessionBrain.state
 
+    private data class BoostSyncKey(
+        val enabled: Boolean,
+        val boostIndex: Int,
+        val extremeOptIn: Boolean,
+    )
+
     init {
         viewModelScope.launch {
             controller.state
-                .map { Triple(it.volumeBoostEnabled, it.volumeBoostPercent, it.policyTier) }
+                .map {
+                    BoostSyncKey(
+                        enabled = it.volumeBoostEnabled,
+                        boostIndex = it.boostIndex,
+                        extremeOptIn = it.extremeBoostUnlocked || it.policyTier == com.horus.audiocompanion.audio.boost.BoostPolicyTier.LAB,
+                    )
+                }
                 .distinctUntilChanged()
-                .collect { (enabled, percent, tier) ->
-                    sessionBrain.syncBoostParameters(
-                        enabled = enabled,
-                        percent = percent,
-                        tier = tier,
+                .collect { key ->
+                    sessionBrain.syncExtremeBoostIndex(
+                        enabled = key.enabled,
+                        boostIndex = key.boostIndex,
+                        extremeOptIn = key.extremeOptIn,
                     )
                 }
         }
@@ -45,16 +57,29 @@ class MaxBoostViewModel @Inject constructor(
     }
 
     fun refreshSystemState() = controller.refreshSystemState()
+
+    // R12-Fix1: Single unified update path via controller.state StateFlow collector (eliminates double Binder IPC per tick)
     fun setVolumeBoostEnabled(enabled: Boolean) {
         controller.setVolumeBoostEnabled(enabled)
-        val cur = controller.state.value
-        sessionBrain.syncBoostParameters(cur.volumeBoostEnabled, cur.volumeBoostPercent, cur.policyTier)
     }
 
-    fun setVolumeBoostPercent(percent: Int) {
-        controller.setVolumeBoostPercent(percent)
+    fun setVolumeBoostPercent(boostIndex: Int) {
+        setBoostIndex(boostIndex)
+    }
+
+    fun setBoostIndex(boostIndex: Int) {
+        controller.setBoostIndex(boostIndex)
         val cur = controller.state.value
-        sessionBrain.syncBoostParameters(cur.volumeBoostEnabled, cur.volumeBoostPercent, cur.policyTier)
+        val optIn = cur.extremeBoostUnlocked || cur.policyTier == com.horus.audiocompanion.audio.boost.BoostPolicyTier.LAB
+        sessionBrain.syncExtremeBoostIndex(
+            enabled = cur.volumeBoostEnabled,
+            boostIndex = cur.boostIndex,
+            extremeOptIn = optIn,
+        )
+    }
+
+    fun setPreferredSessionZeroBackend(mode: com.horus.audiocompanion.audio.boost.SessionZeroBackendMode) {
+        com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.preferredBackendMode = mode
     }
 
     fun setHorusOwnPlaybackActive(active: Boolean) = sessionBrain.setHorusOwnPlaybackActive(active)
@@ -88,4 +113,13 @@ class MaxBoostViewModel @Inject constructor(
     fun setOverlayEnabled(enabled: Boolean) = controller.setOverlayEnabled(enabled)
     fun setExtremeBoostUnlocked(unlocked: Boolean) = controller.setExtremeBoostUnlocked(unlocked)
     fun setPolicyTier(tier: com.horus.audiocompanion.audio.boost.BoostPolicyTier) = controller.setPolicyTier(tier)
+    fun setExperimentalDynamicsLimiterEnabled(enabled: Boolean) =
+        sessionBrain.setExperimentalDynamicsLimiterEnabled(enabled)
+    fun buildOemAudioDiagnosticsReport(): String = sessionBrain.buildOemAudioDiagnosticsReport()
+    fun setEnhancedSessionTrackingEnabled(enabled: Boolean) =
+        sessionBrain.setEnhancedSessionTrackingEnabled(enabled)
+    fun reconcileEnhancedSessionsOnce() = sessionBrain.reconcileEnhancedSessionsOnce(force = true)
+
+    fun inspectAudioPath(): com.horus.audiocompanion.audio.inspector.AudioPathInspectionReport =
+        sessionBrain.inspectAudioPath(uiReportsBoostActive = controller.state.value.volumeBoostEnabled)
 }

@@ -1,5 +1,11 @@
 package com.horus.audiocompanion.bluetooth
 
+import com.horus.earbudscore.CanonicalCatalogDocument
+import com.horus.earbudscore.DeviceIdentitySignals
+import com.horus.earbudscore.IdentityMatchOutcome
+import com.horus.earbudscore.IdentityMatchResult
+import com.horus.earbudscore.UnifiedDeviceIdentityEngine
+
 enum class IdentityConfidence {
     CONFIRMED_REDMI_BUDS_4_LITE,
     PROBABLE_REDMI_BUDS_4_LITE,
@@ -48,6 +54,40 @@ data class IdentityAssessment(
 object DeviceIdentityEvaluator {
     const val XIAOMI_MANUFACTURER_ID = 0x038F
 
+    /**
+     * Unified R11-WP01 entry point delegating directly to `:earbuds-core`
+     * [UnifiedDeviceIdentityEngine] so callers can inspect all 5 explicit
+     * [IdentityMatchOutcome] states alongside backward-compatible [IdentityAssessment].
+     */
+    fun assessUnified(
+        signals: DeviceIdentitySignals,
+        catalog: CanonicalCatalogDocument,
+    ): IdentityMatchResult = UnifiedDeviceIdentityEngine.match(signals, catalog)
+
+    fun toLegacyAssessment(match: IdentityMatchResult): IdentityAssessment {
+        val legacyConfidence = when {
+            match.outcome == IdentityMatchOutcome.CONFLICTING_IDENTITY_EVIDENCE ->
+                IdentityConfidence.CONFLICTING_IDENTITY
+            match.catalogModelId.equals("XIAOMI_M2231E1", ignoreCase = true) &&
+                (match.outcome == IdentityMatchOutcome.EXACT_MODEL_AND_REVISION ||
+                    match.outcome == IdentityMatchOutcome.EXACT_MODEL_UNKNOWN_REVISION) ->
+                IdentityConfidence.CONFIRMED_REDMI_BUDS_4_LITE
+            match.catalogModelId.equals("XIAOMI_M2231E1", ignoreCase = true) &&
+                match.outcome == IdentityMatchOutcome.RELATED_MODEL_UNVERIFIED ->
+                IdentityConfidence.PROBABLE_REDMI_BUDS_4_LITE
+            match.manufacturer.equals("Xiaomi", ignoreCase = true) ->
+                IdentityConfidence.UNKNOWN_XIAOMI_DEVICE
+            else ->
+                IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE
+        }
+        return IdentityAssessment(
+            confidence = legacyConfidence,
+            displayTitle = match.displayName,
+            modelNumber = match.modelNumber,
+            reasons = match.reasons + match.ambiguityOrConflictNotes,
+        )
+    }
+
     fun assess(
         deviceName: String?,
         hasFastPairServiceUuid: Boolean,
@@ -88,21 +128,14 @@ object DeviceIdentityEvaluator {
             )
         }
 
-        if (hasRedmiName && (hasXiaomiMfg || hasFastPairServiceUuid)) {
-            return IdentityAssessment(
-                confidence = IdentityConfidence.CONFIRMED_REDMI_BUDS_4_LITE,
-                displayTitle = "Redmi Buds 4 Lite",
-                modelNumber = "M2231E1",
-                reasons = reasons,
-            )
-        }
-
+        // Legacy assessment has no canonical catalog context. Never make a name,
+        // generic FE2C service UUID, or manufacturer ID an exact identity here.
         if (hasRedmiName) {
             return IdentityAssessment(
                 confidence = IdentityConfidence.PROBABLE_REDMI_BUDS_4_LITE,
-                displayTitle = "Redmi Buds 4 Lite",
-                modelNumber = "M2231E1",
-                reasons = reasons,
+                displayTitle = deviceName?.takeIf { it.isNotBlank() } ?: "Redmi Buds 4 Lite (unverified)",
+                modelNumber = null,
+                reasons = reasons + "Legacy name-based identity is provisional; unified catalog evaluation required",
             )
         }
 

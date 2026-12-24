@@ -1,0 +1,55 @@
+﻿=== R12-BOOST-LIVE-FIX LIVE USB PROOF ===
+Timestamp: 2026-12-23 22:31:00
+Device: qwwkus4tca9xvwj7
+APK_PATH=D:\projects and VS\projects\buds-ble-lab\dist\HORUS-v10.2.1-R12-BOOST-LIVE-FIX-debug.apk
+APK_SIZE=86771255
+APK_SHA256=9A51E489F0BAC7FAAF6D7DCC6E48D58D0968FEFD92F3ECC940CED17DE4950981
+DEX_EXIT=0 | FINAL_DEX_EXIT=0
+--- 1. Install (-r -t, preserving user data) ---
+INSTALL_EXIT=0
+  Performing Streamed Install
+  Success
+--- 2. Clear crash logcat buffer & cold-launch MainActivity ---
+  Starting: Intent { cmp=com.horus.audiocompanion/.MainActivity }
+  Status: ok
+  LaunchState: COLD
+  Activity: com.horus.audiocompanion/.MainActivity
+  TotalTime: 4437
+  WaitTime: 4448
+  Complete
+--- 3. Process liveness (pidof) ---
+PID=11456
+--- 4. Crash logcat (-b crash) ---
+  <empty - ZERO crashes>
+--- 5. Live HorusBoost logcat ---
+  <no HorusBoost lines yet>
+--- 6. dumpsys media.audio_flinger (Session 0 Effects & Client PIDs) ---
+  >>> 		- name: DAP
+      		5 Clients:
+      			  Pid Priority Ctrl Locked client server
+      			18978        0  yes    yes      0      0
+      			 6881        0  yes    yes      0      0
+      			 1457        0  yes    yes      0      0
+      			 5296        0  yes    yes      0      0
+      			 1242        0  yes    yes      0      0
+      		000    0xb400007a57815750
+  >>> 		- name: MiSound
+      		6 Clients:
+      			  Pid Priority Ctrl Locked client server
+      			18978        0  yes    yes      0      0
+      			12575        0  yes    yes      0      0
+      			 6881        0  yes    yes      0      0
+      			 1457        0  yes    yes      0      0
+      			 5296        0  yes    yes      0      0
+      			 1242        0  yes    yes      0      0
+      		000    0xb400007a57822650
+  >>> 		- name: EqualizerBundle
+      		1 Clients:
+      			  Pid Priority Ctrl Locked client server
+      			12426    2147483647  yes    yes      0      0
+      		000    0xb400007a57832490
+  >>> 		- name: Loudness Enhancer
+      		1 Clients:
+      			  Pid Priority Ctrl Locked client server
+      			12426        0  yes    yes      0      0
+      		000    0xb400007a57830000
