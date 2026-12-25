@@ -134,6 +134,7 @@ class HorusMusicPlayer(
     val state: StateFlow<MusicPlayerUiState> = _state.asStateFlow()
 
     private val processor = SoftwarePcmProcessor(sampleRate = 48000, limiterCeilingDb = -1.0f)
+    private val genesisNanoDsp = com.horus.audiocompanion.audio.dsp.HorusGenesisNanoDspProcessor(sampleRateHz = 48000)
     private val eqUndoStack = ArrayDeque<Pair<SoundProfile, FloatArray>>()
 
     private val sessionGen = AtomicLong(0L)
@@ -141,6 +142,10 @@ class HorusMusicPlayer(
         Thread(r, "HorusMusicMetadataIO").apply { isDaemon = true }
     }
     @Volatile var onAudioSessionIdBound: ((Int) -> Unit)? = null
+    @Volatile var genesisConfigProvider: (() -> com.horus.audiocompanion.audio.dsp.HorusGenesisMasteringConfig)? = null
+    @Volatile var onPcmBufferForHaptics: ((FloatArray, Int) -> Unit)? = null
+    @Volatile var onOwnedPlaybackActiveChanged: ((Boolean) -> Unit)? = null
+    private val trackLock = Any()
     @Volatile private var activeCancelFlag: AtomicBoolean? = null
     @Volatile private var activeTrack: AudioTrack? = null
     @Volatile private var paused = false
@@ -544,16 +549,21 @@ class HorusMusicPlayer(
     fun resume() = lifecycleCoordinator.onUserResume()
 
     private fun applyPauseState() {
-        if (!_state.value.isPlaying) return
+        val cur = _state.value
+        if (!cur.isPlaying || cur.isPaused) return
         paused = true
-        _state.value = _state.value.copy(isPaused = true)
+        _state.value = cur.copy(isPaused = true)
+        com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.suppressSessionZeroForOwnedPcm = false
+        onOwnedPlaybackActiveChanged?.invoke(false)
         publishMediaSessionState(PlaybackState.STATE_PAUSED)
     }
 
     private fun applyResumeState() {
-        if (!_state.value.isPlaying) return
+        val cur = _state.value
+        if (!cur.isPlaying || !cur.isPaused) return
         paused = false
-        _state.value = _state.value.copy(isPaused = false)
+        _state.value = cur.copy(isPaused = false)
+        onOwnedPlaybackActiveChanged?.invoke(true)
         publishMediaSessionState(PlaybackState.STATE_PLAYING)
     }
 
@@ -599,7 +609,12 @@ class HorusMusicPlayer(
     fun stop() = stopInternal(notifyCoordinator = true)
 
     private fun stopInternal(notifyCoordinator: Boolean) {
-        stopPlaybackNonBlocking()
+        val wasActive = _state.value.isPlaying || _state.value.isPaused || activeTrack != null
+        com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.suppressSessionZeroForOwnedPcm = false
+        onOwnedPlaybackActiveChanged?.invoke(false)
+        if (wasActive) {
+            stopPlaybackNonBlocking()
+        }
         abandonAudioFocus()
         becomingNoisyRegistrar.unregister()
         _state.value = _state.value.copy(isPlaying = false, isPaused = false, positionMs = 0L)
@@ -613,10 +628,12 @@ class HorusMusicPlayer(
         sessionGen.incrementAndGet()
         activeCancelFlag?.set(true)
         paused = false
-        activeTrack?.let { t ->
-            runCatching { t.pause() }
-            runCatching { t.flush() }
-            runCatching { t.stop() }
+        synchronized(trackLock) {
+            activeTrack?.let { t ->
+                runCatching { t.pause() }
+                runCatching { t.flush() }
+                runCatching { t.stop() }
+            }
         }
         worker = null
     }
@@ -698,6 +715,7 @@ class HorusMusicPlayer(
         activeCancelFlag = cancelFlag
         paused = false
         _state.value = _state.value.copy(isPlaying = true, isPaused = false, durationMs = trackItem.durationMs)
+        onOwnedPlaybackActiveChanged?.invoke(true)
         lifecycleCoordinator.onPlaybackStarted()
         publishMediaSessionState(PlaybackState.STATE_PLAYING, trackItem)
 
@@ -754,15 +772,19 @@ class HorusMusicPlayer(
                 }
 
                 processor.setSampleRate(sampleRate)
+                genesisNanoDsp.setSampleRate(sampleRate)
                 applyActiveDsp()
 
                 codec = MediaCodec.createDecoderByType(mime)
                 codec.configure(mediaFormat, null, null, 0)
                 codec.start()
 
-                track = buildAudioTrack(sampleRate)
-                activeTrack = track
-                track.play()
+                synchronized(trackLock) {
+                    if (cancelFlag.get() || sessionGen.get() != mySessionId) return@thread
+                    track = buildAudioTrack(sampleRate)
+                    activeTrack = track
+                    track?.play()
+                }
 
                 val info = MediaCodec.BufferInfo()
                 var sawInputEos = false
@@ -770,6 +792,8 @@ class HorusMusicPlayer(
                 var floatScratch = FloatArray(4096)
                 val pcmWriter = PcmOutputWriter(channels = 2)
                 var lastUiPositionEmitMs = 0L
+                var lastUiMeterEmitMs = 0L
+                var lastEmittedGrDb = 0.0f
                 var clockBaseMs = 0L
                 var headOffsetFrames = 0L
                 var lastRawHead = 0L
@@ -833,11 +857,19 @@ class HorusMusicPlayer(
                         if (newSr != sampleRate) {
                             sampleRate = newSr
                             processor.setSampleRate(sampleRate)
+                            genesisNanoDsp.setSampleRate(sampleRate)
                             applyActiveDsp()
-                            runCatching { track?.stop(); track?.release() }
-                            track = buildAudioTrack(sampleRate)
-                            activeTrack = track
-                            track.play()
+                            synchronized(trackLock) {
+                                runCatching { track?.stop(); track?.release() }
+                                if (cancelFlag.get() || sessionGen.get() != mySessionId) {
+                                    track = null
+                                    activeTrack = null
+                                    return@thread
+                                }
+                                track = buildAudioTrack(sampleRate)
+                                activeTrack = track
+                                track?.play()
+                            }
                         }
                     } else if (outIdx >= 0) {
                         val outBuf = codec.getOutputBuffer(outIdx)
@@ -892,7 +924,26 @@ class HorusMusicPlayer(
                                 eqBypass = eqBypass,
                                 safetyLimiterEnabled = true,
                             )
-                            if (meterSnap.gainReductionDb != sSnap.limiterGainReductionDb) {
+                            // Gate 1 (AUD-02): Run Genesis Nano DSP + Smart Bass Limiter + Haptic Bass Sync on owned PCM
+                            if (!sSnap.fullChainDryBypass) {
+                                val gCfg = genesisConfigProvider?.invoke()?.copy(
+                                    bassBoostStrength = sSnap.bassStrength,
+                                    preampDb = sSnap.preampDb,
+                                )
+                                if (gCfg != null && (gCfg.bassBoostStrength > 0 || gCfg.djPunch > 0.05f || gCfg.loudnessDensity > 0.05f)) {
+                                    genesisNanoDsp.processStereoInterleavedInPlace(floatScratch, stereoFloats, gCfg)
+                                }
+                                onPcmBufferForHaptics?.invoke(floatScratch, stereoFloats)
+                            }
+                            // Gate C: Throttle meter StateFlow emissions to <= 15 fps (>= 66 ms, >= 0.25 dB delta)
+                            // to prevent 90 Hz full-app recompositions and 435 ms main-thread touch stalls.
+                            val meterNowMs = System.currentTimeMillis()
+                            if (sessionGen.get() == mySessionId &&
+                                meterNowMs - lastUiMeterEmitMs >= 66L &&
+                                kotlin.math.abs(meterSnap.gainReductionDb - lastEmittedGrDb) >= 0.25f
+                            ) {
+                                lastUiMeterEmitMs = meterNowMs
+                                lastEmittedGrDb = meterSnap.gainReductionDb
                                 _state.value = _state.value.copy(limiterGainReductionDb = meterSnap.gainReductionDb)
                             }
                             if (!cancelFlag.get() && !paused) {
@@ -935,15 +986,19 @@ class HorusMusicPlayer(
                     _state.value = _state.value.copy(errorMessage = t.message ?: "Playback error")
                 }
             } finally {
-                if (activeTrack === track) activeTrack = null
-                runCatching { track?.pause() }
-                runCatching { track?.flush() }
-                runCatching { track?.stop() }
-                runCatching { track?.release() }
+                synchronized(trackLock) {
+                    if (activeTrack === track) activeTrack = null
+                    runCatching { track?.pause() }
+                    runCatching { track?.flush() }
+                    runCatching { track?.stop() }
+                    runCatching { track?.release() }
+                }
                 runCatching { codec?.stop() }
                 runCatching { codec?.release() }
                 runCatching { extractor.release() }
                 if (sessionGen.get() == mySessionId) {
+                    com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.suppressSessionZeroForOwnedPcm = false
+                    onOwnedPlaybackActiveChanged?.invoke(false)
                     abandonAudioFocus()
                     lifecycleCoordinator.onPlaybackEndedOrStopped()
                     _state.value = _state.value.copy(isPlaying = false, isPaused = false)

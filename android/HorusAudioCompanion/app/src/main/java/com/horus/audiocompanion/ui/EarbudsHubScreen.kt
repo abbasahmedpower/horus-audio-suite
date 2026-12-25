@@ -1,5 +1,6 @@
 package com.horus.audiocompanion.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -130,6 +131,9 @@ fun EarbudsHubScreen(
     onToggleAutoHandoffOnCall: (Boolean) -> Unit = {},
 ) {
     var activeDetail by remember { mutableStateOf<EarbudsDetailSection?>(null) }
+    BackHandler(enabled = !showDualPane && activeDetail != null) {
+        activeDetail = null
+    }
 
     if (showDualPane) {
         val rightSection = activeDetail ?: EarbudsDetailSection.BLE_SCAN

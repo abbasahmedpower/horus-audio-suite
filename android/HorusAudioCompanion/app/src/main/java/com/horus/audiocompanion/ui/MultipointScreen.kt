@@ -12,12 +12,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.multipoint.LanPeerInfo
 import com.horus.audiocompanion.multipoint.MultipointUiState
 import com.horus.audiocompanion.ui.components.HorusSwitch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultipointScreen(
     state: MultipointUiState,
@@ -35,48 +37,109 @@ fun MultipointScreen(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Card(modifier = Modifier.fillMaxWidth().wrapContentHeight()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.mp_title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                // Visual Host Topology (Phone <-> Earbuds <-> PC)
-                Row(
+                // Responsive observed topology (never collapses vertically on narrow screens)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     AssistChip(
                         onClick = { onRefreshLink(hasConnectPermission) },
-                        label = { Text("Phone (${state.currentCallSource})") },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.mp_primary_host_fmt, state.currentCallSource),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
-                    Text("↔", fontWeight = FontWeight.Bold)
                     AssistChip(
                         onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } },
-                        label = { Text(state.connectedEarbuds) },
+                        label = {
+                            Text(
+                                text = state.connectedEarbuds,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
-                    Text("↔", fontWeight = FontWeight.Bold)
                     AssistChip(
                         onClick = { onRefreshLink(hasConnectPermission) },
-                        label = { Text("FW Multipoint (${state.nativeMultipointStatus.name})") },
+                        label = {
+                            Text(
+                                text = if (state.discoveredPeers.isEmpty()) {
+                                    stringResource(R.string.mp_no_secondary_device)
+                                } else {
+                                    stringResource(R.string.mp_secondary_count_fmt, state.discoveredPeers.size)
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
                 }
-                Text("Profile: ${state.selectedProfile.name} | Mode: ${state.mode.name}", style = MaterialTheme.typography.bodySmall)
                 Text(
-                    "Native FW Multipoint: ${state.nativeMultipointStatus.name} | Software LAN Routing: ${if (state.lanListening) "ACTIVE (${state.discoveredPeers.size} peers)" else "OFF"}",
+                    text = stringResource(R.string.mp_profile_mode_fmt, state.selectedProfile.name, state.mode.name),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text("Active Profiles: ${state.activeProfiles.joinToString("+").ifEmpty { "None" }} | Route: ${state.currentAudioRoute}", style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onRefreshLink(hasConnectPermission) }) { Text(stringResource(R.string.mp_refresh)) }
-                    OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) {
-                        Text(stringResource(R.string.mp_os_bt))
+                Text(
+                    text = stringResource(
+                        R.string.mp_fw_lan_status_fmt,
+                        state.nativeMultipointStatus.name,
+                        if (state.lanListening) stringResource(R.string.mp_lan_active_fmt, state.discoveredPeers.size) else stringResource(R.string.mp_lan_off),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.mp_active_profiles_fmt,
+                        state.activeProfiles.joinToString("+").ifEmpty { stringResource(R.string.mp_none_label) },
+                        state.currentAudioRoute,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = { onRefreshLink(hasConnectPermission) },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.mp_refresh),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.mp_os_bt),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Text("Call Priority (Mode B)")
+                    Text(
+                        text = stringResource(R.string.mp_call_priority_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
                     HorusSwitch(
                         checked = state.callPriorityEnabled,
                         onCheckedChange = onToggleCallPriority,
-                        contentDescriptionLabel = "Call Priority (Mode B)",
+                        contentDescriptionLabel = stringResource(R.string.mp_call_priority_label),
                     )
                 }
             }

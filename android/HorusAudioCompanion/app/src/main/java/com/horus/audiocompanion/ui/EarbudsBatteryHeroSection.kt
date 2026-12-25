@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -20,8 +22,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +48,6 @@ import com.horus.audiocompanion.bluetooth.EarbudsFormFactor
 import com.horus.audiocompanion.bluetooth.EarbudsIdentityResolver
 import com.horus.audiocompanion.bluetooth.EarbudsImageResolver
 import com.horus.audiocompanion.bluetooth.HorusConnectionState
-import com.horus.audiocompanion.bluetooth.IdentityConfidence
 import com.horus.audiocompanion.bluetooth.LidEventState
 import com.horus.audiocompanion.bluetooth.TelemetrySource
 import com.horus.audiocompanion.bluetooth.UniversalCompanionUiState
@@ -64,6 +66,7 @@ import kotlin.math.roundToInt
  * Earbuds Identity + Truthful Source-Tagged L/R/Case Battery Hero Section (<= 305 lines).
  * Every displayed field carries its provenance [TelemetrySource] and never fabricates unread values.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EarbudsBatteryHeroSection(
     snap: AuthoritativeBatterySnapshot,
@@ -135,13 +138,6 @@ fun EarbudsBatteryHeroSection(
         BatteryFreshnessStatus.STALE -> stringResource(R.string.freshness_stale)
         BatteryFreshnessStatus.UNAVAILABLE -> stringResource(R.string.unavailable_label)
     }
-    val confidenceLabel = when (snap.identityConfidence) {
-        IdentityConfidence.CONFIRMED_REDMI_BUDS_4_LITE -> stringResource(R.string.id_confirmed_redmi)
-        IdentityConfidence.PROBABLE_REDMI_BUDS_4_LITE -> stringResource(R.string.id_probable_redmi)
-        IdentityConfidence.UNKNOWN_XIAOMI_DEVICE -> stringResource(R.string.id_unknown_xiaomi)
-        IdentityConfidence.CONFLICTING_IDENTITY -> stringResource(R.string.id_conflicting)
-        IdentityConfidence.UNKNOWN_BLUETOOTH_DEVICE -> stringResource(R.string.id_unknown_bt)
-    }
     val showVerifiedLidPopup = snap.lidEvent == LidEventState.OPEN_VERIFIED &&
         snap.batteryTelemetrySource == TelemetrySource.FAST_PAIR_ADVERTISEMENT &&
         (snap.leftPercent != null || snap.rightPercent != null || snap.casePercent != null)
@@ -182,63 +178,73 @@ fun EarbudsBatteryHeroSection(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceMd),
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceMd),
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(HorusDesignTokens.RadiusButton))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(HorusDesignTokens.RadiusButton))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(resolvedImage.bundledDrawableRes),
-                                contentDescription = resolvedIdentity.displayName,
-                                tint = Color.Unspecified,
-                                modifier = Modifier.size(36.dp),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(resolvedIdentity.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            val typeLabel = when (resolvedIdentity.formFactor) {
-                                EarbudsFormFactor.IN_EAR -> stringResource(R.string.earbud_type_in_ear)
-                                EarbudsFormFactor.OVER_EAR -> stringResource(R.string.earbud_type_over_ear)
-                                EarbudsFormFactor.UNKNOWN -> stringResource(R.string.earbud_type_unknown)
-                            }
-                            Text(
-                                text = stringResource(R.string.earbud_type_badge_fmt, typeLabel),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.secondary,
-                            )
-                            val confPct = (resolvedIdentity.confidenceScore * 100f).roundToInt()
-                            val matchBadge = if (manualEntry != null) {
-                                stringResource(R.string.manual_match_badge)
-                            } else {
-                                stringResource(R.string.best_match_badge)
-                            }
-                            Text(
-                                text = if (resolvedIdentity.isCatalogMatch) {
-                                    "$matchBadge • ${resolvedIdentity.modelId} • ${resolvedIdentity.vendorId} • ${stringResource(R.string.confidence_score_fmt, confPct)}"
-                                } else {
-                                    "$matchBadge • $confidenceLabel • ${stringResource(R.string.confidence_score_fmt, confPct)}"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            TextButton(
-                                onClick = { showModelPicker = true },
-                                modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
-                            ) {
-                                Text(stringResource(R.string.change_model_action))
-                            }
-                        }
+                        Icon(
+                            painter = painterResource(resolvedImage.bundledDrawableRes),
+                            contentDescription = resolvedIdentity.displayName,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(36.dp),
+                        )
                     }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = resolvedIdentity.displayName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val typeLabel = when (resolvedIdentity.formFactor) {
+                            EarbudsFormFactor.IN_EAR -> stringResource(R.string.earbud_type_in_ear)
+                            EarbudsFormFactor.OVER_EAR -> stringResource(R.string.earbud_type_over_ear)
+                            EarbudsFormFactor.UNKNOWN -> stringResource(R.string.earbud_type_unknown)
+                        }
+                        Text(
+                            text = stringResource(R.string.earbud_type_badge_fmt, typeLabel),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val confPct = (resolvedIdentity.confidenceScore * 100f).roundToInt()
+                        val identityLine = when {
+                            manualEntry != null ->
+                                "${stringResource(R.string.manual_match_badge)} • ${resolvedIdentity.modelId}"
+                            resolvedIdentity.isCatalogMatch && confPct >= 80 ->
+                                "${stringResource(R.string.best_match_badge)} • ${resolvedIdentity.modelId} • ${stringResource(R.string.confidence_score_fmt, confPct)}"
+                            resolvedIdentity.isCatalogMatch && confPct >= 60 ->
+                                "${stringResource(R.string.id_possible_match)} • ${resolvedIdentity.modelId} • ${stringResource(R.string.confidence_score_fmt, confPct)}"
+                            else -> stringResource(R.string.id_generic_unidentified_bt)
+                        }
+                        Text(
+                            text = identityLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (manualEntry != null || (resolvedIdentity.isCatalogMatch && confPct >= 80)) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceSm),
+                    verticalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
+                ) {
                     FilledTonalButton(
                         onClick = onRefresh,
                         enabled = !isScanning,
@@ -247,7 +253,22 @@ fun EarbudsBatteryHeroSection(
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.refresh_action))
                         Spacer(Modifier.width(HorusDesignTokens.SpaceXs))
-                        Text(if (isScanning) stringResource(R.string.scanning_label) else stringResource(R.string.refresh_action))
+                        Text(
+                            text = if (isScanning) stringResource(R.string.scanning_label) else stringResource(R.string.refresh_action),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showModelPicker = true },
+                        shape = RoundedCornerShape(HorusDesignTokens.RadiusButton),
+                        modifier = Modifier.defaultMinSize(minHeight = HorusDesignTokens.MinTouchTarget),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.identify_pin_device_action),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
                 Text("${stringResource(R.string.connection_state_label)}: $connectionLabel", style = MaterialTheme.typography.bodyMedium)

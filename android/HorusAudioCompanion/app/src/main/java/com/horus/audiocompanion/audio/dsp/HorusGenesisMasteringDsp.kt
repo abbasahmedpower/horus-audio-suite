@@ -56,6 +56,9 @@ data class HorusGenesisMasteringConfig(
     val unleashedOverride: Boolean = true,
     val preampDb: Float = 0.0f,
     val bassBoostStrength: Int = 0,
+    val bassMode: HorusBassMode = HorusBassMode.DEEP_SUB,
+    val smartBassLimiterEnabled: Boolean = true,
+    val hapticIntensity: HorusHapticIntensity = HorusHapticIntensity.OFF,
 )
 
 data class HorusMasteringMeterSnapshot(
@@ -134,6 +137,23 @@ object HorusGenesisDpPlanner {
     const val BAND_COUNT = 5
     const val NOISE_GATE_DBFS = -70.0f
 
+    /**
+     * Gate D (True Clean Deep Bass): Dynamically lowers the Bass Management HPF to a safe
+     * sub-sonic floor whenever Bass Boost > 0 so a 55-120 Hz HPF never erases the user's bass.
+     */
+    fun effectiveHpfCutoffHz(
+        profile: HorusMasteringRouteProfile,
+        bassBoostStrength: Int,
+    ): Float {
+        if (bassBoostStrength <= 0) return profile.hpfCutoffHz
+        return when (profile) {
+            HorusMasteringRouteProfile.SUBWOOFER_PA_DJ -> 25.0f
+            HorusMasteringRouteProfile.EARBUDS_HEADPHONES -> 30.0f
+            HorusMasteringRouteProfile.DEAD_EARBUD_RESCUE -> 30.0f
+            HorusMasteringRouteProfile.PHONE_SPEAKER -> 65.0f
+        }
+    }
+
     fun buildPlan(config: HorusGenesisMasteringConfig, vocalProb: Float = 0.0f): GenesisDpStagePlan {
         val idx = config.boostIndex.coerceIn(0, 1000)
         val frac = idx / 1000.0f
@@ -142,7 +162,9 @@ object HorusGenesisDpPlanner {
         val vocal = if (config.aiVocalPresenceEnabled) vocalProb.coerceIn(0.0f, 1.0f) else 0.0f
         val preampOffset = if (config.preampDb.isFinite()) config.preampDb.coerceIn(-15.0f, 15.0f) else 0.0f
         val bassFrac = config.bassBoostStrength.coerceIn(0, 1000) / 1000.0f
-        val bassLiftDb = bassFrac * 12.0f // up to +12 dB sub/low-bass lift on Band 0
+        val bassLiftDb = bassFrac * 12.0f * config.bassMode.bassLiftMultiplier // mode-shaped sub/low-bass lift
+        // Gate D: Proportional 250-400 Hz anti-mud dip (-1.5..-4.5 dB scaled by Bass Mode)
+        val antiMudDipDb = if (bassFrac > 0.01f) -(1.5f + bassFrac * 3.0f) * config.bassMode.antiMudMultiplier else 0.0f
 
         // Stage 1: Front-loaded InputGain (0..+30.0 dB — strictly within Android 16 OEM HAL limit)
         // 50% -> +20 dB, 100% -> +30 dB, plus preamp offset clamped cleanly to [-15..+30 dB]
@@ -163,29 +185,29 @@ object HorusGenesisDpPlanner {
         val dolbyTrim = if (config.dolbyAtmosDetected) -1.2f else 0.0f
         when (config.routeProfile) {
             HorusMasteringRouteProfile.DEAD_EARBUD_RESCUE -> {
-                preEq[0] = (preEqDrive + (if (config.bassManagementEnabled) -2.5f else 0.0f) + bassLiftDb * 0.7f).coerceIn(-15.0f, 15.0f)
-                preEq[1] = (preEqDrive + 1.0f + dolbyTrim).coerceIn(-15.0f, 15.0f)
+                preEq[0] = (preEqDrive + (if (config.bassManagementEnabled && bassFrac <= 0.01f) -2.5f else 0.0f) + bassLiftDb).coerceIn(-15.0f, 15.0f)
+                preEq[1] = (preEqDrive + 1.0f + dolbyTrim + antiMudDipDb).coerceIn(-15.0f, 15.0f)
                 preEq[2] = (preEqDrive + 1.5f).coerceIn(-15.0f, 15.0f)
                 preEq[3] = (preEqDrive + 1.0f + dolbyTrim).coerceIn(-15.0f, 15.0f)
                 preEq[4] = (preEqDrive + 0.5f).coerceIn(-15.0f, 15.0f)
             }
             HorusMasteringRouteProfile.SUBWOOFER_PA_DJ -> {
-                preEq[0] = (preEqDrive + 3.0f + bassLiftDb).coerceIn(-15.0f, 15.0f) // deep 30-120 Hz club sub contour
-                preEq[1] = (preEqDrive + 1.0f + bassLiftDb * 0.4f).coerceIn(-15.0f, 15.0f)
+                preEq[0] = (preEqDrive + 3.0f + bassLiftDb).coerceIn(-15.0f, 15.0f) // deep 25-120 Hz club sub contour
+                preEq[1] = (preEqDrive + 0.5f + antiMudDipDb).coerceIn(-15.0f, 15.0f)
                 preEq[2] = (preEqDrive + 0.5f).coerceIn(-15.0f, 15.0f)
                 preEq[3] = (preEqDrive + 1.0f + dolbyTrim).coerceIn(-15.0f, 15.0f)
                 preEq[4] = (preEqDrive + 1.5f).coerceIn(-15.0f, 15.0f)
             }
             HorusMasteringRouteProfile.EARBUDS_HEADPHONES -> {
                 preEq[0] = (preEqDrive + (if (config.bassManagementEnabled) 1.0f else 0.0f) + bassLiftDb).coerceIn(-15.0f, 15.0f)
-                preEq[1] = (preEqDrive + dolbyTrim).coerceIn(-15.0f, 15.0f)
+                preEq[1] = (preEqDrive + dolbyTrim + antiMudDipDb).coerceIn(-15.0f, 15.0f)
                 preEq[2] = (preEqDrive + 0.5f).coerceIn(-15.0f, 15.0f)
                 preEq[3] = (preEqDrive + 0.5f + dolbyTrim).coerceIn(-15.0f, 15.0f)
                 preEq[4] = (preEqDrive + 0.5f).coerceIn(-15.0f, 15.0f)
             }
             HorusMasteringRouteProfile.PHONE_SPEAKER -> {
-                preEq[0] = (preEqDrive + (if (config.bassManagementEnabled) -5.0f else -1.5f) + bassLiftDb * 0.4f).coerceIn(-15.0f, 15.0f)
-                preEq[1] = (preEqDrive + 1.0f).coerceIn(-15.0f, 15.0f)
+                preEq[0] = (preEqDrive + (if (config.bassManagementEnabled && bassFrac <= 0.01f) -5.0f else -1.0f) + bassLiftDb * 0.65f).coerceIn(-15.0f, 15.0f)
+                preEq[1] = (preEqDrive + 1.0f + antiMudDipDb * 0.7f).coerceIn(-15.0f, 15.0f)
                 preEq[2] = (preEqDrive + 2.0f).coerceIn(-15.0f, 15.0f)
                 preEq[3] = (preEqDrive + 1.0f + dolbyTrim).coerceIn(-15.0f, 15.0f)
                 preEq[4] = (preEqDrive).coerceIn(-15.0f, 15.0f)
@@ -291,6 +313,13 @@ class HorusGenesisNanoDspProcessor(sampleRateHz: Int = 48_000) {
     private var hpfA1 = 0.0f; private var hpfA2 = 0.0f
     private var configuredHpfHz = -1.0f
 
+    // Low-shelf clean deep bass biquad state (100 Hz shelf when bassBoostStrength > 0)
+    private var bassShelfZ1L = 0.0f; private var bassShelfZ2L = 0.0f
+    private var bassShelfZ1R = 0.0f; private var bassShelfZ2R = 0.0f
+    private var bsB0 = 1.0f; private var bsB1 = 0.0f; private var bsB2 = 0.0f
+    private var bsA1 = 0.0f; private var bsA2 = 0.0f
+    private var configuredBassStrength = -1
+
     // Dual-envelope DJ Punch transient shaper state
     private var fastEnv = 0.0f
     private var slowEnv = 0.0f
@@ -301,6 +330,9 @@ class HorusGenesisNanoDspProcessor(sampleRateHz: Int = 48_000) {
     private var prevAirR = 0.0f
 
     private var truePeakLimiter = TruePeakLimiter(sampleRate = this.sampleRate, targetCeilingDbTp = -0.5f, internalMarginDb = 0.25f)
+    private var smartBassLimiter = HorusSmartBassLimiter(sampleRateHz = this.sampleRate)
+
+    val lastSmartBassLimiterGrDb: Float get() = smartBassLimiter.lastGainReductionDb
 
     fun setVocalActivityProbability(probability: Float) {
         val safe = if (probability.isFinite()) probability.coerceIn(0.0f, 1.0f) else 0.0f
@@ -323,9 +355,34 @@ class HorusGenesisNanoDspProcessor(sampleRateHz: Int = 48_000) {
     fun reset() {
         hpfZ1L.fill(0.0f); hpfZ2L.fill(0.0f)
         hpfZ1R.fill(0.0f); hpfZ2R.fill(0.0f)
+        bassShelfZ1L = 0.0f; bassShelfZ2L = 0.0f
+        bassShelfZ1R = 0.0f; bassShelfZ2R = 0.0f
         fastEnv = 0.0f; slowEnv = 0.0f; smoothVocalLift = 0.0f
         prevAirL = 0.0f; prevAirR = 0.0f
         truePeakLimiter.reset()
+    }
+
+    private fun updateBassShelfIfNeeded(bassStrength: Int) {
+        val clamped = bassStrength.coerceIn(0, 1000)
+        if (clamped == configuredBassStrength) return
+        configuredBassStrength = clamped
+        if (clamped <= 0) {
+            bsB0 = 1.0f; bsB1 = 0.0f; bsB2 = 0.0f; bsA1 = 0.0f; bsA2 = 0.0f
+            return
+        }
+        val gainDb = (clamped / 1000.0) * 12.0
+        val a = 10.0.pow(gainDb / 40.0)
+        val w0 = 2.0 * PI * 105.0 / sampleRate.toDouble()
+        val cosW0 = cos(w0)
+        val sinW0 = sin(w0)
+        val alpha = sinW0 / 2.0 * sqrt((a + 1.0 / a) * (1.0 / 0.85 - 1.0) + 2.0)
+        val twoSqrtAAlpha = 2.0 * sqrt(a) * alpha
+        val a0 = (a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha
+        bsB0 = (a * ((a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha) / a0).toFloat()
+        bsB1 = (2.0 * a * ((a - 1.0) - (a + 1.0) * cosW0) / a0).toFloat()
+        bsB2 = (a * ((a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha) / a0).toFloat()
+        bsA1 = (-2.0 * ((a - 1.0) + (a + 1.0) * cosW0) / a0).toFloat()
+        bsA2 = (((a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha) / a0).toFloat()
     }
 
     private fun updateHpfIfNeeded(targetHz: Float) {
@@ -357,8 +414,9 @@ class HorusGenesisNanoDspProcessor(sampleRateHz: Int = 48_000) {
 
         val sr = sampleRate.toDouble()
         if (config.bassManagementEnabled) {
-            updateHpfIfNeeded(config.routeProfile.hpfCutoffHz)
+            updateHpfIfNeeded(HorusGenesisDpPlanner.effectiveHpfCutoffHz(config.routeProfile, config.bassBoostStrength))
         }
+        updateBassShelfIfNeeded(config.bassBoostStrength)
 
         val fastAtk = (1.0 - exp(-1.0 / (sr * 0.002))).toFloat()
         val fastRel = (1.0 - exp(-1.0 / (sr * 0.020))).toFloat()
@@ -395,6 +453,19 @@ class HorusGenesisNanoDspProcessor(sampleRateHz: Int = 48_000) {
                 }
             }
 
+            // 1b. Clean Deep Bass Low-Shelf (105 Hz, up to +12 dB when bassBoostStrength > 0)
+            if (config.bassBoostStrength > 0) {
+                val bL = bsB0 * sL + bassShelfZ1L
+                bassShelfZ1L = bsB1 * sL - bsA1 * bL + bassShelfZ2L
+                bassShelfZ2L = bsB2 * sL - bsA2 * bL
+                sL = bL
+
+                val bR = bsB0 * sR + bassShelfZ1R
+                bassShelfZ1R = bsB1 * sR - bsA1 * bR + bassShelfZ2R
+                bassShelfZ2R = bsB2 * sR - bsA2 * bR
+                sR = bR
+            }
+
             // 2. DJ Punch dual-envelope transient shaper
             val monoAbs = max(abs(sL), abs(sR))
             fastEnv += (monoAbs - fastEnv) * (if (monoAbs > fastEnv) fastAtk else fastRel)
@@ -419,6 +490,11 @@ class HorusGenesisNanoDspProcessor(sampleRateHz: Int = 48_000) {
             buffer[i] = outL
             buffer[i + 1] = outR
             i += 2
+        }
+
+        // 5b. Dedicated Smart Bass Limiter (low-band <140 Hz protection without vocal ducking)
+        if (config.bassBoostStrength > 0 && config.smartBassLimiterEnabled) {
+            smartBassLimiter.processStereoInterleavedInPlace(buffer, limit, enabled = true)
         }
 
         // 6. 4x Oversampled True-Peak Limiter (strictly <= -0.5 dBTP)

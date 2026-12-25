@@ -24,7 +24,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.SessionBrainUiState
+import com.horus.audiocompanion.audio.dsp.HorusBassMode
 import com.horus.audiocompanion.audio.dsp.HorusGenesisMasteringConfig
+import com.horus.audiocompanion.audio.dsp.HorusHapticIntensity
 import com.horus.audiocompanion.audio.dsp.HorusMasteringEngineMode
 import com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile
 import com.horus.audiocompanion.bluetooth.BluetoothCodecHubState
@@ -160,6 +162,66 @@ fun HorusGenesisMasteringCard(
                 checked = config.autoMaxSystemVolume,
                 onCheckedChange = { onUpdateConfig(config.copy(autoMaxSystemVolume = it)) },
             )
+
+            // Pro Bass Mode Selector (Deep Sub / Punchy Kick / Clean Warm)
+            Text(
+                text = stringResource(R.string.genesis_bass_mode_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
+            ) {
+                val bassModes = listOf(
+                    HorusBassMode.DEEP_SUB to R.string.genesis_bass_deep_sub,
+                    HorusBassMode.PUNCHY_KICK to R.string.genesis_bass_punchy_kick,
+                    HorusBassMode.CLEAN_WARM to R.string.genesis_bass_clean_warm,
+                )
+                bassModes.forEach { (bm, labelRes) ->
+                    FilterChip(
+                        selected = config.bassMode == bm,
+                        onClick = { onUpdateConfig(config.copy(bassMode = bm)) },
+                        label = { Text(stringResource(labelRes), maxLines = 1, softWrap = false) },
+                    )
+                }
+            }
+
+            // Haptic Bass Sync Selector (Truthful Manifest Permission Status)
+            Text(
+                text = stringResource(R.string.genesis_haptic_sync_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(HorusDesignTokens.SpaceXs),
+            ) {
+                val haptics = listOf(
+                    HorusHapticIntensity.OFF to R.string.genesis_haptic_off,
+                    HorusHapticIntensity.SOFT to R.string.genesis_haptic_soft,
+                    HorusHapticIntensity.CLUB to R.string.genesis_haptic_club,
+                    HorusHapticIntensity.MAX to R.string.genesis_haptic_max,
+                )
+                haptics.forEach { (hi, labelRes) ->
+                    FilterChip(
+                        selected = config.hapticIntensity == hi,
+                        onClick = { onUpdateConfig(config.copy(hapticIntensity = hi)) },
+                        label = { Text(stringResource(labelRes), maxLines = 1, softWrap = false) },
+                    )
+                }
+            }
+            if (config.hapticIntensity != HorusHapticIntensity.OFF) {
+                Text(
+                    text = stringResource(R.string.genesis_haptic_perm_unavailable),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             HorizontalDivider()
 

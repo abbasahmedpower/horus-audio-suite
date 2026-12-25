@@ -273,6 +273,41 @@ class HorusVolumeBoostEngine(
         }
     }
 
+    /**
+     * Atomically releases and recreates the single Session-0 handle when switching engine tiers
+     * (GENESIS_DP <-> CLEAN_STUDIO <-> DIRECT_LE) while MaxBoost remains ON.
+     * Guarantees zero effect stacking and zero band-count mismatch without needing an OFF/ON toggle.
+     */
+    fun recreateGlobalMixForBackendSwitch() {
+        if (shutdown) return
+        controlExecutor.execute {
+            runCatching { globalHandle?.release() }
+            globalHandle = null
+            if (!globalMixEnabled || verifiedGlobalRouteKey == null) return@execute
+            val cur = _state.value
+            val params = cur.dspParams.copy(
+                boostEnabled = cur.masterEnabled,
+                targetGainDb = if (cur.masterEnabled) cur.targetGainDb.db else 0.0f,
+            )
+            if (!cur.masterEnabled && !params.hasActiveProcessing) return@execute
+            val gst = ensureGlobalHandleLocked(params)
+            val latest = _state.value
+            val anyEnabled = gst == AudioEffectStatus.ENABLED || registry.snapshot().any { it.status == AudioEffectStatus.ENABLED }
+            _state.value = latest.copy(
+                activeStatus = gst,
+                activationState = computeActivationState(
+                    masterEnabled = latest.masterEnabled,
+                    targetMb = latest.targetGainMb.millibels,
+                    anyEffectEnabled = anyEnabled,
+                    hasTargets = globalMixEnabled || registry.activeHandles().isNotEmpty(),
+                    status = gst,
+                ),
+                lastInitSuccessAtMs = if (gst == AudioEffectStatus.ENABLED) System.currentTimeMillis() else latest.lastInitSuccessAtMs,
+                lastFailureReason = if (gst == AudioEffectStatus.ENABLED) null else latest.globalMixReason,
+            )
+        }
+    }
+
     private fun ensureGlobalHandleLocked(params: HorusExternalDspParams): AudioEffectStatus {
         val cappedDb = HorusBoostPolicy.clampGainDbFor(
             requestedDb = params.targetGainDb,

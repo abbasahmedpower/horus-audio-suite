@@ -54,6 +54,19 @@ class PlayerViewModel @Inject constructor(
     init {
         sessionCoordinator.registerStopHandler(HorusAudioStreamType.HORUS_MUSIC) { musicPlayer.stop() }
         sessionCoordinator.registerStopHandler(HorusAudioStreamType.FIND_MY_BUDS) { locator.requestStop("Yielded to new HORUS session") }
+        // Gate 1 (AUD-02): Wire Genesis Nano DSP + Smart Bass Limiter + Haptic Bass Sync into owned PCM playback
+        musicPlayer.genesisConfigProvider = { sessionBrain.state.value.genesisMasteringConfig }
+        musicPlayer.onPcmBufferForHaptics = { pcm, len ->
+            sessionBrain.hapticBassEngine.analyzeBuffer(pcm, len, System.currentTimeMillis())
+        }
+        // Gate 2: Direct owned-PCM lifecycle callback guarantees Session-0 DynamicsProcessing
+        // is immediately restored on pause, stop, track completion, error, or AudioTrack teardown.
+        musicPlayer.onOwnedPlaybackActiveChanged = { active ->
+            sessionBrain.setHorusOwnPlaybackActive(active)
+            if (!active) {
+                sessionBrain.hapticBassEngine.stopAndCancel()
+            }
+        }
         viewModelScope.launch {
             val savedProfile = prefs.soundProfileName.first()?.let { name ->
                 runCatching { SoundProfile.valueOf(name) }.getOrNull()
@@ -149,6 +162,12 @@ class PlayerViewModel @Inject constructor(
     fun toggleShuffle() = musicPlayer.toggleShuffle()
 
     fun selectSoundProfile(profile: SoundProfile) {
+        sessionBrain.controlCoordinator.dispatch(
+            com.horus.audiocompanion.audio.control.HorusControlIntent.SelectEqPreset(
+                presetName = profile.name,
+                requestId = sessionBrain.controlCoordinator.nextRequestId(),
+            ),
+        )
         musicPlayer.selectProfile(profile)
         syncMusicStudioToSessionBrain()
         viewModelScope.launch { prefs.setSoundProfile(profile.name) }
@@ -160,6 +179,13 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun updateCustomBand(index: Int, gainDb: Float) {
+        sessionBrain.controlCoordinator.dispatch(
+            com.horus.audiocompanion.audio.control.HorusControlIntent.SetEqBand(
+                bandIndex = index,
+                gainDb = gainDb,
+                requestId = sessionBrain.controlCoordinator.nextRequestId(),
+            ),
+        )
         musicPlayer.updateCustomBand(index, gainDb)
         syncMusicStudioToSessionBrain()
         val snapshot = musicPlayer.state.value.customBandsDb.copyOf()
@@ -170,6 +196,11 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun resetEqToFlat() {
+        sessionBrain.controlCoordinator.dispatch(
+            com.horus.audiocompanion.audio.control.HorusControlIntent.ResetEqFlat(
+                requestId = sessionBrain.controlCoordinator.nextRequestId(),
+            ),
+        )
         musicPlayer.resetEqToFlat()
         syncMusicStudioToSessionBrain()
         val snapshot = musicPlayer.state.value.customBandsDb.copyOf()
@@ -191,12 +222,36 @@ class PlayerViewModel @Inject constructor(
 
     fun setBassStrength(strength: Int) {
         val safeStrength = strength.coerceIn(0, 1000)
+        sessionBrain.controlCoordinator.dispatch(
+            if (safeStrength == 0) {
+                com.horus.audiocompanion.audio.control.HorusControlIntent.ResetBass(
+                    requestId = sessionBrain.controlCoordinator.nextRequestId(),
+                )
+            } else {
+                com.horus.audiocompanion.audio.control.HorusControlIntent.SetBassBoost(
+                    strength = safeStrength,
+                    requestId = sessionBrain.controlCoordinator.nextRequestId(),
+                )
+            },
+        )
         musicPlayer.setStudioToneControls(bassStrength = safeStrength)
         syncMusicStudioToSessionBrain()
         viewModelScope.launch { prefs.setBassStrength(safeStrength) }
     }
 
     fun setPreampDb(preampDb: Float) {
+        sessionBrain.controlCoordinator.dispatch(
+            if (kotlin.math.abs(preampDb) < 0.05f) {
+                com.horus.audiocompanion.audio.control.HorusControlIntent.ResetPreamp(
+                    requestId = sessionBrain.controlCoordinator.nextRequestId(),
+                )
+            } else {
+                com.horus.audiocompanion.audio.control.HorusControlIntent.SetPreamp(
+                    preampDb = preampDb,
+                    requestId = sessionBrain.controlCoordinator.nextRequestId(),
+                )
+            },
+        )
         musicPlayer.setStudioToneControls(preampDb = preampDb)
         syncMusicStudioToSessionBrain()
     }

@@ -129,7 +129,7 @@ fun HorusGainHeadroomGauge(
                         } else {
                             String.format(Locale.US, "+%.1f", requestedGainDb.coerceAtLeast(0f))
                         },
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
@@ -151,12 +151,12 @@ fun HorusGainHeadroomGauge(
                 )
                 Text(
                     text = stringResource(R.string.gauge_requested_fmt, requestedGainDb.coerceAtLeast(0f)),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = primaryColor,
                 )
                 Text(
                     text = stringResource(R.string.gauge_applied_fmt, appliedGainDb),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = secondaryColor,
                 )
                 if (measuredDeltaDb != null && measuredDeltaDb.isFinite() && measuredDeltaDb > 0.05f) {

@@ -156,24 +156,12 @@ class HorusViewModel @Inject constructor(
         val routeChanged = lastObservedSplRoute != null && lastObservedSplRoute != routeLabel
         lastObservedSplRoute = routeLabel
 
-        // If the connected device is pinned as External Speaker / PA (e.g., DESKTOP-HNQ4HU5 / Chinese subwoofer),
-        // auto-restore EXTERNAL_SPEAKER_PA + SUBWOOFER_PA_DJ on reconnect instead of reverting to Personal Audio!
+        // Gate 1 (AUD-01): Pure projection inside combine (zero side-effects on Main thread!)
         val effectivePaConfirmed = isPinnedSubwoofer || (paConfirmed && !routeChanged)
         val effectiveReqClass = when {
             isPinnedSubwoofer -> OutputDeviceClass.EXTERNAL_SPEAKER_PA
             routeChanged -> OutputDeviceClass.PERSONAL
             else -> reqClass
-        }
-        if (isPinnedSubwoofer && _genesisMasteringConfig.value.routeProfile != com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.SUBWOOFER_PA_DJ) {
-            val subCfg = _genesisMasteringConfig.value.copy(
-                routeProfile = com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.SUBWOOFER_PA_DJ,
-                unleashedOverride = true,
-            )
-            _genesisMasteringConfig.value = subCfg
-            sessionBrain.updateGenesisMasteringConfig(subCfg)
-        } else if (routeChanged && !isPinnedSubwoofer && (reqClass == OutputDeviceClass.EXTERNAL_SPEAKER_PA || paConfirmed)) {
-            _requestedOutputClass.value = OutputDeviceClass.PERSONAL
-            _externalPaConfirmed.value = false
         }
         val routeType = HorusAudioPathInspector.classifyRouteType(routeLabel)
         val ceiling = HorusSplAndExposureGuard.resolveOutputCeiling(
@@ -215,12 +203,66 @@ class HorusViewModel @Inject constructor(
         aiEnhancementController.refreshFromRuntimeHub()
     }
 
+    private var lastNonPaRouteProfile: com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile =
+        com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.EARBUDS_HEADPHONES
+
     fun selectEnhancementMode(mode: HorusAudioEnhancementMode) {
         val spl = splGuardState.value
+        sessionBrain.controlCoordinator.dispatch(
+            com.horus.audiocompanion.audio.control.HorusControlIntent.SelectEnhancementMode(
+                mode = mode,
+                requestId = sessionBrain.controlCoordinator.nextRequestId(),
+            ),
+        )
         aiEnhancementController.selectMode(
             mode = mode,
             routeLabel = spl.activeRouteLabel,
             outputClass = spl.effectiveOutputClass,
+        )
+        // Live Hot-Apply & clean two-way revert: map each Audio Enhancement mode to real DSP tuning
+        val base = _genesisMasteringConfig.value
+        val (vocalProb, tunedCfg) = when (mode) {
+            HorusAudioEnhancementMode.STANDARD_DSP -> 0.0f to base.copy(
+                aiVocalPresenceEnabled = false,
+                dynamicEqEnabled = false,
+                bassManagementEnabled = true,
+            )
+            HorusAudioEnhancementMode.VOICE_CLARITY -> 0.90f to base.copy(
+                aiVocalPresenceEnabled = true,
+                dynamicEqEnabled = true,
+                bassManagementEnabled = true,
+            )
+            HorusAudioEnhancementMode.AI_ENHANCED -> 0.65f to base.copy(
+                aiVocalPresenceEnabled = true,
+                dynamicEqEnabled = true,
+                bassManagementEnabled = true,
+            )
+            HorusAudioEnhancementMode.MUSIC_DETAIL -> 0.35f to base.copy(
+                aiVocalPresenceEnabled = false,
+                dynamicEqEnabled = true,
+                bassManagementEnabled = true,
+            )
+            HorusAudioEnhancementMode.BASS_CONTROL -> 0.10f to base.copy(
+                aiVocalPresenceEnabled = false,
+                dynamicEqEnabled = true,
+                bassManagementEnabled = true,
+            )
+            HorusAudioEnhancementMode.DYNAMIC_LOUDNESS -> 0.45f to base.copy(
+                aiVocalPresenceEnabled = true,
+                dynamicEqEnabled = true,
+                loudnessDensity = base.loudnessDensity.coerceAtLeast(0.75f),
+            )
+            HorusAudioEnhancementMode.ADAPTIVE_SOUND -> 0.55f to base.copy(
+                aiVocalPresenceEnabled = true,
+                dynamicEqEnabled = true,
+                bassManagementEnabled = true,
+            )
+        }
+        com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.genesisVocalProbability = vocalProb
+        _genesisMasteringConfig.value = tunedCfg
+        sessionBrain.updateGenesisMasteringConfig(
+            config = tunedCfg,
+            activeCodecLabel = bluetoothCodecHubState.value.activeCodec.displayLabel,
         )
     }
 
@@ -239,6 +281,9 @@ class HorusViewModel @Inject constructor(
     }
 
     fun updateGenesisMasteringConfig(config: HorusGenesisMasteringConfig) {
+        if (config.routeProfile != com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.SUBWOOFER_PA_DJ) {
+            lastNonPaRouteProfile = config.routeProfile
+        }
         val routeLabel = sessionBrain.state.value.activeRouteKey.outputRoute
         routeProfileManager.setUserOverride(routeLabel, config.routeProfile)
         val codecHub = bluetoothCodecHubState.value
@@ -253,6 +298,12 @@ class HorusViewModel @Inject constructor(
     fun selectPreferredBluetoothCodec(codec: HorusBluetoothCodec) {
         _preferredBluetoothCodec.value = codec
         val hub = bluetoothCodecHubState.value
+        sessionBrain.controlCoordinator.dispatch(
+            com.horus.audiocompanion.audio.control.HorusControlIntent.SelectCodecPreference(
+                codec = codec,
+                requestId = sessionBrain.controlCoordinator.nextRequestId(),
+            ),
+        )
         codecSwitchBridge.requestCodecSwitch(codec, _codecStabilityMode.value, hub)
     }
 
@@ -261,7 +312,18 @@ class HorusViewModel @Inject constructor(
     }
 
     fun selectOutputDeviceClass(outputClass: OutputDeviceClass, explicitExternalPaConfirmed: Boolean) {
+        sessionBrain.controlCoordinator.dispatch(
+            com.horus.audiocompanion.audio.control.HorusControlIntent.SelectExposureProfile(
+                outputClass = outputClass,
+                explicitConfirmed = explicitExternalPaConfirmed,
+                requestId = sessionBrain.controlCoordinator.nextRequestId(),
+            ),
+        )
         if (outputClass == OutputDeviceClass.EXTERNAL_SPEAKER_PA && explicitExternalPaConfirmed) {
+            val curProf = _genesisMasteringConfig.value.routeProfile
+            if (curProf != com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.SUBWOOFER_PA_DJ) {
+                lastNonPaRouteProfile = curProf
+            }
             _requestedOutputClass.value = OutputDeviceClass.EXTERNAL_SPEAKER_PA
             _externalPaConfirmed.value = true
             val subCfg = _genesisMasteringConfig.value.copy(
@@ -269,10 +331,22 @@ class HorusViewModel @Inject constructor(
                 unleashedOverride = true,
             )
             _genesisMasteringConfig.value = subCfg
-            sessionBrain.updateGenesisMasteringConfig(subCfg)
+            sessionBrain.updateGenesisMasteringConfig(
+                config = subCfg,
+                activeCodecLabel = bluetoothCodecHubState.value.activeCodec.displayLabel,
+            )
         } else {
             _requestedOutputClass.value = OutputDeviceClass.PERSONAL
             _externalPaConfirmed.value = false
+            val revertedCfg = _genesisMasteringConfig.value.copy(
+                routeProfile = lastNonPaRouteProfile,
+                unleashedOverride = false,
+            )
+            _genesisMasteringConfig.value = revertedCfg
+            sessionBrain.updateGenesisMasteringConfig(
+                config = revertedCfg,
+                activeCodecLabel = bluetoothCodecHubState.value.activeCodec.displayLabel,
+            )
         }
     }
 
@@ -284,6 +358,8 @@ class HorusViewModel @Inject constructor(
         }
         if (pin) {
             selectOutputDeviceClass(OutputDeviceClass.EXTERNAL_SPEAKER_PA, true)
+        } else {
+            selectOutputDeviceClass(OutputDeviceClass.PERSONAL, false)
         }
     }
     private val codecInspector = BluetoothCodecInspector(appContext)

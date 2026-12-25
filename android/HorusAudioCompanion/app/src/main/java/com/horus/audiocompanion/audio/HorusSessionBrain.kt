@@ -636,6 +636,10 @@ class HorusSessionBrain(
         ownPackageName = context.packageName,
     )
     val playbackCaptureController = HorusPlaybackCaptureController()
+    val controlCoordinator = com.horus.audiocompanion.audio.control.HorusControlCoordinator()
+    val hapticBassEngine = com.horus.audiocompanion.audio.dsp.HorusHapticBassSyncEngine(
+        gateway = com.horus.audiocompanion.audio.dsp.AndroidHapticEventGateway(context),
+    )
     val effectArbitrator = AudioEffectArbitrator(
         initialRouteKey = DeviceRouteKey.current(detectActiveOutputRouteLabel()),
     )
@@ -798,6 +802,10 @@ class HorusSessionBrain(
             if (callbackRegistrar.isReleased) return@launch
             val routeLabel = detectActiveOutputRouteLabel()
             com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.genesisActiveRouteLabel = routeLabel
+            controlCoordinator.updateObservedEnvironment(
+                routeLabel = routeLabel,
+                advanceRouteGeneration = true,
+            )
             runCatching {
                 android.util.Log.i("HorusBoost", "BT_A2DP_REATTACH route=$routeLabel type=$deviceType trigger=$trigger")
             }
@@ -965,6 +973,16 @@ class HorusSessionBrain(
     fun setHorusOwnPlaybackActive(active: Boolean) {
         if (horusOwnPlaybackActive == active) return
         horusOwnPlaybackActive = active
+        // Gate 1 (AUD-02): Strict mutual exclusion between Owned PCM DSP and Session-0 DynamicsProcessing
+        com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.suppressSessionZeroForOwnedPcm = active
+        controlCoordinator.updateObservedEnvironment(horusOwnsPcmPath = active)
+        boostEngine?.let { eng ->
+            syncUserGlobalStack(
+                engine = eng,
+                reason = if (active) "Session-0 suspended (HORUS-owned PCM DSP active)" else "Session-0 resumed (external audio)",
+                boostEnabledOverride = if (active) false else eng.state.value.masterEnabled,
+            )
+        }
         val list = runCatching { audioManager.activePlaybackConfigurations }.getOrDefault(emptyList())
         playbackCallback.onPlaybackConfigChanged(list.toMutableList())
     }
@@ -1548,28 +1566,36 @@ class HorusSessionBrain(
         ensureReceiversRegistered()
         val optIn = ExtremeBoostOptIn(extremeOptIn)
         val clampedIdx = HorusExtremeBoostCurve.clampIndex(boostIndex, optIn).value
-        val gainDb = if (enabled) HorusExtremeBoostCurve.indexToRequestedGainDb(clampedIdx, optIn).db else 0.0f
+        val effectiveEnabled = enabled && clampedIdx > 0
+        val gainDb = if (effectiveEnabled) HorusExtremeBoostCurve.indexToRequestedGainDb(clampedIdx, optIn).db else 0.0f
         val tier = when (HorusExtremeBoostCurve.zoneForIndex(clampedIdx)) {
             BoostZone.EXTREME -> BoostPolicyTier.LAB
             BoostZone.PRO_TURBO -> BoostPolicyTier.EXTENDED
             else -> BoostPolicyTier.DEFAULT_SAFE
         }
+        controlCoordinator.dispatch(
+            com.horus.audiocompanion.audio.control.HorusControlIntent.SetBoostIndex(
+                boostIndex = clampedIdx,
+                extremeOptIn = extremeOptIn,
+                requestId = controlCoordinator.nextRequestId(),
+            ),
+        )
         val engine = boostEngine
         if (engine != null) {
-            if (enabled && clampedIdx > 500 && _state.value.nightModeEnabled) {
+            if (effectiveEnabled && clampedIdx > 500 && _state.value.nightModeEnabled) {
                 setNightModeEnabled(false)
             }
-            engine.setBoostIndex(enabled = enabled, boostIndex = clampedIdx, extremeOptIn = optIn)
+            engine.setBoostIndex(enabled = effectiveEnabled, boostIndex = clampedIdx, extremeOptIn = optIn)
             syncUserGlobalStack(
                 engine = engine,
-                reason = if (enabled) "Extreme Boost Index $clampedIdx% (+${"%.1f".format(gainDb)} dB)" else "Boost disabled",
-                boostEnabledOverride = enabled,
+                reason = if (effectiveEnabled) "Extreme Boost Index $clampedIdx% (+${"%.1f".format(gainDb)} dB)" else "Boost disabled",
+                boostEnabledOverride = effectiveEnabled,
             )
             playbackCaptureController.updateGain(gainDb, tier)
             if (!HorusAudioArbitrationFlags.enableAudioEffectArbitrator ||
                 effectArbitrator.hasAnyLeaseFor(HorusEffectOwner.OEM_DUAL_ENGINE)
             ) {
-                oemDualEngineCoordinator.updateProductionGain(gainDb, enabled)
+                oemDualEngineCoordinator.updateProductionGain(gainDb, effectiveEnabled)
             }
             refreshOemTelemetry()
         }
@@ -1852,13 +1878,45 @@ class HorusSessionBrain(
         }
 
         val engine = boostEngine ?: return
+        val effectiveMaster = !horusOwnPlaybackActive && engine.state.value.masterEnabled
+        controlCoordinator.updateObservedEnvironment(
+            vibratePermissionDeclared = true,
+            horusOwnsPcmPath = horusOwnPlaybackActive,
+        )
+        controlCoordinator.dispatch(
+            com.horus.audiocompanion.audio.control.HorusControlIntent.SelectProcessingProfile(
+                engineMode = enriched.engineMode,
+                requestId = controlCoordinator.nextRequestId(),
+            ),
+        )
+        controlCoordinator.dispatch(
+            com.horus.audiocompanion.audio.control.HorusControlIntent.SelectAudioRouteProfile(
+                routeProfile = enriched.routeProfile,
+                requestId = controlCoordinator.nextRequestId(),
+            ),
+        )
+        controlCoordinator.dispatch(
+            com.horus.audiocompanion.audio.control.HorusControlIntent.SelectBassMode(
+                bassMode = enriched.bassMode,
+                requestId = controlCoordinator.nextRequestId(),
+            ),
+        )
+        hapticBassEngine.setIntensity(enriched.hapticIntensity)
         if (prevMode != enriched.engineMode) {
-            engine.reattachGlobalMix()
+            engine.recreateGlobalMixForBackendSwitch()
+        }
+        // Always push live DSP params immediately while MaxBoost stays ON (no OFF/ON cycle needed)
+        engine.updateDspParams { cur ->
+            cur.copy(
+                boostEnabled = effectiveMaster,
+                bassStrength = _state.value.bassStrength,
+                preampDb = _state.value.preampDb,
+            )
         }
         syncUserGlobalStack(
             engine = engine,
-            reason = "Genesis ${enriched.engineMode.name}/${enriched.routeProfile.name}",
-            boostEnabledOverride = engine.state.value.masterEnabled,
+            reason = "Genesis ${enriched.engineMode.name}/${enriched.routeProfile.name}/${enriched.bassMode.name}",
+            boostEnabledOverride = effectiveMaster,
         )
     }
 

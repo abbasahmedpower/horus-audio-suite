@@ -202,7 +202,7 @@
     <string name="nav_boost">التعزيز</string>
     <string name="nav_earbuds">السماعة</string>
     <string name="nav_library">المكتبة</string>
-    <string name="nav_lab_settings">المختبر والإعدادات</string>
+    <string name="nav_lab_settings">المختبر</string>
     <string name="switch_state_on">مُفعَّل</string>
     <string name="switch_state_off">مُتوقِّف</string>
 
@@ -568,7 +568,7 @@
     <string name="oem_diag_session_selected_fmt">جلسة التشخيص: #%1$d (%2$s)</string>
     <string name="oem_diag_session_none">لا توجد جلسة تشخيص خارجية مؤهلة نشطة حالياً</string>
     <string name="oem_diag_limiter_toggle_title">محدّد الديناميكية التجريبي (مقارنة)</string>
-    <string name="oem_diag_limiter_toggle_desc">متوقف افتراضياً. يُطبّق فقط على جلسة التشخيص الخارجية المحددة ولا يغيّر إعدادات Xiaomi.</string>
+    <string name="oem_diag_limiter_toggle_desc">متوقف افتراضياً. يُطبّق فقط على جلسة التشخيص الخارجية المحددة ولا يغيّر إعدادات النظام الافتراضية.</string>
     <string name="oem_diag_copy_btn">نسخ تشخيص الصوت</string>
     <string name="oem_diag_share_btn">مشاركة التقرير</string>
     <string name="oem_diag_clip_label">تشخيص صوت HORUS</string>
@@ -600,7 +600,7 @@
     <string name="enhanced_track_copy_adb_btn">نسخ أمر التفعيل</string>
     <string name="enhanced_track_adb_copied">تم نسخ أمر التفعيل إلى الحافظة.</string>
     <string name="enhanced_track_open_notif_btn">فتح إعدادات الوصول للإشعارات</string>
-    <string name="enhanced_track_oem_setup_note">ملاحظة Android 13-16: فعّل السماح بالإعدادات المقيّدة من معلومات التطبيق عند الحاجة، وعطّل مراقبة الأذونات في هواتف OnePlus وOPPO، وفعّل تصحيح الأخطاء الأمني في Xiaomi. لا يمكن للتطبيق منح الإذن لنفسه.</string>
+    <string name="enhanced_track_oem_setup_note">ملاحظة Android 13-16: فعّل السماح بالإعدادات المقيّدة من معلومات التطبيق عند الحاجة. وفقاً للشركة المصنّعة (Samsung أو Pixel أو Xiaomi أو OnePlus أو OPPO أو realme أو vivo أو Honor)، اسمح بتشغيل البطارية بلا قيود وعطّل مراقبة الأذونات عند الطلب. لا يمكن للتطبيق منح إذن DUMP لنفسه.</string>
     <string name="univ_conf_exact_verified">طراز موثّق بدقة</string>
     <string name="univ_conf_mfg_only">الشركة المصنّعة موثّقة</string>
     <string name="univ_conf_probable">طراز محتمل</string>
@@ -746,4 +746,31 @@
     <string name="phase3_pinned_device_pa_fmt">مثبت كمضخم صوت ومسرح: %1$s</string>
     <string name="studio_dsp_status_global_and_pcm_active">نشط عالمياً ومع المسار الداخلي</string>
     <string name="studio_preamp_reset">تصفير التضخيم المسبق</string>
+    <string name="id_possible_match">تطابق محتمل</string>
+    <string name="id_generic_unidentified_bt">جهاز بلوتوث صوتي عام غير معرف</string>
+    <string name="identify_pin_device_action">تعريف أو تثبيت الجهاز</string>
+    <string name="mp_primary_host_fmt">الهاتف (%1$s)</string>
+    <string name="mp_no_secondary_device">لا يوجد جهاز ثانوي</string>
+    <string name="mp_secondary_count_fmt">أجهزة ثانوية: %1$d</string>
+    <string name="mp_profile_mode_fmt">الملف: %1$s | الوضع: %2$s</string>
+    <string name="mp_fw_lan_status_fmt">الاتصال المتعدد الأصلي: %1$s | توجيه الشبكة: %2$s</string>
+    <string name="mp_lan_active_fmt">نشط (%1$d أجهزة)</string>
+    <string name="mp_lan_off">متوقف</string>
+    <string name="mp_active_profiles_fmt">الملفات النشطة: %1$s | المسار: %2$s</string>
+    <string name="mp_none_label">لا يوجد</string>
+    <string name="mp_call_priority_label">أولوية المكالمات</string>
+    <string name="mini_player_idle_short">جاهز للتشغيل</string>
+    <string name="mini_player_browse_action">تصفح</string>
+    <string name="library_detail_pane_title">قيد التشغيل وقائمة الانتظار</string>
+    <string name="library_detail_queue_fmt">المقطع %1$d من %2$d</string>
+    <string name="genesis_bass_mode_label">وضع الجهير الاحترافي</string>
+    <string name="genesis_bass_deep_sub">جهير عميق</string>
+    <string name="genesis_bass_punchy_kick">إيقاع قوي</string>
+    <string name="genesis_bass_clean_warm">دافئ نقي</string>
+    <string name="genesis_haptic_sync_label">مزامنة اهتزاز الجهير</string>
+    <string name="genesis_haptic_off">إيقاف</string>
+    <string name="genesis_haptic_soft">ناعم</string>
+    <string name="genesis_haptic_club">قوي</string>
+    <string name="genesis_haptic_max">أقصى</string>
+    <string name="genesis_haptic_perm_unavailable">الحالة: إذن الاهتزاز غير مصرح به في إعدادات التطبيق الحالية</string>
 </resources>

@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * - ACTION_AUDIO_BECOMING_NOISY -> immediately pauses playback (e.g., Bluetooth headset disconnect)
  */
 class PlaybackFocusController {
+    var isStopped: Boolean = true
+        private set
     var manuallyPaused: Boolean = false
         private set
     var pausedByFocusLoss: Boolean = false
@@ -30,12 +32,14 @@ class PlaybackFocusController {
     }
 
     fun onUserResume() {
+        isStopped = false
         manuallyPaused = false
         pausedByFocusLoss = false
         pausedByBecomingNoisy = false
     }
 
     fun onNewPlaybackStarted() {
+        isStopped = false
         manuallyPaused = false
         pausedByFocusLoss = false
         pausedByBecomingNoisy = false
@@ -43,6 +47,7 @@ class PlaybackFocusController {
     }
 
     fun onStopped() {
+        isStopped = true
         manuallyPaused = false
         pausedByFocusLoss = false
         pausedByBecomingNoisy = false
@@ -50,6 +55,7 @@ class PlaybackFocusController {
     }
 
     fun onAudioBecomingNoisy(): FocusAction {
+        if (isStopped) return FocusAction.NONE
         pausedByFocusLoss = false
         pausedByBecomingNoisy = true
         return FocusAction.PAUSE
@@ -57,13 +63,14 @@ class PlaybackFocusController {
 
     fun onAudioFocusChange(change: Int): FocusAction = when (change) {
         AudioManager.AUDIOFOCUS_LOSS -> {
+            isStopped = true
             pausedByFocusLoss = false
             pausedByBecomingNoisy = false
             ducked = false
             FocusAction.STOP
         }
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-            if (!manuallyPaused && !pausedByBecomingNoisy) {
+            if (!isStopped && !manuallyPaused && !pausedByBecomingNoisy) {
                 pausedByFocusLoss = true
                 FocusAction.PAUSE
             } else {
@@ -71,13 +78,18 @@ class PlaybackFocusController {
             }
         }
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-            ducked = true
-            FocusAction.DUCK
+            if (isStopped) FocusAction.NONE else {
+                ducked = true
+                FocusAction.DUCK
+            }
         }
         AudioManager.AUDIOFOCUS_GAIN -> {
             val wasDucked = ducked
             ducked = false
-            if (!manuallyPaused && !pausedByBecomingNoisy && pausedByFocusLoss) {
+            if (isStopped) {
+                pausedByFocusLoss = false
+                FocusAction.NONE
+            } else if (!manuallyPaused && !pausedByBecomingNoisy && pausedByFocusLoss) {
                 pausedByFocusLoss = false
                 FocusAction.RESUME
             } else if (wasDucked) {

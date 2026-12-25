@@ -84,7 +84,6 @@ import com.horus.audiocompanion.ui.components.HorusScreenStateCard
 import com.horus.audiocompanion.ui.components.HorusScreenStateKind
 import com.horus.audiocompanion.ui.components.HorusSplGuardUiState
 import com.horus.audiocompanion.ui.components.HorusSwitch
-import com.horus.audiocompanion.ui.components.HorusUnleashedOverdriveCard
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 
 /**

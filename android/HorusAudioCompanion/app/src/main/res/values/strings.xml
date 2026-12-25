@@ -202,7 +202,7 @@
     <string name="nav_boost">Boost</string>
     <string name="nav_earbuds">Earbuds</string>
     <string name="nav_library">Library</string>
-    <string name="nav_lab_settings">Lab &amp; Settings</string>
+    <string name="nav_lab_settings">Lab</string>
     <string name="switch_state_on">On</string>
     <string name="switch_state_off">Off</string>
 
@@ -568,7 +568,7 @@
     <string name="oem_diag_session_selected_fmt">Diagnostic session: #%1$d (%2$s)</string>
     <string name="oem_diag_session_none">No eligible external diagnostic session active</string>
     <string name="oem_diag_limiter_toggle_title">Experimental DynamicsProcessing Limiter (A/B)</string>
-    <string name="oem_diag_limiter_toggle_desc">Off by default. Scoped only to the selected external diagnostic session; does not alter Xiaomi defaults.</string>
+    <string name="oem_diag_limiter_toggle_desc">Off by default. Scoped only to the selected external diagnostic session; does not alter system OEM defaults.</string>
     <string name="oem_diag_copy_btn">Copy Audio Diagnostics</string>
     <string name="oem_diag_share_btn">Share Report</string>
     <string name="oem_diag_clip_label">HORUS OEM Audio Diagnostics</string>
@@ -600,7 +600,7 @@
     <string name="enhanced_track_copy_adb_btn">Copy DUMP Command</string>
     <string name="enhanced_track_adb_copied">Copied ADB grant command to clipboard.</string>
     <string name="enhanced_track_open_notif_btn">Open Notification Access Settings</string>
-    <string name="enhanced_track_oem_setup_note">Android 13-16 note: Enable Allow restricted settings in App Info if needed. On OnePlus/OPPO/realme, enable Disable permission monitoring. On Xiaomi, enable USB debugging (Security Settings). DUMP cannot be self-granted by the app.</string>
+    <string name="enhanced_track_oem_setup_note">Android 13-16 note: Enable Allow restricted settings in App Info if needed. Depending on device brand (Samsung, Pixel, Xiaomi, OnePlus, OPPO, realme, vivo, Honor), allow unrestricted background battery and disable permission monitoring if prompted. DUMP cannot be self-granted by the app.</string>
     <string name="univ_conf_exact_verified">Exact Model Verified</string>
     <string name="univ_conf_mfg_only">Manufacturer Verified</string>
     <string name="univ_conf_probable">Probable Model</string>
@@ -746,4 +746,31 @@
     <string name="phase3_pinned_device_pa_fmt">Pinned as Subwoofer / PA: %1$s</string>
     <string name="studio_dsp_status_global_and_pcm_active">Session 0 + Internal PCM Active</string>
     <string name="studio_preamp_reset">Reset Preamp</string>
+    <string name="id_possible_match">Possible Match</string>
+    <string name="id_generic_unidentified_bt">Generic / Unidentified Bluetooth Audio</string>
+    <string name="identify_pin_device_action">Identify / Pin Device</string>
+    <string name="mp_primary_host_fmt">Phone (%1$s)</string>
+    <string name="mp_no_secondary_device">No secondary device</string>
+    <string name="mp_secondary_count_fmt">Secondary Peers: %1$d</string>
+    <string name="mp_profile_mode_fmt">Profile: %1$s | Mode: %2$s</string>
+    <string name="mp_fw_lan_status_fmt">Native FW Multipoint: %1$s | LAN Routing: %2$s</string>
+    <string name="mp_lan_active_fmt">ACTIVE (%1$d peers)</string>
+    <string name="mp_lan_off">OFF</string>
+    <string name="mp_active_profiles_fmt">Active Profiles: %1$s | Route: %2$s</string>
+    <string name="mp_none_label">None</string>
+    <string name="mp_call_priority_label">Call Priority (Mode B)</string>
+    <string name="mini_player_idle_short">Ready to play</string>
+    <string name="mini_player_browse_action">Browse</string>
+    <string name="library_detail_pane_title">Now Playing &amp; Queue</string>
+    <string name="library_detail_queue_fmt">Track %1$d of %2$d</string>
+    <string name="genesis_bass_mode_label">Pro Bass Mode</string>
+    <string name="genesis_bass_deep_sub">Deep Sub</string>
+    <string name="genesis_bass_punchy_kick">Punchy Kick</string>
+    <string name="genesis_bass_clean_warm">Clean Warm</string>
+    <string name="genesis_haptic_sync_label">Haptic Bass Sync</string>
+    <string name="genesis_haptic_off">Off</string>
+    <string name="genesis_haptic_soft">Soft</string>
+    <string name="genesis_haptic_club">Club</string>
+    <string name="genesis_haptic_max">Max</string>
+    <string name="genesis_haptic_perm_unavailable">Status: UNAVAILABLE_PERMISSION_NOT_DECLARED (VIBRATE not declared in Manifest)</string>
 </resources>

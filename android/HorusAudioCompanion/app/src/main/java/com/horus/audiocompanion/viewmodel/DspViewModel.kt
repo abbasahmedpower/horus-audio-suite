@@ -64,6 +64,12 @@ class DspViewModel @Inject constructor(
     private val autoEqController = AutoEqConnectionController(
         catalogProfiles = AutoEqCatalogResolver.loadFromAssets(appContext),
         onApplyEq = { preampDb, bands10Db ->
+            sessionBrain.controlCoordinator.dispatch(
+                com.horus.audiocompanion.audio.control.HorusControlIntent.SelectEqPreset(
+                    presetName = "AutoEQ",
+                    requestId = sessionBrain.controlCoordinator.nextRequestId(),
+                ),
+            )
             savedStateHandle[KEY_BANDS] = bands10Db.copyOf()
             val cur = sessionBrain.state.value
             sessionBrain.updateStudioDsp(
@@ -77,6 +83,11 @@ class DspViewModel @Inject constructor(
             pushToAudioEngine()
         },
         onResetFlat = {
+            sessionBrain.controlCoordinator.dispatch(
+                com.horus.audiocompanion.audio.control.HorusControlIntent.ResetEqFlat(
+                    requestId = sessionBrain.controlCoordinator.nextRequestId(),
+                ),
+            )
             val flat = FloatArray(HorusDspMath.BAND_FREQUENCIES_HZ.size) { 0.0f }
             savedStateHandle[KEY_BANDS] = flat
             val cur = sessionBrain.state.value

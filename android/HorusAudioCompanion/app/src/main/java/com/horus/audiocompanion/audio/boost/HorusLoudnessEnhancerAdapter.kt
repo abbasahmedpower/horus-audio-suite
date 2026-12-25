@@ -28,7 +28,9 @@ class HorusLoudnessEnhancerHandle(
     private val onControlLost: (AudioSessionId) -> Unit,
     override val backendType: AudioEffectBackend = AudioEffectBackend.ANDROID_LOUDNESS_ENHANCER,
 ) : HorusEffectHandle {
-    private var released = false
+    private val effectLock = Any()
+    @Volatile private var released = false
+    private var lastKnownGoodGenesisConfig: HorusGenesisMasteringConfig? = null
     private var lastReadBackMb: Int? = null
     private var lastVendorClamped: Boolean = false
 
@@ -323,7 +325,9 @@ class HorusMultiStageEffectHandle(
     private val onControlLost: (AudioSessionId) -> Unit,
     override val backendType: AudioEffectBackend,
 ) : HorusEffectHandle {
-    private var released = false
+    private val effectLock = Any()
+    @Volatile private var released = false
+    private var lastKnownGoodGenesisConfig: HorusGenesisMasteringConfig? = null
     private var lastReadBackMb: Int? = null
     private var lastVendorClamped: Boolean = false
     private var lastAppliedEqAllBandMb: Int = 0
@@ -338,6 +342,7 @@ class HorusMultiStageEffectHandle(
     private var lastDpMbcStateKey: Int = Int.MIN_VALUE
     private var lastDpPreEqHash: Int = Int.MIN_VALUE
     private var lastGenesisHash: Int = Int.MIN_VALUE
+    private var lastAppliedEngineMode: HorusMasteringEngineMode? = null
     private var lastLeMb: Int = Int.MIN_VALUE
     private var lastLeEnabled: Boolean? = null
     private var lastEqHash: Int = Int.MIN_VALUE
@@ -372,7 +377,7 @@ class HorusMultiStageEffectHandle(
         }
     }
 
-    override fun setTargetGainMillibels(mb: Int): AudioEffectStatus {
+    override fun setTargetGainMillibels(mb: Int): AudioEffectStatus = synchronized(effectLock) {
         if (released) return AudioEffectStatus.RELEASED
         val cappedDb = HorusBoostPolicy.clampGainDbFor(
             requestedDb = mb / 100.0f,
@@ -383,13 +388,13 @@ class HorusMultiStageEffectHandle(
         return applyInternal(currentParams, returnUpdateStatus = true)
     }
 
-    override fun setEnabled(enabled: Boolean): AudioEffectStatus {
+    override fun setEnabled(enabled: Boolean): AudioEffectStatus = synchronized(effectLock) {
         if (released) return AudioEffectStatus.RELEASED
         currentParams = currentParams.copy(boostEnabled = enabled)
         return applyInternal(currentParams, returnUpdateStatus = false)
     }
 
-    override fun applyDspParams(params: HorusExternalDspParams): AudioEffectStatus {
+    override fun applyDspParams(params: HorusExternalDspParams): AudioEffectStatus = synchronized(effectLock) {
         if (released) return AudioEffectStatus.RELEASED
         val cappedDb = HorusBoostPolicy.clampGainDbFor(
             requestedDb = params.targetGainDb,
@@ -444,11 +449,26 @@ class HorusMultiStageEffectHandle(
         // Stage 1: Single DynamicsProcessing (5-Stage Genesis Mastering OR R12-Fix1 standard)
         if (dpLocal != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val genesisCfg = AndroidLoudnessEnhancerFactory.genesisMasteringConfig
+            val prevTierName = lastAppliedEngineMode?.name ?: "NONE"
+            if (lastAppliedEngineMode != genesisCfg.engineMode) {
+                // Invalidate all cross-mode delta caches so every stage writes fresh values on tier switch
+                lastGenesisHash = Int.MIN_VALUE
+                lastDpInputGainDb = Float.NaN
+                lastDpPreEqHash = Int.MIN_VALUE
+                lastDpMbcStateKey = Int.MIN_VALUE
+                lastDpLimiterConfigured = false
+                lastDpLimiterZoneKey = Int.MIN_VALUE
+                lastAppliedEngineMode = genesisCfg.engineMode
+            }
             if (genesisCfg.engineMode == HorusMasteringEngineMode.GENESIS_DP) {
                 runCatching {
                     val effectiveIdx = if (params.boostEnabled && !params.muted) {
-                        val requestedFromDb = ((params.targetGainDb / 30.0f) * 1000.0f).roundToInt().coerceIn(0, 1000)
-                        maxOf(AndroidLoudnessEnhancerFactory.lastRequestedBoostIndex.coerceIn(0, 1000), requestedFromDb)
+                        val storedIdx = AndroidLoudnessEnhancerFactory.lastRequestedBoostIndex.coerceIn(0, 1000)
+                        if (storedIdx > 0) {
+                            storedIdx
+                        } else {
+                            ((params.targetGainDb / 30.0f) * 1000.0f).roundToInt().coerceIn(0, 1000)
+                        }
                     } else {
                         0
                     }
@@ -460,18 +480,41 @@ class HorusMultiStageEffectHandle(
                     )
                     val vocalProb = AndroidLoudnessEnhancerFactory.genesisVocalProbability
                     val plan = HorusGenesisDpPlanner.buildPlan(planCfg, vocalProb)
-                    val dpWantEnabled = params.muted || (params.boostEnabled && effectiveIdx > 0) ||
-                        abs(planCfg.preampDb) > 0.05f || planCfg.bassBoostStrength > 0
-                    val genHash = planCfg.hashCode() * 31 + (vocalProb * 100).roundToInt() * 17 + (if (params.muted) 7 else 0) + (if (dpWantEnabled) 3 else 0)
+                    val suppressedForOwnedPcm = sessionId.id == 0 && AndroidLoudnessEnhancerFactory.suppressSessionZeroForOwnedPcm
+                    val eqActive = HorusMultiStageDspMapper.hasActiveEq(params) || params.nightModeEnabled
+                    val dpWantEnabled = !suppressedForOwnedPcm && (
+                        params.muted || (params.boostEnabled && effectiveIdx > 0) ||
+                            abs(planCfg.preampDb) > 0.05f || planCfg.bassBoostStrength > 0 || eqActive
+                        )
+                    val eqHash = tenBands.contentHashCode()
+                    val genHash = planCfg.hashCode() * 31 + (vocalProb * 100).roundToInt() * 17 +
+                        eqHash * 13 + (if (params.muted) 7 else 0) + (if (dpWantEnabled) 3 else 0)
                     if (genHash != lastGenesisHash) {
-                        val inGain = if (params.muted) -96.0f else plan.inputGainDb
+                        val inGain = when {
+                            params.muted -> -96.0f
+                            !dpWantEnabled -> 0.0f
+                            else -> plan.inputGainDb
+                        }
                         dpLocal.setInputGainAllChannelsTo(inGain)
 
+                        var preEqBand0Written = 0.0f
                         val preEq = DynamicsProcessing.Eq(true, dpWantEnabled, HorusGenesisDpPlanner.BAND_COUNT)
                         for (b in 0 until HorusGenesisDpPlanner.BAND_COUNT) {
+                            val cutoff = HorusGenesisDpPlanner.BAND_CUTOFFS_HZ[b]
+                            val userEqDb = if (dpWantEnabled && eqActive) {
+                                HorusMultiStageDspMapper.interpolateBandGainDb(cutoff, tenBands)
+                            } else {
+                                0.0f
+                            }
+                            val bandGain = if (dpWantEnabled) {
+                                (plan.preEqBandsDb[b] + userEqDb).coerceIn(-15.0f, 15.0f)
+                            } else {
+                                0.0f
+                            }
+                            if (b == 0) preEqBand0Written = bandGain
                             preEq.setBand(
                                 b,
-                                DynamicsProcessing.EqBand(dpWantEnabled, HorusGenesisDpPlanner.BAND_CUTOFFS_HZ[b], plan.preEqBandsDb[b]),
+                                DynamicsProcessing.EqBand(dpWantEnabled, cutoff, bandGain),
                             )
                         }
                         dpLocal.setPreEqAllChannelsTo(preEq)
@@ -491,8 +534,8 @@ class HorusMultiStageEffectHandle(
                                     mb.kneeWidthDb,
                                     mb.noiseGateThresholdDb,
                                     mb.expanderRatio,
-                                    mb.preGainDb,
-                                    mb.postGainDb,
+                                    if (dpWantEnabled) mb.preGainDb else 0.0f,
+                                    if (dpWantEnabled) mb.postGainDb else 0.0f,
                                 ),
                             )
                         }
@@ -502,7 +545,11 @@ class HorusMultiStageEffectHandle(
                         for (b in 0 until HorusGenesisDpPlanner.BAND_COUNT) {
                             postEq.setBand(
                                 b,
-                                DynamicsProcessing.EqBand(dpWantEnabled, HorusGenesisDpPlanner.BAND_CUTOFFS_HZ[b], plan.postEqBandsDb[b]),
+                                DynamicsProcessing.EqBand(
+                                    dpWantEnabled,
+                                    HorusGenesisDpPlanner.BAND_CUTOFFS_HZ[b],
+                                    if (dpWantEnabled) plan.postEqBandsDb[b] else 0.0f,
+                                ),
                             )
                         }
                         dpLocal.setPostEqAllChannelsTo(postEq)
@@ -517,12 +564,33 @@ class HorusMultiStageEffectHandle(
                                 lim.releaseMs,
                                 lim.ratio,
                                 lim.thresholdDbfs,
-                                lim.postGainDb,
+                                if (dpWantEnabled) lim.postGainDb else 0.0f,
                             ),
                         )
                         lastGenesisHash = genHash
+                        lastKnownGoodGenesisConfig = planCfg
+                        runCatching {
+                            android.util.Log.i(
+                                "HorusBoost",
+                                "LIVE_HOT_APPLY sid=${sessionId.id} prevTier=$prevTierName newTier=${genesisCfg.engineMode.name} " +
+                                    "route=${planCfg.routeProfile.name} inputGainDb=${"%.1f".format(inGain)} " +
+                                    "preEqBand0Db=${"%.1f".format(preEqBand0Written)} bassDb=${planCfg.bassBoostStrength} " +
+                                    "eqHash=$eqHash reappliedLive=true",
+                            )
+                        }
                     }
 
+                    // Gate 1 (AUD-03): Truthful Session-0 contention detection (never mask external booster conflict as DISABLED)
+                    val dpHasCtrl = runCatching { dpLocal.hasControl() }.getOrDefault(false)
+                    if (dpWantEnabled && !dpHasCtrl) {
+                        anyFailed = true
+                        runCatching {
+                            android.util.Log.w(
+                                "HorusBoost",
+                                "GENESIS_DP_CONTROL_CONFLICT sid=${sessionId.id} hasControl=false (external booster or OEM effect holds Session 0)",
+                            )
+                        }
+                    }
                     if (lastDpEnabled != dpWantEnabled) {
                         val res = dpLocal.setEnabled(dpWantEnabled)
                         if (dpWantEnabled && res == AudioEffect.SUCCESS && dpLocal.enabled) {
@@ -579,32 +647,53 @@ class HorusMultiStageEffectHandle(
                     }
                 }.onFailure { t ->
                     anyFailed = true
-                    HorusLog.log("HorusLoudness", "GENESIS_DP apply failed sid=${sessionId.id}: ${t.javaClass.simpleName}: ${t.message}")
-                    runCatching { android.util.Log.w("HorusBoost", "GENESIS_DP_APPLY_FAILED sid=${sessionId.id} err=${t.javaClass.simpleName}: ${t.message}") }
+                    // Gate B Transactional Rollback: revert to last known-good Genesis config on any HAL exception
+                    lastKnownGoodGenesisConfig?.let { rollbackCfg ->
+                        AndroidLoudnessEnhancerFactory.genesisMasteringConfig = rollbackCfg
+                        lastGenesisHash = Int.MIN_VALUE
+                    }
+                    HorusLog.log("HorusLoudness", "GENESIS_DP apply failed sid=${sessionId.id} (rolled back): ${t.javaClass.simpleName}: ${t.message}")
+                    runCatching { android.util.Log.w("HorusBoost", "GENESIS_DP_APPLY_FAILED_ROLLBACK sid=${sessionId.id} err=${t.javaClass.simpleName}: ${t.message}") }
                 }
             } else {
                 runCatching {
+                val dpCfg = runCatching { dpLocal.config }.getOrNull()
+                val actualPreEqBands = dpCfg?.preEqBandCount ?: HorusMultiStageDspMapper.DP_EQ_BAND_COUNT
+                val actualMbcBands = dpCfg?.mbcBandCount ?: HorusMultiStageDspMapper.DP_MBC_BAND_COUNT
+                val actualPostEqBands = if (dpCfg?.isPostEqInUse == true) dpCfg.postEqBandCount else 0
+
                 if (lastDpInputGainDb != stages.dpInputGainDb) {
                     dpLocal.setInputGainAllChannelsTo(stages.dpInputGainDb)
                     lastDpInputGainDb = stages.dpInputGainDb
                 }
 
+                // Zero Post-EQ explicitly whenever running non-Genesis mode on a Post-EQ-capable DP
+                if (actualPostEqBands > 0) {
+                    val zeroPostEq = DynamicsProcessing.Eq(true, false, actualPostEqBands)
+                    for (b in 0 until actualPostEqBands) {
+                        val cutoff = HorusGenesisDpPlanner.BAND_CUTOFFS_HZ.getOrElse(b) { 20000.0f }
+                        zeroPostEq.setBand(b, DynamicsProcessing.EqBand(false, cutoff, 0.0f))
+                    }
+                    dpLocal.setPostEqAllChannelsTo(zeroPostEq)
+                }
+
                 val useDpPreEq = HorusMultiStageDspMapper.hasActiveEq(params) || params.nightModeEnabled || params.bassStrength > 0
-                val preEqHash = (if (useDpPreEq) 1 else 0) * 31 + params.bassStrength * 17 + tenBands.contentHashCode()
+                val preEqHash = (if (useDpPreEq) 1 else 0) * 31 + params.bassStrength * 17 + tenBands.contentHashCode() + actualPreEqBands * 7
+                var preEqBand0Written = 0.0f
                 if (preEqHash != lastDpPreEqHash) {
                     val bassFrac = (params.bassStrength.coerceIn(0, 1000) / 1000.0f)
-                    val preEq = DynamicsProcessing.Eq(useDpPreEq, useDpPreEq, HorusMultiStageDspMapper.DP_EQ_BAND_COUNT)
-                    for (i in 0 until HorusMultiStageDspMapper.DP_EQ_BAND_COUNT) {
+                    val preEq = DynamicsProcessing.Eq(true, useDpPreEq, actualPreEqBands)
+                    for (i in 0 until actualPreEqBands) {
+                        val cutoff = if (actualPreEqBands == HorusGenesisDpPlanner.BAND_COUNT) {
+                            HorusGenesisDpPlanner.BAND_CUTOFFS_HZ[i]
+                        } else {
+                            HorusDspMath.PLATFORM_EQ_CUTOFF_HZ.getOrElse(i) { 16000.0f }
+                        }
                         val bassLift = when (i) { 0 -> 8.0f * bassFrac; 1 -> 6.0f * bassFrac; 2 -> 3.0f * bassFrac; else -> 0f }
-                        val bandGain = (tenBands[i] + bassLift).coerceIn(-15.0f, 15.0f)
-                        preEq.setBand(
-                            i,
-                            DynamicsProcessing.EqBand(
-                                useDpPreEq,
-                                HorusDspMath.PLATFORM_EQ_CUTOFF_HZ[i],
-                                if (useDpPreEq) bandGain else 0.0f,
-                            ),
-                        )
+                        val eqVal = if (actualPreEqBands == tenBands.size) tenBands[i] else HorusMultiStageDspMapper.interpolateBandGainDb(cutoff, tenBands)
+                        val bandGain = if (useDpPreEq) (eqVal + bassLift).coerceIn(-15.0f, 15.0f) else 0.0f
+                        if (i == 0) preEqBand0Written = bandGain
+                        preEq.setBand(i, DynamicsProcessing.EqBand(useDpPreEq, cutoff, bandGain))
                     }
                     dpLocal.setPreEqAllChannelsTo(preEq)
                     lastDpPreEqHash = preEqHash
@@ -612,14 +701,19 @@ class HorusMultiStageEffectHandle(
 
                 val mbcInUse = params.nightModeEnabled || (params.boostEnabled && params.targetGainDb > 0.1f)
                 val stageProfile = HorusExtremeBoostCurve.resolveDynamicsStageProfile(params.targetGainDb)
-                val mbcKey = (if (mbcInUse) 4 else 0) + (if (params.nightModeEnabled) 1 else 0) + stageProfile.zone.ordinal * 8
+                val mbcKey = (if (mbcInUse) 4 else 0) + (if (params.nightModeEnabled) 1 else 0) + stageProfile.zone.ordinal * 8 + actualMbcBands * 31
                 if (mbcKey != lastDpMbcStateKey) {
-                    val mbc = DynamicsProcessing.Mbc(mbcInUse, mbcInUse, HorusMultiStageDspMapper.DP_MBC_BAND_COUNT)
-                    for (b in 0 until HorusMultiStageDspMapper.DP_MBC_BAND_COUNT) {
+                    val mbc = DynamicsProcessing.Mbc(true, mbcInUse, actualMbcBands)
+                    for (b in 0 until actualMbcBands) {
+                        val cutoff = if (actualMbcBands == HorusGenesisDpPlanner.BAND_COUNT) {
+                            HorusGenesisDpPlanner.BAND_CUTOFFS_HZ[b]
+                        } else {
+                            HorusMultiStageDspMapper.mbcCutoffHz(b)
+                        }
                         val band = if (params.nightModeEnabled) {
                             DynamicsProcessing.MbcBand(
                                 true,
-                                HorusMultiStageDspMapper.mbcCutoffHz(b),
+                                cutoff,
                                 8.0f,
                                 180.0f,
                                 6.0f,
@@ -631,10 +725,9 @@ class HorusMultiStageEffectHandle(
                                 4.0f,
                             )
                         } else {
-                            // R12-Fix1/Fix4: zone-tuned MBC (Clean 2.5:1, Pro Turbo 4.0:1, Extreme 6.0:1), postGain = 0.0 dB
                             DynamicsProcessing.MbcBand(
                                 mbcInUse,
-                                HorusMultiStageDspMapper.mbcCutoffHz(b),
+                                cutoff,
                                 stageProfile.mbcAttackMs,
                                 stageProfile.mbcReleaseMs,
                                 stageProfile.mbcRatio,
@@ -643,7 +736,7 @@ class HorusMultiStageEffectHandle(
                                 -85.0f,
                                 1.0f,
                                 0.0f,
-                                stageProfile.mbcPostGainDb,
+                                if (mbcInUse) stageProfile.mbcPostGainDb else 0.0f,
                             )
                         }
                         mbc.setBand(b, band)
@@ -681,6 +774,23 @@ class HorusMultiStageEffectHandle(
                     }
                 } else if (stages.dpEnabled && dpLocal.enabled) {
                     anyEnabled = true
+                }
+                val cleanRb = if (stages.dpEnabled && !params.muted) stages.dpInputGainDb else 0.0f
+                AndroidLoudnessEnhancerFactory.lastGenesisInGainReadbackDb = cleanRb
+                AndroidLoudnessEnhancerFactory.lastGenesisLimPostReadbackDb = 0.0f
+                AndroidLoudnessEnhancerFactory.lastGenesisTotalCumulativeDb = cleanRb
+                AndroidLoudnessEnhancerFactory.lastGenesisRequestedCumulativeDb = cleanRb
+                AndroidLoudnessEnhancerFactory.lastGenesisStageBreakdown =
+                    "CleanIn+${"%.1f".format(cleanRb)} | PreEQ=${if (useDpPreEq) "ON" else "OFF"} | PostEQ=0.0"
+                lastReadBackMb = (cleanRb * 100.0f).roundToInt()
+                runCatching {
+                    android.util.Log.i(
+                        "HorusBoost",
+                        "LIVE_HOT_APPLY sid=${sessionId.id} prevTier=$prevTierName newTier=${genesisCfg.engineMode.name} " +
+                            "route=${genesisCfg.routeProfile.name} inputGainDb=${"%.1f".format(stages.dpInputGainDb)} " +
+                            "preEqBand0Db=${"%.1f".format(preEqBand0Written)} bassDb=${params.bassStrength} " +
+                            "eqHash=${tenBands.contentHashCode()} reappliedLive=true",
+                    )
                 }
             }.onFailure { t ->
                 anyFailed = true
@@ -721,8 +831,10 @@ class HorusMultiStageEffectHandle(
                     runCatching {
                         android.util.Log.i(
                             "HorusBoost",
-                            "LE_READBACK sid=${sessionId.id} tier=$powerTier reqMb=$targetLeMb appliedMb=$appliedMb " +
-                                "readBackMb=$readBackMb clamped=$clamped",
+                            "LIVE_HOT_APPLY sid=${sessionId.id} prevTier=$powerTier newTier=${AndroidLoudnessEnhancerFactory.genesisMasteringConfig.engineMode.name} " +
+                                "route=${AndroidLoudnessEnhancerFactory.genesisMasteringConfig.routeProfile.name} " +
+                                "inputGainDb=${"%.1f".format(appliedMb / 100.0f)} preEqBand0Db=0.0 bassDb=${params.bassStrength} " +
+                                "eqHash=${tenBands.contentHashCode()} reappliedLive=true readBackMb=$readBackMb clamped=$clamped",
                         )
                     }
                 }
@@ -918,7 +1030,7 @@ class HorusMultiStageEffectHandle(
 
     override fun appliedEqAllBandGainMb(): Int = if (released) 0 else lastAppliedEqAllBandMb
 
-    override fun release(): AudioEffectStatus {
+    override fun release(): AudioEffectStatus = synchronized(effectLock) {
         if (released) return AudioEffectStatus.RELEASED
         released = true
         runCatching { enhancer?.setControlStatusListener(null); enhancer?.enabled = false; enhancer?.release() }
@@ -988,6 +1100,9 @@ class AndroidLoudnessEnhancerFactory : HorusAudioEffectFactory {
 
         @Volatile
         var lastGenesisDolbyDetected: Boolean = false
+
+        @Volatile
+        var suppressSessionZeroForOwnedPcm: Boolean = false
 
         /**
          * Read-only Dolby Atmos (`DAP`) detection via public `AudioEffect.queryEffects()`.

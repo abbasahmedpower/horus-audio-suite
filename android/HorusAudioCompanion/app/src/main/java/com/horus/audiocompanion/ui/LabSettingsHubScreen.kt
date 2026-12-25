@@ -1,5 +1,6 @@
 package com.horus.audiocompanion.ui
 
+import androidx.activity.compose.BackHandler
 import com.horus.audiocompanion.media.video.HorusVideoPlayerMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -88,6 +89,9 @@ fun LabSettingsHubScreen(
     onToggleAiRuntime: (Boolean) -> Unit = {},
 ) {
     var activeSegment by remember(initialSegment) { mutableStateOf(initialSegment) }
+    BackHandler(enabled = activeSegment != LabSettingsSegment.DIAGNOSTICS) {
+        activeSegment = LabSettingsSegment.DIAGNOSTICS
+    }
     val segments = LabSettingsSegment.entries
 
     Column(

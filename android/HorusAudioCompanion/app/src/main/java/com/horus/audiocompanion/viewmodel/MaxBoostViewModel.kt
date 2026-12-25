@@ -68,14 +68,8 @@ class MaxBoostViewModel @Inject constructor(
     }
 
     fun setBoostIndex(boostIndex: Int) {
+        // Gate 1 (AUD-01): Single unified dispatch via controller.state collector (eliminates double-dispatch)
         controller.setBoostIndex(boostIndex)
-        val cur = controller.state.value
-        val optIn = cur.extremeBoostUnlocked || cur.policyTier == com.horus.audiocompanion.audio.boost.BoostPolicyTier.LAB
-        sessionBrain.syncExtremeBoostIndex(
-            enabled = cur.volumeBoostEnabled,
-            boostIndex = cur.boostIndex,
-            extremeOptIn = optIn,
-        )
     }
 
     fun setPreferredSessionZeroBackend(mode: com.horus.audiocompanion.audio.boost.SessionZeroBackendMode) {

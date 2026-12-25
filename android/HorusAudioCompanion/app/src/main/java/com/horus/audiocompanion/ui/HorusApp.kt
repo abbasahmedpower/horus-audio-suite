@@ -263,10 +263,11 @@ fun HorusApp(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = stringResource(R.string.developer_signature),
+                                text = sessionBrainState.activeRouteKey.outputRoute,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.secondary,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -323,7 +324,14 @@ fun HorusApp(
                                     selected = selectedIndex == idx,
                                     onClick = { horusVm.selectTab(idx) },
                                     icon = { Icon(tabIcon(tab), contentDescription = stringResource(tab.labelRes)) },
-                                    label = { Text(stringResource(tab.labelRes)) },
+                                    label = {
+                                        Text(
+                                            text = stringResource(tab.labelRes),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -344,7 +352,14 @@ fun HorusApp(
                                     selected = selectedIndex == idx,
                                     onClick = { horusVm.selectTab(idx) },
                                     icon = { Icon(tabIcon(tab), contentDescription = stringResource(tab.labelRes)) },
-                                    label = { Text(stringResource(tab.labelRes)) },
+                                    label = {
+                                        Text(
+                                            text = stringResource(tab.labelRes),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -560,6 +575,9 @@ fun HorusApp(
                                         HorusVideoPlayerMode.ASK -> pendingAskPlayAction = uri to { onPlayIptvStream(uri) }
                                     }
                                 },
+                                showListDetail = adaptiveSpec.useListDetailLayout,
+                                hingeGapDp = adaptiveSpec.hingeGapDp,
+                                startPaneWeight = adaptiveSpec.startPaneWeight,
                             )
                             HorusNavTab.LAB_SETTINGS -> LabSettingsHubScreen(
                                 initialSegment = labInitialSegment,

@@ -13,6 +13,8 @@ enum class OemBatteryProfile {
     VIVO_ORIGIN_FUNTOUCH,
     ONEPLUS_OPPO_REALME,
     SAMSUNG_ONEUI,
+    GOOGLE_PIXEL,
+    HONOR_HUAWEI,
     GENERIC_ANDROID,
 }
 
@@ -27,9 +29,10 @@ data class OemBatteryChecklist(
 )
 
 /**
- * Pure JVM-testable OEM background-survival guidance (Task 7):
- * Provides concrete, actionable steps for Xiaomi/HyperOS and vivo/FuntouchOS without
- * using fake keep-alive hacks or 1-pixel activities.
+ * Pure JVM-testable cross-OEM Android background-survival guidance:
+ * Provides vendor-neutral and OEM-specific steps across Samsung, Pixel, Xiaomi,
+ * OnePlus/OPPO/realme, vivo/iQOO, Honor/Huawei, and generic Android devices without
+ * fake keep-alive hacks.
  */
 object OemBatteryGuidance {
     fun detectProfile(manufacturer: String = Build.MANUFACTURER.orEmpty()): OemBatteryProfile {
@@ -39,6 +42,8 @@ object OemBatteryGuidance {
             m.contains("vivo") || m.contains("iqoo") -> OemBatteryProfile.VIVO_ORIGIN_FUNTOUCH
             m.contains("oneplus") || m.contains("oppo") || m.contains("realme") -> OemBatteryProfile.ONEPLUS_OPPO_REALME
             m.contains("samsung") -> OemBatteryProfile.SAMSUNG_ONEUI
+            m.contains("google") || m.contains("pixel") -> OemBatteryProfile.GOOGLE_PIXEL
+            m.contains("honor") || m.contains("huawei") -> OemBatteryProfile.HONOR_HUAWEI
             else -> OemBatteryProfile.GENERIC_ANDROID
         }
     }
@@ -111,6 +116,36 @@ object OemBatteryGuidance {
                 stepsAr = listOf(
                     "معلومات التطبيق ← البطارية ← اختر «غير مقيد».",
                     "أزل حورس من قائمة التطبيقات النائمة في العناية بالجهاز.",
+                ),
+            )
+            OemBatteryProfile.GOOGLE_PIXEL -> OemBatteryChecklist(
+                profile = profile,
+                manufacturerLabel = manufacturer.ifBlank { "Google Pixel" },
+                ignoringBatteryOptimizations = ignoringBatteryOptimizations,
+                titleEn = "Google Pixel Battery Protection",
+                titleAr = "حماية البطارية (Google Pixel)",
+                stepsEn = listOf(
+                    "Open App Info -> App battery usage -> allow background usage and select 'Unrestricted'.",
+                    "Keep Adaptive Battery from restricting HORUS while audio boost is active.",
+                ),
+                stepsAr = listOf(
+                    "افتح معلومات التطبيق ← استخدام بطارية التطبيق ← اسمح بالعمل في الخلفية واختر «غير مقيد».",
+                    "تجنّب تقييد البطارية التكيفية لتطبيق حورس أثناء تفعيل تعزيز الصوت.",
+                ),
+            )
+            OemBatteryProfile.HONOR_HUAWEI -> OemBatteryChecklist(
+                profile = profile,
+                manufacturerLabel = manufacturer.ifBlank { "Honor / Huawei" },
+                ignoringBatteryOptimizations = ignoringBatteryOptimizations,
+                titleEn = "Honor MagicOS / Huawei EMUI Battery Protection",
+                titleAr = "حماية البطارية (Honor MagicOS / Huawei EMUI)",
+                stepsEn = listOf(
+                    "Open Settings -> Battery -> App launch -> switch HORUS to 'Manage manually'.",
+                    "Enable Auto-launch, Secondary launch, and Run in background for HORUS.",
+                ),
+                stepsAr = listOf(
+                    "افتح الإعدادات ← البطارية ← تشغيل التطبيقات ← حوّل حورس إلى «إدارة يدوياً».",
+                    "فعّل التشغيل التلقائي والتشغيل الثانوي والتشغيل في الخلفية لتطبيق حورس.",
                 ),
             )
             OemBatteryProfile.GENERIC_ANDROID -> OemBatteryChecklist(

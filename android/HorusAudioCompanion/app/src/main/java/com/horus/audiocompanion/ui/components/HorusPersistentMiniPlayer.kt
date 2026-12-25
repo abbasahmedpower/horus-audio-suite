@@ -77,10 +77,11 @@ fun HorusPersistentMiniPlayer(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = activeTrack?.title ?: stringResource(R.string.mini_player_idle),
+                    text = activeTrack?.title ?: stringResource(R.string.mini_player_idle_short),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (boostEnabled && boostedSessionActive && effectiveBoostDb > 0.05f) {
@@ -89,11 +90,20 @@ fun HorusPersistentMiniPlayer(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            if (activeTrack != null) {
+            if (activeTrack == null) {
+                Text(
+                    text = stringResource(R.string.mini_player_browse_action),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            } else {
                 IconButton(
                     onClick = onTogglePlayPause,
                     modifier = Modifier.defaultMinSize(

@@ -50,3 +50,7 @@ Thumbs.db
 .idea/
 .idea/workspace.xml
 .vs/
+
+Python/
+appdata/
+dist/*.apk
