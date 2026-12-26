@@ -66,7 +66,7 @@ object HorusAncAcceptanceReportGenerator {
                 acousticResidualReductionDb = measuredAcousticReductionDb,
                 calibratedCouplerId = calibratedCouplerId,
                 measurementClassification = "ACOUSTIC_CALIBRATED ($calibratedCouplerId)",
-                acousticAncVerified = measuredAcousticReductionDb!! > 0.0f,
+                acousticAncVerified = (measuredAcousticReductionDb ?: 0.0f) > 0.0f,
                 honestyVerdictSummary = "Acoustic residual reduction measured on calibrated coupler $calibratedCouplerId with measured loop delay.",
             )
         } else {

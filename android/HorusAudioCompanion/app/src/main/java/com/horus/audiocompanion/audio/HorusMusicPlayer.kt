@@ -746,7 +746,13 @@ class HorusMusicPlayer(
                 }
 
                 extractor.selectTrack(audioTrackIdx)
-                val mime = mediaFormat.getString(MediaFormat.KEY_MIME)!!
+                val mime = mediaFormat.getString(MediaFormat.KEY_MIME)?.takeIf { it.isNotBlank() }
+                if (mime == null) {
+                    if (sessionGen.get() == mySessionId) {
+                        _state.value = _state.value.copy(errorMessage = "Audio stream MIME type missing")
+                    }
+                    return@thread
+                }
                 var sampleRate = mediaFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                 var channels = mediaFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                 var pcmEncoding = if (mediaFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
@@ -827,14 +833,16 @@ class HorusMusicPlayer(
                     if (!sawInputEos) {
                         val inIdx = codec.dequeueInputBuffer(10_000)
                         if (inIdx >= 0) {
-                            val inBuf = codec.getInputBuffer(inIdx)!!
-                            val sampleSize = extractor.readSampleData(inBuf, 0)
-                            if (sampleSize < 0) {
-                                codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                                sawInputEos = true
-                            } else {
-                                codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime, 0)
-                                extractor.advance()
+                            val inBuf = codec.getInputBuffer(inIdx)
+                            if (inBuf != null) {
+                                val sampleSize = extractor.readSampleData(inBuf, 0)
+                                if (sampleSize < 0) {
+                                    codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                    sawInputEos = true
+                                } else {
+                                    codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime, 0)
+                                    extractor.advance()
+                                }
                             }
                         }
                     }

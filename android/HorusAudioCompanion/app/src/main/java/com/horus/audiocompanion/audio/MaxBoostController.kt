@@ -117,6 +117,7 @@ class MaxBoostController(
 
     private val _state = MutableStateFlow(MaxBoostUiState())
     val state: StateFlow<MaxBoostUiState> = _state.asStateFlow()
+    private val userMutatedBoost = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val _truthSnapshot = MutableStateFlow(BoostTruthSnapshot())
     val truthSnapshot: StateFlow<BoostTruthSnapshot> = _truthSnapshot.asStateFlow()
@@ -138,18 +139,20 @@ class MaxBoostController(
 
         scope.launch {
             val savedEnabled = prefs.maxBoostEnabled.first()
-            val savedPercent = prefs.maxBoostPercent.first()
+            val savedIndex = prefs.maxBoostIndex.first()
             val savedOverlay = prefs.overlayEnabled.first()
             val initialSettings = prefs.settingsSnapshot.first()
+            if (userMutatedBoost.get()) return@launch
             val maxLimitDb = initialSettings.maxBoostLimitDb.coerceIn(6.0f, 120.0f)
             val userTier = HorusBoostPolicy.tierForMaxLimitDb(maxLimitDb)
             val optIn = ExtremeBoostOptIn(initialSettings.extremeBoostUnlocked || userTier == BoostPolicyTier.LAB)
-            val initialBoostIndex = HorusExtremeBoostCurve.clampIndex(savedPercent * 10, optIn).value
+            val initialBoostIndex = HorusExtremeBoostCurve.clampIndex(savedIndex, optIn).value
+            val legacyPct = (initialBoostIndex / 10).coerceIn(0, 100)
             val reqDb = HorusExtremeBoostCurve.indexToRequestedGainDb(initialBoostIndex, optIn).db
-            musicPlayer.setMaxBoost(savedEnabled, savedPercent, userTier)
+            musicPlayer.setMaxBoost(savedEnabled, legacyPct, userTier)
             _state.value = _state.value.copy(
                 volumeBoostEnabled = savedEnabled,
-                volumeBoostPercent = savedPercent,
+                volumeBoostPercent = legacyPct,
                 boostIndex = initialBoostIndex,
                 policyTier = userTier,
                 userMaxBoostLimitDb = maxLimitDb,
@@ -166,11 +169,13 @@ class MaxBoostController(
         scope.launch {
             prefs.settingsSnapshot.collect { settings ->
                 val maxLimitDb = settings.maxBoostLimitDb.coerceIn(6.0f, 120.0f)
+                val isInitialEmission = lastSeenSettingsMaxLimitDb == null
                 val settingsChanged = lastSeenSettingsMaxLimitDb != maxLimitDb ||
                     lastSeenSettingsExtremeUnlocked != settings.extremeBoostUnlocked
                 if (!settingsChanged) return@collect
                 lastSeenSettingsMaxLimitDb = maxLimitDb
                 lastSeenSettingsExtremeUnlocked = settings.extremeBoostUnlocked
+                if (isInitialEmission && userMutatedBoost.get()) return@collect
 
                 val userTier = HorusBoostPolicy.tierForMaxLimitDb(maxLimitDb)
                 val cur = _state.value
@@ -246,6 +251,7 @@ class MaxBoostController(
     }
 
     fun setPolicyTier(tier: BoostPolicyTier) {
+        userMutatedBoost.set(true)
         val cur = _state.value
         val targetIdx = when (tier) {
             BoostPolicyTier.DEFAULT_SAFE -> 200
@@ -267,6 +273,7 @@ class MaxBoostController(
         _state.value = cur.copy(
             volumeBoostEnabled = nextEnabled,
             policyTier = tier,
+            extremeBoostUnlocked = cur.extremeBoostUnlocked || tier == BoostPolicyTier.LAB,
             boostIndex = clampedIdx,
             volumeBoostPercent = legacyPct,
             userMaxBoostLimitDb = tier.maxGainDb,
@@ -274,12 +281,16 @@ class MaxBoostController(
         )
         recomputeDspState(musicPlayer.state.value)
         scope.launch {
+            if (tier == BoostPolicyTier.LAB) {
+                prefs.setExtremeBoostUnlocked(true)
+            }
             prefs.setMaxBoostEnabled(nextEnabled)
-            prefs.setMaxBoostPercent(legacyPct)
+            prefs.setMaxBoostIndex(clampedIdx)
         }
     }
 
     fun setExtremeBoostUnlocked(unlocked: Boolean) {
+        userMutatedBoost.set(true)
         scope.launch {
             prefs.setExtremeBoostUnlocked(unlocked)
         }
@@ -310,7 +321,7 @@ class MaxBoostController(
         recomputeDspState(musicPlayer.state.value)
         scope.launch {
             prefs.setMaxBoostEnabled(nextEnabled)
-            prefs.setMaxBoostPercent(legacyPct)
+            prefs.setMaxBoostIndex(clampedIdx)
         }
     }
 
@@ -335,6 +346,7 @@ class MaxBoostController(
     }
 
     fun setVolumeBoostEnabled(enabled: Boolean) {
+        userMutatedBoost.set(true)
         val cur = _state.value
         val optIn = ExtremeBoostOptIn(cur.extremeBoostUnlocked || cur.policyTier == BoostPolicyTier.LAB)
         val clampedIdx = HorusExtremeBoostCurve.clampIndex(cur.boostIndex, optIn).value
@@ -352,6 +364,7 @@ class MaxBoostController(
     }
 
     fun setBoostIndex(rawIndex: Int) {
+        userMutatedBoost.set(true)
         val cur = _state.value
         val optIn = ExtremeBoostOptIn(cur.extremeBoostUnlocked || cur.policyTier == BoostPolicyTier.LAB)
         val clampedIdx = HorusExtremeBoostCurve.clampIndex(rawIndex, optIn).value
@@ -381,7 +394,7 @@ class MaxBoostController(
         recomputeDspState(musicPlayer.state.value)
         scope.launch {
             prefs.setMaxBoostEnabled(nextEnabled)
-            prefs.setMaxBoostPercent(legacyPct)
+            prefs.setMaxBoostIndex(clampedIdx)
         }
     }
 

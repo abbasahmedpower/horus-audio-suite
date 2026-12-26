@@ -69,6 +69,49 @@
     public static ** valueOf(java.lang.String);
 }
 
+# ------------------------------------------------------------------------------
+# 6. On-Device AI Runtimes — Verified ONNX Runtime (1.19.2) & LiteRT (1.4.2) JNI Contracts
+#    (Backed by symbol audit of libonnxruntime4j_jni.so and litert-1.4.2.aar)
+# ------------------------------------------------------------------------------
+-keep class ai.onnxruntime.OnnxRuntime { *; }
+-keep class ai.onnxruntime.OrtEnvironment { *; }
+-keep class ai.onnxruntime.OrtSession { *; }
+-keep class ai.onnxruntime.OrtSession$SessionOptions { *; }
+-keep class ai.onnxruntime.OrtSession$Result { *; }
+-keep class ai.onnxruntime.OnnxTensor { *; }
+-keep class ai.onnxruntime.OnnxValue { *; }
+-keep class ai.onnxruntime.ValueInfo { *; }
+-keep class ai.onnxruntime.TensorInfo { *; }
+-keep class ai.onnxruntime.NodeInfo { *; }
+-keep class ai.onnxruntime.MapInfo { *; }
+-keep class ai.onnxruntime.SequenceInfo { *; }
+-keep class ai.onnxruntime.OnnxMap { *; }
+-keep class ai.onnxruntime.OnnxSequence { *; }
+-keep class ai.onnxruntime.OnnxSparseTensor { *; }
+-keep class ai.onnxruntime.OnnxModelMetadata { *; }
+-keep class ai.onnxruntime.OrtException { *; }
+-keep class ai.onnxruntime.OnnxJavaType { *; }
+-keep class ai.onnxruntime.OrtLoggingLevel { *; }
+-keep class ai.onnxruntime.OrtProvider { *; }
+-keepclassmembers class ai.onnxruntime.** {
+    native <methods>;
+    <init>(...);
+}
+# com.google.ai.edge.litert:litert:1.4.2 packages runtime classes under org.tensorflow.lite.*
+-keep class org.tensorflow.lite.TensorFlowLite { *; }
+-keep class org.tensorflow.lite.NativeInterpreterWrapper { *; }
+-keep class org.tensorflow.lite.TensorImpl { *; }
+-keep class org.tensorflow.lite.InterpreterFactoryImpl { *; }
+-keep class org.tensorflow.lite.Interpreter { *; }
+-keep class org.tensorflow.lite.Interpreter$Options { *; }
+-keep class org.tensorflow.lite.InterpreterApi { *; }
+-keep class org.tensorflow.lite.Tensor { *; }
+-keep class org.tensorflow.lite.DataType { *; }
+-keepclassmembers class org.tensorflow.lite.** {
+    native <methods>;
+    <init>(...);
+}
+
 # Suppress benign JDK/optional library warnings during R8 shrinking
 -dontwarn java.lang.invoke.**
 -dontwarn org.conscrypt.**

@@ -165,14 +165,28 @@ fun BoostHeroScreen(
         else -> stringResource(R.string.boost_target_none)
     }
     val isGenesisDpActive = genesisMasteringConfig.engineMode == com.horus.audiocompanion.audio.dsp.HorusMasteringEngineMode.GENESIS_DP
-    val configuredGainDb = when {
-        !boostState.volumeBoostEnabled -> 0.0f
-        boostState.dspState == MaxBoostDspState.HORUS_DSP_ACTIVE -> boostState.appliedGainDb
-        isGenesisDpActive && sessionBrainState.genesisTotalCumulativeDb != null -> sessionBrainState.genesisTotalCumulativeDb
-        sessionBrainState.lastReadBackGainMb != null -> sessionBrainState.lastReadBackGainMb / 100.0f
-        sessionBrainState.engineActiveStatus == AudioEffectStatus.ENABLED -> sessionBrainState.engineConfiguredGainDb
-        else -> displayStatus.effectiveDb
-    }
+    val extremeOptIn = com.horus.audiocompanion.audio.boost.ExtremeBoostOptIn(
+        enabled = boostState.extremeBoostUnlocked || boostState.policyTier == BoostPolicyTier.LAB,
+    )
+    val curveRequestedDb = com.horus.audiocompanion.audio.boost.HorusExtremeBoostCurve
+        .indexToRequestedGainDb(boostState.boostIndex, extremeOptIn).db
+    val boostTelemetry = com.horus.audiocompanion.audio.dsp.HorusBoostTelemetrySeparator.separate(
+        boostEnabled = boostState.volumeBoostEnabled,
+        requestedCurveGainDb = curveRequestedDb,
+        horusPcmActive = boostState.dspState == MaxBoostDspState.HORUS_DSP_ACTIVE,
+        horusPcmAppliedDb = boostState.appliedGainDb,
+        sessionReadBackGainMb = sessionBrainState.lastReadBackGainMb,
+        fallbackEffectiveDb = if (sessionBrainState.engineActiveStatus == AudioEffectStatus.ENABLED) {
+            sessionBrainState.engineConfiguredGainDb
+        } else {
+            displayStatus.effectiveDb
+        },
+        isGenesisDpActive = isGenesisDpActive,
+        genesisCumulativeDriveDb = sessionBrainState.genesisTotalCumulativeDb,
+        genesisInGainReadbackDb = sessionBrainState.genesisInGainReadbackDb,
+    )
+    val configuredGainDb = boostTelemetry.appliedGainDb
+    val preLimiterCumulativeDriveDb = boostTelemetry.preLimiterCumulativeDriveDb
     val effectiveFailureDetail = sessionBrainState.engineFailureReason ?: if (sessionBrainState.vendorGainClamped) {
         stringResource(
             R.string.boost_meta_req_cfg_fmt,
@@ -233,6 +247,7 @@ fun BoostHeroScreen(
                         statusHeadline = statusHeadline,
                         statusDetail = statusDetailLocalized,
                         configuredGainDb = configuredGainDb,
+                        preLimiterCumulativeDriveDb = preLimiterCumulativeDriveDb,
                         targetLabel = targetLabel,
                         routeLabel = sessionBrainState.activeRouteKey.outputRoute,
                         lastVerifiedTime = lastVerifiedLabel,
@@ -338,10 +353,11 @@ fun BoostHeroScreen(
                 statusHeadline = statusHeadline,
                 statusDetail = statusDetailLocalized,
                 configuredGainDb = configuredGainDb,
+                preLimiterCumulativeDriveDb = preLimiterCumulativeDriveDb,
                 targetLabel = targetLabel,
                 routeLabel = sessionBrainState.activeRouteKey.outputRoute,
                 lastVerifiedTime = lastVerifiedLabel,
-                failureDetail = sessionBrainState.engineFailureReason,
+                failureDetail = effectiveFailureDetail,
                 showRecalibrateAction = sessionBrainState.calibrationFailureReason != TruthProbeFailureReason.NONE && !sessionBrainState.isCalibrating,
                 recalibrateButtonLabel = stringResource(if (needsMicPermission) R.string.diag_grant_mic else R.string.calibration_recalibrate_btn),
                 onRecalibrate = if (needsMicPermission) onRequestMicPermission else onAcceptCalibrationConsent,
@@ -496,6 +512,7 @@ private fun BoostPrimaryControlCard(
     statusHeadline: String,
     statusDetail: String,
     configuredGainDb: Float,
+    preLimiterCumulativeDriveDb: Float?,
     targetLabel: String,
     routeLabel: String,
     lastVerifiedTime: String?,
@@ -543,16 +560,6 @@ private fun BoostPrimaryControlCard(
                 )
             }
 
-            HorusGainHeadroomGauge(
-                requestedGainDb = if (configuredGainDb > 0.05f) configuredGainDb else boostState.requestedGainDb.coerceAtMost(86.0f),
-                appliedGainDb = if (configuredGainDb > 0.05f) configuredGainDb else boostState.appliedGainDb,
-                limiterReductionDb = playerState.limiterGainReductionDb,
-                maxGainDb = 86.0f,
-                limiterCeilingDbtp = boostState.limiterCeilingDb,
-                audioSessionId = playerState.activeAudioSessionId,
-                measuredDeltaDb = measuredDeltaDb,
-            )
-
             val extremeOptIn = com.horus.audiocompanion.audio.boost.ExtremeBoostOptIn(
                 enabled = boostState.extremeBoostUnlocked || boostState.policyTier == BoostPolicyTier.LAB,
             )
@@ -567,6 +574,24 @@ private fun BoostPrimaryControlCard(
                     .indexToRequestedGainDb(boostIndex, extremeOptIn).db
             } else {
                 0.0f
+            }
+
+            HorusGainHeadroomGauge(
+                requestedGainDb = requestedDspDb,
+                appliedGainDb = configuredGainDb,
+                limiterReductionDb = playerState.limiterGainReductionDb,
+                maxGainDb = com.horus.audiocompanion.audio.boost.HorusExtremeBoostCurve.MAX_REQUESTED_GAIN_DB,
+                limiterCeilingDbtp = boostState.limiterCeilingDb,
+                audioSessionId = playerState.activeAudioSessionId,
+                measuredDeltaDb = measuredDeltaDb,
+            )
+
+            if (preLimiterCumulativeDriveDb != null && preLimiterCumulativeDriveDb > 0.05f) {
+                Text(
+                    text = stringResource(R.string.boost_pre_limiter_drive_fmt, preLimiterCumulativeDriveDb),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             val boostZone = com.horus.audiocompanion.audio.boost.HorusExtremeBoostCurve.zoneForIndex(boostIndex)
             val zoneLabel = when (boostZone) {

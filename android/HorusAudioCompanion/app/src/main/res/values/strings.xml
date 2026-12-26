@@ -109,7 +109,7 @@
     <string name="overlay_toggle_desc">Optional floating slider over other apps (disabled by default).</string>
     <string name="overlay_grant_permission">Grant Overlay Permission</string>
     <string name="volume_boost_label">Volume Boost</string>
-    <string name="volume_boost_scope_tag">HORUS Player DSP (0..+64 dB request, -1.0 dBTP limiter)</string>
+    <string name="volume_boost_scope_tag">HORUS Player DSP (0..+30 dB digital gain request, -1.0 dBTP limiter)</string>
     <string name="dsp_state_active">Active: Processing HORUS Player audio with limiter protection.</string>
     <string name="dsp_state_ready_idle">Ready for HORUS Player. Not applied to external apps (Spotify, YouTube, browsers).</string>
     <string name="dsp_state_disabled">Volume Boost is OFF (0.0 dB).</string>
@@ -540,13 +540,13 @@
     <string name="settings_rating_desc_fmt">You have completed %1$d sessions. Share feedback or star on GitHub!</string>
     <string name="settings_rating_star_btn">Rate / Star</string>
     <string name="settings_rating_dismiss_btn">Dismiss</string>
-    <string name="boost_tier_standard">Standard +24 dB</string>
-    <string name="boost_tier_pro">Pro +64 dB</string>
-    <string name="boost_tier_extreme">Extreme +120 dB</string>
-    <string name="boost_extreme_dialog_title">Unlock Extreme Boost (+120 dB / 1000%)</string>
-    <string name="boost_extreme_dialog_body">Extreme Boost unlocks up to +120 dB digital gain with the -1.0 dBTP True-Peak Limiter active. Start at moderate levels and protect your hearing and speakers.</string>
-    <string name="boost_extreme_dialog_confirm">Unlock +120 dB</string>
-    <string name="boost_extreme_dialog_cancel">Keep +64 dB</string>
+    <string name="boost_tier_standard">Standard +12 dB</string>
+    <string name="boost_tier_pro">Pro +20 dB</string>
+    <string name="boost_tier_extreme">Extreme +30 dB</string>
+    <string name="boost_extreme_dialog_title">Unlock Extreme Boost (+30 dB / 1000%)</string>
+    <string name="boost_extreme_dialog_body">Extreme Boost unlocks up to +30.0 dB requested digital DSP gain with the True-Peak Limiter active (digital gain only, not acoustic SPL). Start at moderate levels and protect your hearing and speakers.</string>
+    <string name="boost_extreme_dialog_confirm">Unlock +30 dB</string>
+    <string name="boost_extreme_dialog_cancel">Keep +20 dB</string>
     <string name="settings_decoder_hdmi_title">Video Decoder, Auto-Fallback &amp; HDMI Output</string>
     <string name="settings_default_decoder_label">Default Decoder Mode</string>
     <string name="settings_seamless_fallback_title">Seamless Auto-Fallback</string>
@@ -773,4 +773,7 @@
     <string name="genesis_haptic_club">Club</string>
     <string name="genesis_haptic_max">Max</string>
     <string name="genesis_haptic_perm_unavailable">Status: UNAVAILABLE_PERMISSION_NOT_DECLARED (VIBRATE not declared in Manifest)</string>
+    <string name="genesis_haptic_status_active">Status: Active (VIBRATE granted and vibrator hardware detected)</string>
+    <string name="genesis_haptic_status_no_vibrator">Status: Unavailable (no vibrator hardware detected on this device)</string>
+    <string name="boost_pre_limiter_drive_fmt">Pre-limiter multi-stage DSP drive: +%1$.1f dB (digital drive only, not acoustic SPL)</string>
 </resources>

@@ -83,17 +83,17 @@ object EarbudsImageResolver {
 
         val url = identity.imageUrl
         val license = identity.imageLicense
-        if (!allowOnlineImages || !isPermittedOnlineImage(url, license)) {
+        if (!allowOnlineImages || url.isNullOrBlank() || license.isNullOrBlank() || !isPermittedOnlineImage(url, license)) {
             return offline
         }
 
-        val target = cacheFileForUrl(context.cacheDir, url!!)
+        val target = cacheFileForUrl(context.cacheDir, url)
         if (target.exists() && target.length() in 1..MAX_IMAGE_BYTES) {
             return ResolvedEarbudsImage(
                 bundledDrawableRes = offline.bundledDrawableRes,
                 cachedFilePath = target.absolutePath,
                 source = EarbudsImageSource.LICENSED_ONLINE_CACHED,
-                license = license!!,
+                license = license,
                 attribution = identity.imageAttribution ?: url,
             )
         }
@@ -117,7 +117,7 @@ object EarbudsImageResolver {
                         bundledDrawableRes = offline.bundledDrawableRes,
                         cachedFilePath = target.absolutePath,
                         source = EarbudsImageSource.LICENSED_ONLINE_CACHED,
-                        license = license!!,
+                        license = license,
                         attribution = identity.imageAttribution ?: url,
                     )
                 } finally {

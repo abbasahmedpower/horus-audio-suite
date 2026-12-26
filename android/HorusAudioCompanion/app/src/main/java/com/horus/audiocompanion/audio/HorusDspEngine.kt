@@ -372,8 +372,9 @@ class HorusDspEngine(private var audioSessionId: Int = 0) {
 
         if (audioSessionId > 0) {
             try {
-                val le = if (loudnessEnhancer != null && activeSessionId == audioSessionId) {
-                    loudnessEnhancer!!
+                val existingLe = loudnessEnhancer
+                val le = if (existingLe != null && activeSessionId == audioSessionId) {
+                    existingLe
                 } else {
                     release()
                     LoudnessEnhancer(audioSessionId).also {

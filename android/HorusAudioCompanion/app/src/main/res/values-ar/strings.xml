@@ -109,7 +109,7 @@
     <string name="overlay_toggle_desc">شريط تحكم عائم اختياري فوق التطبيقات (معطل افتراضياً).</string>
     <string name="overlay_grant_permission">منح إذن الظهور فوق التطبيقات</string>
     <string name="volume_boost_label">تعزيز الصوت</string>
-    <string name="volume_boost_scope_tag">معالج مشغل حورس (طلب 0..+64 dB مع محدد -1.0 dBTP)</string>
+    <string name="volume_boost_scope_tag">معالج مشغل حورس (طلب كسب رقمي 0..+30 dB مع محدد ذروة -1.0 dBTP)</string>
     <string name="dsp_state_active">نشط: يعالج صوت مشغل حورس مع حماية المحدد.</string>
     <string name="dsp_state_ready_idle">جاهز لمشغل حورس. لا يُطبق على التطبيقات الخارجية (مثل Spotify وYouTube).</string>
     <string name="dsp_state_disabled">تعزيز الصوت متوقف (0.0 dB).</string>
@@ -540,13 +540,13 @@
     <string name="settings_rating_desc_fmt">أتممت %1$d جلسات. شاركنا رأيك أو ادعمنا بنجمة على GitHub!</string>
     <string name="settings_rating_star_btn">تقييم / نجمة</string>
     <string name="settings_rating_dismiss_btn">تجاهل</string>
-    <string name="boost_tier_standard">قياسي +24 dB</string>
-    <string name="boost_tier_pro">احترافي +64 dB</string>
-    <string name="boost_tier_extreme">فائق +120 dB</string>
-    <string name="boost_extreme_dialog_title">فتح التعزيز الفائق (+120 dB / 1000%)</string>
-    <string name="boost_extreme_dialog_body">يفتح التعزيز الفائق كسباً رقمياً حتى +120 dB مع بقاء محدّد الذروة -1.0 dBTP نشطاً. ابدأ بمستويات معتدلة لحماية سمعك والسماعات.</string>
-    <string name="boost_extreme_dialog_confirm">فتح +120 dB</string>
-    <string name="boost_extreme_dialog_cancel">الإبقاء على +64 dB</string>
+    <string name="boost_tier_standard">قياسي +12 dB</string>
+    <string name="boost_tier_pro">احترافي +20 dB</string>
+    <string name="boost_tier_extreme">فائق +30 dB</string>
+    <string name="boost_extreme_dialog_title">فتح التعزيز الفائق (+30 dB / 1000%)</string>
+    <string name="boost_extreme_dialog_body">يفتح التعزيز الفائق كسباً رقمياً مطلوباً حتى +30.0 dB مع بقاء محدّد الذروة نشطاً (كسب رقمي فقط وليس مستوى ضغط صوتي). ابدأ بمستويات معتدلة لحماية سمعك والسماعات.</string>
+    <string name="boost_extreme_dialog_confirm">فتح +30 dB</string>
+    <string name="boost_extreme_dialog_cancel">الإبقاء على +20 dB</string>
     <string name="settings_decoder_hdmi_title">مفكّك الفيديو، التبديل السلس، وإخراج HDMI</string>
     <string name="settings_default_decoder_label">وضع المفكّك الافتراضي</string>
     <string name="settings_seamless_fallback_title">تبديل سلس تلقائي</string>
@@ -773,4 +773,7 @@
     <string name="genesis_haptic_club">قوي</string>
     <string name="genesis_haptic_max">أقصى</string>
     <string name="genesis_haptic_perm_unavailable">الحالة: إذن الاهتزاز غير مصرح به في إعدادات التطبيق الحالية</string>
+    <string name="genesis_haptic_status_active">الحالة: نشط (إذن الاهتزاز ممنوح والهزاز الفعلي متوفر)</string>
+    <string name="genesis_haptic_status_no_vibrator">الحالة: غير متاح (لا يوجد محرك اهتزاز فعلي في هذا الجهاز)</string>
+    <string name="boost_pre_limiter_drive_fmt">إجمالي دفع المراحل قبل المحدّد: +%1$.1f dB (كسب رقمي فقط وليس مستوى ضغط صوتي)</string>
 </resources>

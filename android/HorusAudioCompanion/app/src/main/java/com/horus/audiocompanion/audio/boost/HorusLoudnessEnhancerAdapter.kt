@@ -620,7 +620,7 @@ class HorusMultiStageEffectHandle(
                     }.getOrNull() ?: plan.postEqBandsDb.average().toFloat()
                     val limPostRb = runCatching { dpLocal.getLimiterByChannelIndex(0).postGain }.getOrNull() ?: plan.limiter.postGainDb
                     val totalCumulativeRb = if (dpWantEnabled && !params.muted) {
-                        (inGainRb + preEqRbAvg + mbcRbTotal + postEqRbAvg + limPostRb).coerceIn(-15.0f, 86.0f)
+                        (inGainRb + preEqRbAvg + mbcRbTotal + postEqRbAvg + limPostRb).coerceIn(-15.0f, 80.0f)
                     } else {
                         0.0f
                     }

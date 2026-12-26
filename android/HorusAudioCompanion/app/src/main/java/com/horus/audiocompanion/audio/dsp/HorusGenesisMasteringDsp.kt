@@ -157,9 +157,9 @@ object HorusGenesisDpPlanner {
     fun buildPlan(config: HorusGenesisMasteringConfig, vocalProb: Float = 0.0f): GenesisDpStagePlan {
         val idx = config.boostIndex.coerceIn(0, 1000)
         val frac = idx / 1000.0f
-        val density = config.loudnessDensity.coerceIn(0.0f, 1.0f)
-        val punch = config.djPunch.coerceIn(0.0f, 1.0f)
-        val vocal = if (config.aiVocalPresenceEnabled) vocalProb.coerceIn(0.0f, 1.0f) else 0.0f
+        val density = if (config.loudnessDensity.isFinite()) config.loudnessDensity.coerceIn(0.0f, 1.0f) else 0.75f
+        val punch = if (config.djPunch.isFinite()) config.djPunch.coerceIn(0.0f, 1.0f) else 0.65f
+        val vocal = if (config.aiVocalPresenceEnabled && vocalProb.isFinite()) vocalProb.coerceIn(0.0f, 1.0f) else 0.0f
         val preampOffset = if (config.preampDb.isFinite()) config.preampDb.coerceIn(-15.0f, 15.0f) else 0.0f
         val bassFrac = config.bassBoostStrength.coerceIn(0, 1000) / 1000.0f
         val bassLiftDb = bassFrac * 12.0f * config.bassMode.bassLiftMultiplier // mode-shaped sub/low-bass lift
@@ -253,18 +253,14 @@ object HorusGenesisDpPlanner {
         postEq[3] = (postEqDrive + (1.5f * vocalScale) + (if (config.sbcHiResRescueEnabled) 1.5f else 0.0f)).coerceIn(-15.0f, 15.0f)
         postEq[4] = (postEqDrive + (if (config.sbcHiResRescueEnabled) 3.0f else 0.0f) + (if (config.dynamicEqEnabled) 0.5f else 0.0f)).coerceIn(-15.0f, 15.0f)
 
-        // Stage 5: Final Limiter (-0.5 dBFS SBC-safe / -0.3 dBFS standard; +4 dB @ 50% -> +6 dB @ 100%)
+        // Stage 5: Final Limiter (-0.5 dBFS SBC-safe / -0.3 dBFS standard; postGainDb MUST stay 0.0 dB to prevent digital clipping)
         val limThresh = if (config.sbcHiResRescueEnabled) -0.5f else -0.3f
-        val limPostGain = when {
-            idx <= 0 -> 0.0f
-            idx <= 500 -> (idx / 500.0f) * 4.0f
-            else -> 4.0f + ((idx - 500) / 500.0f) * 2.0f
-        }.coerceIn(0.0f, 6.0f)
+        val limPostGain = 0.0f
 
         val preEqAvg = preEq.average().toFloat()
         val mbcAvgTotal = mbcBands.map { it.preGainDb + it.postGainDb }.average().toFloat()
         val postEqAvg = postEq.average().toFloat()
-        val cumulativeTotal = (inputGainDb + preEqAvg + mbcAvgTotal + postEqAvg + limPostGain).coerceIn(-15.0f, 86.0f)
+        val cumulativeTotal = (inputGainDb + preEqAvg + mbcAvgTotal + postEqAvg).coerceIn(-15.0f, 80.0f)
 
         return GenesisDpStagePlan(
             inputGainDb = inputGainDb,
@@ -280,6 +276,62 @@ object HorusGenesisDpPlanner {
             ),
             dolbyTrimApplied = config.dolbyAtmosDetected,
             totalCumulativeDriveDb = cumulativeTotal,
+        )
+    }
+}
+
+/**
+ * Truthful separation of Boost UI telemetry (Slice 1 — HORUS-UI-001):
+ * Keeps requested single-stage DSP gain (0..+30 dB) and observed/applied gain (0..+30 dB)
+ * strictly separate from pre-limiter multi-stage cumulative drive (digital drive only, not SPL).
+ */
+data class HorusBoostTelemetrySnapshot(
+    val requestedGainDb: Float,
+    val appliedGainDb: Float,
+    val preLimiterCumulativeDriveDb: Float?,
+)
+
+object HorusBoostTelemetrySeparator {
+    fun separate(
+        boostEnabled: Boolean,
+        requestedCurveGainDb: Float,
+        horusPcmActive: Boolean,
+        horusPcmAppliedDb: Float,
+        sessionReadBackGainMb: Int?,
+        fallbackEffectiveDb: Float,
+        isGenesisDpActive: Boolean,
+        genesisCumulativeDriveDb: Float?,
+        genesisInGainReadbackDb: Float? = null,
+    ): HorusBoostTelemetrySnapshot {
+        if (!boostEnabled) {
+            return HorusBoostTelemetrySnapshot(
+                requestedGainDb = 0.0f,
+                appliedGainDb = 0.0f,
+                preLimiterCumulativeDriveDb = null,
+            )
+        }
+        val safeRequested = if (requestedCurveGainDb.isFinite()) {
+            requestedCurveGainDb.coerceIn(0.0f, 30.0f)
+        } else {
+            0.0f
+        }
+        val rawApplied = when {
+            horusPcmActive -> horusPcmAppliedDb
+            isGenesisDpActive && genesisInGainReadbackDb != null && genesisInGainReadbackDb.isFinite() ->
+                genesisInGainReadbackDb
+            !isGenesisDpActive && sessionReadBackGainMb != null -> sessionReadBackGainMb / 100.0f
+            else -> fallbackEffectiveDb
+        }
+        val safeApplied = if (rawApplied.isFinite()) rawApplied.coerceIn(0.0f, 30.0f) else 0.0f
+        val preLimiterDrive = if (isGenesisDpActive && genesisCumulativeDriveDb != null && genesisCumulativeDriveDb.isFinite() && genesisCumulativeDriveDb > 0.05f) {
+            genesisCumulativeDriveDb.coerceIn(0.0f, 80.0f)
+        } else {
+            null
+        }
+        return HorusBoostTelemetrySnapshot(
+            requestedGainDb = safeRequested,
+            appliedGainDb = safeApplied,
+            preLimiterCumulativeDriveDb = preLimiterDrive,
         )
     }
 }

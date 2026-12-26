@@ -71,9 +71,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
 @Immutable
@@ -118,6 +120,8 @@ class HorusViewModel @Inject constructor(
     private val codecSwitchBridge = StandardNonRootCodecSwitchBridge()
     private val _genesisMasteringConfig = MutableStateFlow(HorusGenesisMasteringConfig())
     val genesisMasteringConfig: StateFlow<HorusGenesisMasteringConfig> = _genesisMasteringConfig
+    private val userMutatedGenesis = AtomicBoolean(false)
+    private val userMutatedEnhancement = AtomicBoolean(false)
     private val _preferredBluetoothCodec = MutableStateFlow(HorusBluetoothCodec.UNKNOWN)
     private val _codecStabilityMode = MutableStateFlow(BluetoothCodecStabilityMode.BALANCED_STABLE)
     private var lastObservedSplRoute: String? = null
@@ -206,6 +210,16 @@ class HorusViewModel @Inject constructor(
     private var lastNonPaRouteProfile: com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile =
         com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.EARBUDS_HEADPHONES
 
+    private fun vocalProbabilityFor(mode: HorusAudioEnhancementMode): Float = when (mode) {
+        HorusAudioEnhancementMode.STANDARD_DSP -> 0.0f
+        HorusAudioEnhancementMode.VOICE_CLARITY -> 0.90f
+        HorusAudioEnhancementMode.AI_ENHANCED -> 0.65f
+        HorusAudioEnhancementMode.MUSIC_DETAIL -> 0.35f
+        HorusAudioEnhancementMode.BASS_CONTROL -> 0.10f
+        HorusAudioEnhancementMode.DYNAMIC_LOUDNESS -> 0.45f
+        HorusAudioEnhancementMode.ADAPTIVE_SOUND -> 0.55f
+    }
+
     fun selectEnhancementMode(mode: HorusAudioEnhancementMode) {
         val spl = splGuardState.value
         sessionBrain.controlCoordinator.dispatch(
@@ -221,49 +235,56 @@ class HorusViewModel @Inject constructor(
         )
         // Live Hot-Apply & clean two-way revert: map each Audio Enhancement mode to real DSP tuning
         val base = _genesisMasteringConfig.value
-        val (vocalProb, tunedCfg) = when (mode) {
-            HorusAudioEnhancementMode.STANDARD_DSP -> 0.0f to base.copy(
+        val vocalProb = vocalProbabilityFor(mode)
+        val tunedCfg = when (mode) {
+            HorusAudioEnhancementMode.STANDARD_DSP -> base.copy(
                 aiVocalPresenceEnabled = false,
                 dynamicEqEnabled = false,
                 bassManagementEnabled = true,
             )
-            HorusAudioEnhancementMode.VOICE_CLARITY -> 0.90f to base.copy(
+            HorusAudioEnhancementMode.VOICE_CLARITY -> base.copy(
                 aiVocalPresenceEnabled = true,
                 dynamicEqEnabled = true,
                 bassManagementEnabled = true,
             )
-            HorusAudioEnhancementMode.AI_ENHANCED -> 0.65f to base.copy(
+            HorusAudioEnhancementMode.AI_ENHANCED -> base.copy(
                 aiVocalPresenceEnabled = true,
                 dynamicEqEnabled = true,
                 bassManagementEnabled = true,
             )
-            HorusAudioEnhancementMode.MUSIC_DETAIL -> 0.35f to base.copy(
+            HorusAudioEnhancementMode.MUSIC_DETAIL -> base.copy(
                 aiVocalPresenceEnabled = false,
                 dynamicEqEnabled = true,
                 bassManagementEnabled = true,
             )
-            HorusAudioEnhancementMode.BASS_CONTROL -> 0.10f to base.copy(
+            HorusAudioEnhancementMode.BASS_CONTROL -> base.copy(
                 aiVocalPresenceEnabled = false,
                 dynamicEqEnabled = true,
                 bassManagementEnabled = true,
             )
-            HorusAudioEnhancementMode.DYNAMIC_LOUDNESS -> 0.45f to base.copy(
+            HorusAudioEnhancementMode.DYNAMIC_LOUDNESS -> base.copy(
                 aiVocalPresenceEnabled = true,
                 dynamicEqEnabled = true,
                 loudnessDensity = base.loudnessDensity.coerceAtLeast(0.75f),
             )
-            HorusAudioEnhancementMode.ADAPTIVE_SOUND -> 0.55f to base.copy(
+            HorusAudioEnhancementMode.ADAPTIVE_SOUND -> base.copy(
                 aiVocalPresenceEnabled = true,
                 dynamicEqEnabled = true,
                 bassManagementEnabled = true,
             )
         }
         com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.genesisVocalProbability = vocalProb
+        userMutatedEnhancement.set(true)
+        userMutatedGenesis.set(true)
         _genesisMasteringConfig.value = tunedCfg
         sessionBrain.updateGenesisMasteringConfig(
             config = tunedCfg,
             activeCodecLabel = bluetoothCodecHubState.value.activeCodec.displayLabel,
         )
+        viewModelScope.launch {
+            prefs.setEnhancementMode(mode)
+            prefs.setGenesisMasteringConfig(tunedCfg)
+        }
     }
 
     fun selectBoostPowerTier(tier: com.horus.audiocompanion.audio.boost.HorusBoostPowerTier) {
@@ -288,11 +309,15 @@ class HorusViewModel @Inject constructor(
         routeProfileManager.setUserOverride(routeLabel, config.routeProfile)
         val codecHub = bluetoothCodecHubState.value
         val synced = config.copy(sbcHiResRescueEnabled = codecHub.sbcHiResRescueActive)
+        userMutatedGenesis.set(true)
         _genesisMasteringConfig.value = synced
         sessionBrain.updateGenesisMasteringConfig(
             config = synced,
             activeCodecLabel = codecHub.activeCodec.displayLabel,
         )
+        viewModelScope.launch {
+            prefs.setGenesisMasteringConfig(synced)
+        }
     }
 
     fun selectPreferredBluetoothCodec(codec: HorusBluetoothCodec) {
@@ -330,11 +355,13 @@ class HorusViewModel @Inject constructor(
                 routeProfile = com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.SUBWOOFER_PA_DJ,
                 unleashedOverride = true,
             )
+            userMutatedGenesis.set(true)
             _genesisMasteringConfig.value = subCfg
             sessionBrain.updateGenesisMasteringConfig(
                 config = subCfg,
                 activeCodecLabel = bluetoothCodecHubState.value.activeCodec.displayLabel,
             )
+            viewModelScope.launch { prefs.setGenesisMasteringConfig(subCfg) }
         } else {
             _requestedOutputClass.value = OutputDeviceClass.PERSONAL
             _externalPaConfirmed.value = false
@@ -342,11 +369,13 @@ class HorusViewModel @Inject constructor(
                 routeProfile = lastNonPaRouteProfile,
                 unleashedOverride = false,
             )
+            userMutatedGenesis.set(true)
             _genesisMasteringConfig.value = revertedCfg
             sessionBrain.updateGenesisMasteringConfig(
                 config = revertedCfg,
                 activeCodecLabel = bluetoothCodecHubState.value.activeCodec.displayLabel,
             )
+            viewModelScope.launch { prefs.setGenesisMasteringConfig(revertedCfg) }
         }
     }
 
@@ -628,6 +657,26 @@ class HorusViewModel @Inject constructor(
 
     init {
         autoDetectMonitor.start()
+        viewModelScope.launch {
+            val savedGenesis = prefs.genesisMasteringConfig.first()
+            val savedEnhancement = prefs.enhancementMode.first()
+            if (!userMutatedGenesis.get()) {
+                val codecHub = bluetoothCodecHubState.value
+                val synced = savedGenesis.copy(sbcHiResRescueEnabled = codecHub.sbcHiResRescueActive)
+                _genesisMasteringConfig.value = synced
+                sessionBrain.updateGenesisMasteringConfig(synced, codecHub.activeCodec.displayLabel)
+            }
+            if (!userMutatedEnhancement.get()) {
+                val spl = splGuardState.value
+                com.horus.audiocompanion.audio.boost.AndroidLoudnessEnhancerFactory.genesisVocalProbability =
+                    vocalProbabilityFor(savedEnhancement)
+                aiEnhancementController.selectMode(
+                    mode = savedEnhancement,
+                    routeLabel = spl.activeRouteLabel,
+                    outputClass = spl.effectiveOutputClass,
+                )
+            }
+        }
         viewModelScope.launch {
             while (true) {
                 delay(5_000L)

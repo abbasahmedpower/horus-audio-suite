@@ -34,18 +34,18 @@ class HorusGenesisMasteringEngineTest {
         assertEquals(5, plan50.preEqBandsDb.size)
         assertEquals(5, plan50.mbcBands.size)
         assertEquals(5, plan50.postEqBandsDb.size)
-        assertEquals(4.0f, plan50.limiter.postGainDb, 0.05f)
+        assertEquals(0.0f, plan50.limiter.postGainDb, 0.0001f)
         assertTrue("MBC postGain should be positive for loudness density", plan50.mbcBands[2].postGainDb > 4.0f)
-        assertTrue("50% cumulative chain drive should already deliver massive club punch (>45 dB)", plan50.totalCumulativeDriveDb > 45.0f)
+        assertTrue("50% pre-limiter cumulative chain drive should deliver strong punch (>40 dB, got ${plan50.totalCumulativeDriveDb})", plan50.totalCumulativeDriveDb > 40.0f)
 
         val plan100 = HorusGenesisDpPlanner.buildPlan(cfg50.copy(boostIndex = 1000, loudnessDensity = 1.0f), vocalProb = 0.8f)
         assertEquals(30.0f, plan100.inputGainDb, 0.05f)
         assertTrue("No single stage may exceed Android 16 30 dB HAL limit", plan100.inputGainDb <= 30.0f)
         assertTrue("PreEQ bands must stay <= 15 dB", plan100.preEqBandsDb.all { it <= 15.0f })
         assertTrue("PostEQ bands must stay <= 15 dB", plan100.postEqBandsDb.all { it <= 15.0f })
-        assertEquals(6.0f, plan100.limiter.postGainDb, 0.05f)
+        assertEquals(0.0f, plan100.limiter.postGainDb, 0.0001f)
         assertEquals(-70.0f, plan100.mbcBands[0].noiseGateThresholdDb, 0.01f)
-        assertTrue("100% cumulative 5-stage drive must reach >= 83 dB without single-stage clamp (got ${plan100.totalCumulativeDriveDb})", plan100.totalCumulativeDriveDb >= 83.0f)
+        assertTrue("100% pre-limiter cumulative chain drive must reach >= 77 dB without post-limiter clipping (got ${plan100.totalCumulativeDriveDb})", plan100.totalCumulativeDriveDb >= 77.0f)
     }
 
     @Test

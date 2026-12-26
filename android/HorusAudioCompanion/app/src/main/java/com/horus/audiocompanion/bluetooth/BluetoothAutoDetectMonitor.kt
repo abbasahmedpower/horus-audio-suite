@@ -23,10 +23,7 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import com.horus.audiocompanion.data.AuthoritativeDeviceRepository
 import com.horus.audiocompanion.engine.HorusLog
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 
 /**
  * Masks Bluetooth MAC addresses before writing to diagnostics/logs (`XX:XX:XX:XX:6B:DE`).
@@ -58,8 +55,9 @@ class BluetoothAutoDetectMonitor(
     private val catalogEntries by lazy { EarbudsCatalogParser.loadFromAssets(context).entries }
     private val resolver by lazy { EarbudsIdentityResolver(catalogEntries) }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var started = false
+    private val lifecycleLock = Any()
+    private val scopeHolder = BleLifecycleScopeHolder(Dispatchers.IO)
+    @Volatile private var started = false
     private var receiverRegistered = false
     private var audioCallbackRegistered = false
     @Volatile private var a2dpProxy: BluetoothA2dp? = null
@@ -67,6 +65,16 @@ class BluetoothAutoDetectMonitor(
     private val a2dpProfileListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
             if (profile == BluetoothProfile.A2DP) {
+                if (!started) {
+                    if (proxy != null) {
+                        try {
+                            adapter?.closeProfileProxy(BluetoothProfile.A2DP, proxy)
+                        } catch (se: SecurityException) {
+                            HorusLog.log("BluetoothAutoDetect", "Late A2DP proxy close rejected: ${se.message}")
+                        }
+                    }
+                    return
+                }
                 a2dpProxy = proxy as? BluetoothA2dp
                 inspectConnectedAudioRoutes(reason = "A2DP_PROXY_CONNECTED")
             }
@@ -123,48 +131,76 @@ class BluetoothAutoDetectMonitor(
     }
 
     fun start() {
-        if (started) return
-        started = true
-        val filter = IntentFilter().apply {
-            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
-            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
-            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
-            addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
-        }
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(btReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                context.registerReceiver(btReceiver, filter)
+        synchronized(lifecycleLock) {
+            if (started) return
+            started = true
+            scopeHolder.startIfNeeded()
+            val filter = IntentFilter().apply {
+                addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+                addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+                addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             }
-            receiverRegistered = true
-        }
-        runCatching {
-            audioManager?.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
-            audioCallbackRegistered = true
-        }
-        runCatching {
-            adapter?.getProfileProxy(context, a2dpProfileListener, BluetoothProfile.A2DP)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.registerReceiver(btReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    context.registerReceiver(btReceiver, filter)
+                }
+                receiverRegistered = true
+            } catch (se: SecurityException) {
+                HorusLog.log("BluetoothAutoDetect", "registerReceiver security failure: ${se.message}")
+                receiverRegistered = false
+            } catch (iae: IllegalArgumentException) {
+                HorusLog.log("BluetoothAutoDetect", "registerReceiver argument failure: ${iae.message}")
+                receiverRegistered = false
+            }
+            try {
+                audioManager?.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
+                audioCallbackRegistered = true
+            } catch (se: SecurityException) {
+                HorusLog.log("BluetoothAutoDetect", "registerAudioDeviceCallback security failure: ${se.message}")
+                audioCallbackRegistered = false
+            }
+            try {
+                adapter?.getProfileProxy(context, a2dpProfileListener, BluetoothProfile.A2DP)
+            } catch (se: SecurityException) {
+                HorusLog.log("BluetoothAutoDetect", "getProfileProxy A2DP unavailable: ${se.message}")
+            }
         }
         inspectConnectedAudioRoutes(reason = "STARTUP")
     }
 
     fun stop() {
-        if (!started) return
-        started = false
-        if (receiverRegistered) {
-            runCatching { context.unregisterReceiver(btReceiver) }
-            receiverRegistered = false
+        synchronized(lifecycleLock) {
+            if (!started) return
+            started = false
+            if (receiverRegistered) {
+                try {
+                    context.unregisterReceiver(btReceiver)
+                } catch (iae: IllegalArgumentException) {
+                    HorusLog.log("BluetoothAutoDetect", "unregisterReceiver skipped: ${iae.message}")
+                }
+                receiverRegistered = false
+            }
+            if (audioCallbackRegistered) {
+                try {
+                    audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
+                } catch (iae: IllegalArgumentException) {
+                    HorusLog.log("BluetoothAutoDetect", "unregisterAudioDeviceCallback skipped: ${iae.message}")
+                }
+                audioCallbackRegistered = false
+            }
+            a2dpProxy?.let { proxy ->
+                try {
+                    adapter?.closeProfileProxy(BluetoothProfile.A2DP, proxy)
+                } catch (se: SecurityException) {
+                    HorusLog.log("BluetoothAutoDetect", "closeProfileProxy rejected: ${se.message}")
+                }
+                a2dpProxy = null
+            }
+            scopeHolder.stop()
         }
-        if (audioCallbackRegistered) {
-            runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
-            audioCallbackRegistered = false
-        }
-        a2dpProxy?.let { proxy ->
-            runCatching { adapter?.closeProfileProxy(BluetoothProfile.A2DP, proxy) }
-            a2dpProxy = null
-        }
-        scope.cancel()
     }
 
     @SuppressLint("MissingPermission")

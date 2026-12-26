@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,9 +25,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.horus.audiocompanion.R
 import com.horus.audiocompanion.audio.SessionBrainUiState
+import com.horus.audiocompanion.audio.dsp.AndroidHapticEventGateway
 import com.horus.audiocompanion.audio.dsp.HorusBassMode
 import com.horus.audiocompanion.audio.dsp.HorusGenesisMasteringConfig
 import com.horus.audiocompanion.audio.dsp.HorusHapticIntensity
+import com.horus.audiocompanion.audio.dsp.HorusHapticRuntimeStatus
 import com.horus.audiocompanion.audio.dsp.HorusMasteringEngineMode
 import com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile
 import com.horus.audiocompanion.bluetooth.BluetoothCodecHubState
@@ -35,6 +38,23 @@ import com.horus.audiocompanion.bluetooth.HorusBluetoothCodec
 import com.horus.audiocompanion.bluetooth.HorusBluetoothCodecHub
 import com.horus.audiocompanion.ui.theme.HorusDesignTokens
 import kotlin.math.roundToInt
+
+/**
+ * Pure-JVM resolver for Haptic Bass Sync UI status (Slice 1 — HORUS-UI-002).
+ * Reflects actual VIBRATE permission grant and vibrator hardware availability.
+ */
+object HorusHapticStatusResolver {
+    fun resolve(
+        intensity: HorusHapticIntensity,
+        permissionGranted: Boolean,
+        hasVibratorHardware: Boolean,
+    ): HorusHapticRuntimeStatus = when {
+        intensity == HorusHapticIntensity.OFF -> HorusHapticRuntimeStatus.DISABLED
+        !permissionGranted -> HorusHapticRuntimeStatus.UNAVAILABLE_PERMISSION_NOT_DECLARED
+        !hasVibratorHardware -> HorusHapticRuntimeStatus.UNAVAILABLE_NO_VIBRATOR
+        else -> HorusHapticRuntimeStatus.ACTIVE
+    }
+}
 
 /**
  * HORUS GENESIS CLUB-PRO + BLUETOOTH CODEC HUB Card (Tab 1 BOOST).
@@ -53,6 +73,7 @@ fun HorusGenesisMasteringCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val hapticGateway = remember(context) { AndroidHapticEventGateway(context) }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -216,11 +237,28 @@ fun HorusGenesisMasteringCard(
                 }
             }
             if (config.hapticIntensity != HorusHapticIntensity.OFF) {
-                Text(
-                    text = stringResource(R.string.genesis_haptic_perm_unavailable),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                val hapticStatus = HorusHapticStatusResolver.resolve(
+                    intensity = config.hapticIntensity,
+                    permissionGranted = hapticGateway.isPermissionDeclared,
+                    hasVibratorHardware = hapticGateway.hasVibratorHardware,
                 )
+                val statusRes = when (hapticStatus) {
+                    HorusHapticRuntimeStatus.ACTIVE -> R.string.genesis_haptic_status_active
+                    HorusHapticRuntimeStatus.UNAVAILABLE_NO_VIBRATOR -> R.string.genesis_haptic_status_no_vibrator
+                    HorusHapticRuntimeStatus.UNAVAILABLE_PERMISSION_NOT_DECLARED -> R.string.genesis_haptic_perm_unavailable
+                    HorusHapticRuntimeStatus.DISABLED -> null
+                }
+                if (statusRes != null) {
+                    Text(
+                        text = stringResource(statusRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hapticStatus == HorusHapticRuntimeStatus.ACTIVE) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
             }
 
             HorizontalDivider()
@@ -333,7 +371,7 @@ fun HorusGenesisMasteringCard(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            val ceilingProgress = ((totalCumDb / 86.0f).coerceIn(0f, 1f))
+            val ceilingProgress = ((totalCumDb / 80.0f).coerceIn(0f, 1f))
             Text(
                 text = stringResource(R.string.genesis_meter_ceiling_fmt, codecHubState.encoderSafeTruePeakDbtp),
                 style = MaterialTheme.typography.labelSmall,

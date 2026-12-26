@@ -12,8 +12,14 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.horus.audiocompanion.ai.HorusAudioEnhancementMode
 import com.horus.audiocompanion.audio.anc.LatencyLabRecord
 import com.horus.audiocompanion.audio.anc.LatencyLabStoreCodec
+import com.horus.audiocompanion.audio.dsp.HorusBassMode
+import com.horus.audiocompanion.audio.dsp.HorusGenesisMasteringConfig
+import com.horus.audiocompanion.audio.dsp.HorusHapticIntensity
+import com.horus.audiocompanion.audio.dsp.HorusMasteringEngineMode
+import com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile
 import com.horus.audiocompanion.audio.guards.GuardId
 import com.horus.audiocompanion.bluetooth.PerDeviceAudioProfile
 import com.horus.audiocompanion.bluetooth.PerDeviceProfileCodec
@@ -27,6 +33,93 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import java.io.IOException
+import java.util.Locale
+
+/**
+ * Pure-JVM codec for HORUS DataStore persistence (Slice 2 — HORUS-PERSIST-001).
+ * Uses Locale.US for float serialization so Arabic/comma locales never corrupt saved values,
+ * and safely falls back to defaults on corrupted, unknown, or non-finite values.
+ */
+object HorusPersistenceCodec {
+    fun resolveSavedBoostIndex(savedIndex: Int?, legacyPercent: Int?): Int {
+        if (savedIndex != null) return savedIndex.coerceIn(0, 1000)
+        if (legacyPercent != null) return (legacyPercent.coerceIn(0, 100) * 10).coerceIn(0, 1000)
+        return 0
+    }
+
+    fun encodeGenesisConfig(config: HorusGenesisMasteringConfig): String {
+        val safePunch = if (config.djPunch.isFinite()) config.djPunch.coerceIn(0f, 1f) else 0.65f
+        val safeDensity = if (config.loudnessDensity.isFinite()) config.loudnessDensity.coerceIn(0f, 1f) else 0.75f
+        return listOf(
+            "route=${config.routeProfile.name}",
+            "engine=${config.engineMode.name}",
+            "punch=${String.format(Locale.US, "%.4f", safePunch)}",
+            "density=${String.format(Locale.US, "%.4f", safeDensity)}",
+            "bassMgmt=${config.bassManagementEnabled}",
+            "dynEq=${config.dynamicEqEnabled}",
+            "aiVocal=${config.aiVocalPresenceEnabled}",
+            "autoMaxVol=${config.autoMaxSystemVolume}",
+            "unleashed=${config.unleashedOverride}",
+            "bassMode=${config.bassMode.name}",
+            "smartBassLim=${config.smartBassLimiterEnabled}",
+            "haptic=${config.hapticIntensity.name}",
+        ).joinToString("|")
+    }
+
+    fun decodeGenesisConfig(raw: String?): HorusGenesisMasteringConfig {
+        val defaults = HorusGenesisMasteringConfig()
+        if (raw.isNullOrBlank()) return defaults
+        val map = raw.split("|")
+            .mapNotNull { token ->
+                val idx = token.indexOf('=')
+                if (idx <= 0 || idx >= token.lastIndex) null
+                else token.substring(0, idx).trim() to token.substring(idx + 1).trim()
+            }
+            .toMap()
+        if (map.isEmpty()) return defaults
+
+        val route = map["route"]?.let { v -> HorusMasteringRouteProfile.entries.firstOrNull { it.name == v } }
+            ?: defaults.routeProfile
+        val engine = map["engine"]?.let { v -> HorusMasteringEngineMode.entries.firstOrNull { it.name == v } }
+            ?: defaults.engineMode
+        val punch = map["punch"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+            ?: defaults.djPunch
+        val density = map["density"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+            ?: defaults.loudnessDensity
+        val bassMgmt = map["bassMgmt"]?.toBooleanStrictOrNull() ?: defaults.bassManagementEnabled
+        val dynEq = map["dynEq"]?.toBooleanStrictOrNull() ?: defaults.dynamicEqEnabled
+        val aiVocal = map["aiVocal"]?.toBooleanStrictOrNull() ?: defaults.aiVocalPresenceEnabled
+        val autoMaxVol = map["autoMaxVol"]?.toBooleanStrictOrNull() ?: defaults.autoMaxSystemVolume
+        val unleashed = map["unleashed"]?.toBooleanStrictOrNull() ?: defaults.unleashedOverride
+        val bassMode = map["bassMode"]?.let { v -> HorusBassMode.entries.firstOrNull { it.name == v } }
+            ?: defaults.bassMode
+        val smartBassLim = map["smartBassLim"]?.toBooleanStrictOrNull() ?: defaults.smartBassLimiterEnabled
+        val haptic = map["haptic"]?.let { v -> HorusHapticIntensity.entries.firstOrNull { it.name == v } }
+            ?: defaults.hapticIntensity
+
+        return defaults.copy(
+            routeProfile = route,
+            engineMode = engine,
+            djPunch = punch,
+            loudnessDensity = density,
+            bassManagementEnabled = bassMgmt,
+            dynamicEqEnabled = dynEq,
+            aiVocalPresenceEnabled = aiVocal,
+            autoMaxSystemVolume = autoMaxVol,
+            unleashedOverride = unleashed,
+            bassMode = bassMode,
+            smartBassLimiterEnabled = smartBassLim,
+            hapticIntensity = haptic,
+        )
+    }
+
+    fun decodeEnhancementMode(raw: String?): HorusAudioEnhancementMode {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return HorusAudioEnhancementMode.STANDARD_DSP
+        return HorusAudioEnhancementMode.entries.firstOrNull { it.name == trimmed }
+            ?: HorusAudioEnhancementMode.STANDARD_DSP
+    }
+}
 
 private val Context.horusDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "horus_settings",
@@ -59,6 +152,9 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         val BASS_STRENGTH = intPreferencesKey("bass_strength")
         val MAXBOOST_ENABLED = booleanPreferencesKey("maxboost_enabled")
         val MAXBOOST_PERCENT = intPreferencesKey("maxboost_percent")
+        val MAXBOOST_INDEX = intPreferencesKey("maxboost_index_0_1000")
+        val GENESIS_MASTERING_CONFIG = stringPreferencesKey("genesis_mastering_config_v1")
+        val ENHANCEMENT_MODE = stringPreferencesKey("audio_enhancement_mode_v1")
         val OVERLAY_ENABLED = booleanPreferencesKey("overlay_enabled")
         val LIBRARY_AUDIO_SORT = stringPreferencesKey("library_audio_sort")
         val LIBRARY_VIDEO_SORT = stringPreferencesKey("library_video_sort")
@@ -158,6 +254,21 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
         (it[Keys.MAXBOOST_PERCENT] ?: 0).coerceIn(0, 100)
     }
 
+    val maxBoostIndex: Flow<Int> = safeData.map { prefs ->
+        HorusPersistenceCodec.resolveSavedBoostIndex(
+            savedIndex = prefs[Keys.MAXBOOST_INDEX],
+            legacyPercent = prefs[Keys.MAXBOOST_PERCENT],
+        )
+    }
+
+    val genesisMasteringConfig: Flow<HorusGenesisMasteringConfig> = safeData.map { prefs ->
+        HorusPersistenceCodec.decodeGenesisConfig(prefs[Keys.GENESIS_MASTERING_CONFIG])
+    }
+
+    val enhancementMode: Flow<HorusAudioEnhancementMode> = safeData.map { prefs ->
+        HorusPersistenceCodec.decodeEnhancementMode(prefs[Keys.ENHANCEMENT_MODE])
+    }
+
     val overlayEnabled: Flow<Boolean> = safeData.map {
         it[Keys.OVERLAY_ENABLED] ?: false
     }
@@ -193,7 +304,31 @@ class HorusPreferencesRepository(private val context: Context) : LibraryPreferen
     }
 
     suspend fun setMaxBoostPercent(percent: Int) {
-        context.horusDataStore.edit { it[Keys.MAXBOOST_PERCENT] = percent.coerceIn(0, 100) }
+        val clampedPct = percent.coerceIn(0, 100)
+        context.horusDataStore.edit {
+            it[Keys.MAXBOOST_PERCENT] = clampedPct
+            it[Keys.MAXBOOST_INDEX] = clampedPct * 10
+        }
+    }
+
+    suspend fun setMaxBoostIndex(index: Int) {
+        val clampedIdx = index.coerceIn(0, 1000)
+        context.horusDataStore.edit {
+            it[Keys.MAXBOOST_INDEX] = clampedIdx
+            it[Keys.MAXBOOST_PERCENT] = (clampedIdx / 10).coerceIn(0, 100)
+        }
+    }
+
+    suspend fun setGenesisMasteringConfig(config: HorusGenesisMasteringConfig) {
+        context.horusDataStore.edit {
+            it[Keys.GENESIS_MASTERING_CONFIG] = HorusPersistenceCodec.encodeGenesisConfig(config)
+        }
+    }
+
+    suspend fun setEnhancementMode(mode: HorusAudioEnhancementMode) {
+        context.horusDataStore.edit {
+            it[Keys.ENHANCEMENT_MODE] = mode.name
+        }
     }
 
     suspend fun setOverlayEnabled(enabled: Boolean) {
