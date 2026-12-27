@@ -16,6 +16,8 @@ import com.horus.audiocompanion.ai.HorusAudioEnhancementMode
 import com.horus.audiocompanion.audio.anc.LatencyLabRecord
 import com.horus.audiocompanion.audio.anc.LatencyLabStoreCodec
 import com.horus.audiocompanion.audio.dsp.HorusBassMode
+import com.horus.audiocompanion.audio.dsp.HorusExplicitAudioMode
+import com.horus.audiocompanion.audio.dsp.HorusExplicitAudioModePolicy
 import com.horus.audiocompanion.audio.dsp.HorusGenesisMasteringConfig
 import com.horus.audiocompanion.audio.dsp.HorusHapticIntensity
 import com.horus.audiocompanion.audio.dsp.HorusMasteringEngineMode
@@ -53,6 +55,7 @@ object HorusPersistenceCodec {
         return listOf(
             "route=${config.routeProfile.name}",
             "engine=${config.engineMode.name}",
+            "mode=${config.explicitMode.name}",
             "punch=${String.format(Locale.US, "%.4f", safePunch)}",
             "density=${String.format(Locale.US, "%.4f", safeDensity)}",
             "bassMgmt=${config.bassManagementEnabled}",
@@ -60,6 +63,8 @@ object HorusPersistenceCodec {
             "aiVocal=${config.aiVocalPresenceEnabled}",
             "autoMaxVol=${config.autoMaxSystemVolume}",
             "unleashed=${config.unleashedOverride}",
+            "unchainedOptIn=${config.unchainedOptIn}",
+            "unchainedArmed=${config.unchainedArmed}",
             "bassMode=${config.bassMode.name}",
             "smartBassLim=${config.smartBassLimiterEnabled}",
             "haptic=${config.hapticIntensity.name}",
@@ -82,6 +87,8 @@ object HorusPersistenceCodec {
             ?: defaults.routeProfile
         val engine = map["engine"]?.let { v -> HorusMasteringEngineMode.entries.firstOrNull { it.name == v } }
             ?: defaults.engineMode
+        val explicitMode = map["mode"]?.let { v -> HorusExplicitAudioMode.entries.firstOrNull { it.name == v } }
+            ?: defaults.explicitMode
         val punch = map["punch"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
             ?: defaults.djPunch
         val density = map["density"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
@@ -91,15 +98,17 @@ object HorusPersistenceCodec {
         val aiVocal = map["aiVocal"]?.toBooleanStrictOrNull() ?: defaults.aiVocalPresenceEnabled
         val autoMaxVol = map["autoMaxVol"]?.toBooleanStrictOrNull() ?: defaults.autoMaxSystemVolume
         val unleashed = map["unleashed"]?.toBooleanStrictOrNull() ?: defaults.unleashedOverride
+        val unchainedOptIn = map["unchainedOptIn"]?.toBooleanStrictOrNull() ?: defaults.unchainedOptIn
         val bassMode = map["bassMode"]?.let { v -> HorusBassMode.entries.firstOrNull { it.name == v } }
             ?: defaults.bassMode
         val smartBassLim = map["smartBassLim"]?.toBooleanStrictOrNull() ?: defaults.smartBassLimiterEnabled
         val haptic = map["haptic"]?.let { v -> HorusHapticIntensity.entries.firstOrNull { it.name == v } }
             ?: defaults.hapticIntensity
 
-        return defaults.copy(
+        return HorusExplicitAudioModePolicy.sanitize(defaults.copy(
             routeProfile = route,
             engineMode = engine,
+            explicitMode = explicitMode,
             djPunch = punch,
             loudnessDensity = density,
             bassManagementEnabled = bassMgmt,
@@ -110,7 +119,10 @@ object HorusPersistenceCodec {
             bassMode = bassMode,
             smartBassLimiterEnabled = smartBassLim,
             hapticIntensity = haptic,
-        )
+            unchainedOptIn = unchainedOptIn,
+            // Armed state is intentionally not restored after Process Death.
+            unchainedArmed = false,
+        ))
     }
 
     fun decodeEnhancementMode(raw: String?): HorusAudioEnhancementMode {

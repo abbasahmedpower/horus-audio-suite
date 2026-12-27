@@ -18,6 +18,8 @@ import com.horus.audiocompanion.audio.anc.DualMicCaptureSessionSnapshot
 import com.horus.audiocompanion.audio.anc.DualMicrophoneAcquisition
 import com.horus.audiocompanion.audio.anc.HorusLatencyLabMeasurer
 import com.horus.audiocompanion.audio.anc.LatencyLabRecord
+import com.horus.audiocompanion.audio.dsp.HorusExplicitAudioMode
+import com.horus.audiocompanion.audio.dsp.HorusExplicitAudioModePolicy
 import com.horus.audiocompanion.audio.dsp.HorusGenesisMasteringConfig
 import com.horus.audiocompanion.audio.dsp.HorusRouteProfileManager
 import com.horus.audiocompanion.audio.dsp.HorusSplAndExposureGuard
@@ -287,6 +289,35 @@ class HorusViewModel @Inject constructor(
         }
     }
 
+    fun setExplicitAudioMode(mode: HorusExplicitAudioMode) {
+        val current = _genesisMasteringConfig.value
+        val updated = current.copy(
+            explicitMode = mode,
+            unchainedArmed = false,
+            unleashedOverride = false,
+        )
+        updateGenesisMasteringConfig(updated)
+    }
+
+    fun setUnchainedOptIn(enabled: Boolean) {
+        val updated = _genesisMasteringConfig.value.copy(
+            unchainedOptIn = enabled,
+            unchainedArmed = false,
+        )
+        updateGenesisMasteringConfig(updated)
+    }
+
+    fun armUnchained(): Boolean {
+        val armed = HorusExplicitAudioModePolicy.arm(_genesisMasteringConfig.value)
+        if (!armed.unchainedArmed) return false
+        updateGenesisMasteringConfig(armed)
+        return true
+    }
+
+    fun disarmUnchained() {
+        updateGenesisMasteringConfig(HorusExplicitAudioModePolicy.disarmForRouteChange(_genesisMasteringConfig.value))
+    }
+
     fun selectBoostPowerTier(tier: com.horus.audiocompanion.audio.boost.HorusBoostPowerTier) {
         sessionBrain.setBoostPowerTier(tier, _unleashedBassOverdrive.value)
         if (tier == com.horus.audiocompanion.audio.boost.HorusBoostPowerTier.UNLEASHED_OVERDRIVE ||
@@ -351,9 +382,11 @@ class HorusViewModel @Inject constructor(
             }
             _requestedOutputClass.value = OutputDeviceClass.EXTERNAL_SPEAKER_PA
             _externalPaConfirmed.value = true
-            val subCfg = _genesisMasteringConfig.value.copy(
-                routeProfile = com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.SUBWOOFER_PA_DJ,
-                unleashedOverride = true,
+            val subCfg = HorusExplicitAudioModePolicy.disarmForRouteChange(
+                _genesisMasteringConfig.value.copy(
+                    routeProfile = com.horus.audiocompanion.audio.dsp.HorusMasteringRouteProfile.SUBWOOFER_PA_DJ,
+                    unleashedOverride = true,
+                ),
             )
             userMutatedGenesis.set(true)
             _genesisMasteringConfig.value = subCfg
@@ -365,9 +398,11 @@ class HorusViewModel @Inject constructor(
         } else {
             _requestedOutputClass.value = OutputDeviceClass.PERSONAL
             _externalPaConfirmed.value = false
-            val revertedCfg = _genesisMasteringConfig.value.copy(
-                routeProfile = lastNonPaRouteProfile,
-                unleashedOverride = false,
+            val revertedCfg = HorusExplicitAudioModePolicy.disarmForRouteChange(
+                _genesisMasteringConfig.value.copy(
+                    routeProfile = lastNonPaRouteProfile,
+                    unleashedOverride = false,
+                ),
             )
             userMutatedGenesis.set(true)
             _genesisMasteringConfig.value = revertedCfg
@@ -662,7 +697,8 @@ class HorusViewModel @Inject constructor(
             val savedEnhancement = prefs.enhancementMode.first()
             if (!userMutatedGenesis.get()) {
                 val codecHub = bluetoothCodecHubState.value
-                val synced = savedGenesis.copy(sbcHiResRescueEnabled = codecHub.sbcHiResRescueActive)
+                val restored = HorusExplicitAudioModePolicy.restoreAfterProcessDeath(savedGenesis)
+                val synced = restored.copy(sbcHiResRescueEnabled = codecHub.sbcHiResRescueActive)
                 _genesisMasteringConfig.value = synced
                 sessionBrain.updateGenesisMasteringConfig(synced, codecHub.activeCodec.displayLabel)
             }

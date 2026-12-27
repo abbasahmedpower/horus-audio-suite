@@ -41,10 +41,17 @@ enum class HorusMasteringEngineMode {
     CLEAN_STUDIO,
 }
 
+enum class HorusExplicitAudioMode {
+    PURE_STUDIO,
+    AI_GUARDED,
+    RAW_DRIVE,
+}
+
 data class HorusGenesisMasteringConfig(
     val routeProfile: HorusMasteringRouteProfile = HorusMasteringRouteProfile.EARBUDS_HEADPHONES,
     val engineMode: HorusMasteringEngineMode = HorusMasteringEngineMode.GENESIS_DP,
-    val boostIndex: Int = 500,
+    val explicitMode: HorusExplicitAudioMode = HorusExplicitAudioMode.PURE_STUDIO,
+    val boostIndex: Int = 0,
     val djPunch: Float = 0.65f,
     val loudnessDensity: Float = 0.75f,
     val bassManagementEnabled: Boolean = true,
@@ -53,13 +60,36 @@ data class HorusGenesisMasteringConfig(
     val sbcHiResRescueEnabled: Boolean = false,
     val autoMaxSystemVolume: Boolean = false,
     val dolbyAtmosDetected: Boolean = false,
-    val unleashedOverride: Boolean = true,
+    val unleashedOverride: Boolean = false,
+    val unchainedOptIn: Boolean = false,
+    val unchainedArmed: Boolean = false,
     val preampDb: Float = 0.0f,
     val bassBoostStrength: Int = 0,
     val bassMode: HorusBassMode = HorusBassMode.DEEP_SUB,
     val smartBassLimiterEnabled: Boolean = true,
     val hapticIntensity: HorusHapticIntensity = HorusHapticIntensity.OFF,
 )
+
+object HorusExplicitAudioModePolicy {
+    fun arm(config: HorusGenesisMasteringConfig): HorusGenesisMasteringConfig =
+        config.copy(unchainedArmed = config.unchainedOptIn && config.explicitMode != HorusExplicitAudioMode.PURE_STUDIO)
+
+    fun disarmForRouteChange(config: HorusGenesisMasteringConfig): HorusGenesisMasteringConfig =
+        config.copy(unchainedArmed = false)
+
+    fun restoreAfterProcessDeath(config: HorusGenesisMasteringConfig): HorusGenesisMasteringConfig =
+        config.copy(unchainedArmed = false)
+
+    fun sanitize(config: HorusGenesisMasteringConfig): HorusGenesisMasteringConfig {
+        val mode = config.explicitMode
+        val armed = config.unchainedOptIn && config.unchainedArmed && mode != HorusExplicitAudioMode.PURE_STUDIO
+        return config.copy(
+            explicitMode = mode,
+            unchainedArmed = armed,
+            unleashedOverride = config.unleashedOverride && mode == HorusExplicitAudioMode.RAW_DRIVE && armed,
+        )
+    }
+}
 
 data class HorusMasteringMeterSnapshot(
     val truePeakDbtp: Float = -120.0f,
